@@ -570,6 +570,16 @@ Window::Window(Controller &controller)
     projectLabel_ = new ElidedLabel("Orbite  /  工作台", header);
     projectLabel_->setObjectName("caption");
     status_ = label("", "engineStatus", header);
+    auto *sidebarButton = button("", header);
+    sidebarButton->setObjectName("sidebarToggle");
+    sidebarButton->setAccessibleName("显示项目侧栏");
+    sidebarButton->setProperty("ghost", true);
+    sidebarButton->setProperty("small", true);
+    sidebarButton->setCheckable(true);
+    sidebarButton->setChecked(true);
+    sidebarButton->setFixedWidth(32);
+    setLineIcon(sidebarButton, Icon::Sidebar);
+    breadcrumbs->addWidget(sidebarButton);
     breadcrumbs->addWidget(projectLabel_, 1);
     breadcrumbs->addWidget(status_);
     heading->addLayout(breadcrumbs);
@@ -805,7 +815,7 @@ Window::Window(Controller &controller)
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 10);
     splitter->setStretchFactor(2, 0);
-    splitter->setSizes({222, 650, 372});
+    splitter->setSizes({sidebarWidth_, 650, 372});
 
     auto *fileMenu = menuBar()->addMenu("项目");
     fileMenu->addAction("打开项目…", QKeySequence::Open, this, &Window::chooseProject);
@@ -819,7 +829,47 @@ Window::Window(Controller &controller)
     fileMenu->addAction("导入 Orbite 0.7 资料…", this, &Window::importLegacy);
     auto *viewMenu = menuBar()->addMenu("视图");
     viewMenu->addAction("工作台", QKeySequence(Qt::CTRL | Qt::Key_1), this, &Window::showHome);
-    viewMenu->addAction("搜索会话", QKeySequence(Qt::CTRL | Qt::Key_K), search_, qOverload<>(&QLineEdit::setFocus));
+    auto *showSidebar = viewMenu->addAction("显示项目侧栏");
+    showSidebar->setObjectName("showProjectSidebar");
+    showSidebar->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
+    showSidebar->setCheckable(true);
+    showSidebar->setChecked(true);
+    const auto updateSidebarTooltip = [sidebarButton, showSidebar](bool show) {
+        const auto verb = show ? QStringLiteral("隐藏项目侧栏") : QStringLiteral("显示项目侧栏");
+        sidebarButton->setToolTip(verb + " · " + showSidebar->shortcut().toString(QKeySequence::NativeText));
+    };
+    updateSidebarTooltip(true);
+    connect(sidebarButton, &QPushButton::toggled, showSidebar, &QAction::setChecked);
+    connect(showSidebar, &QAction::toggled, this,
+            [this, splitter, rail, sidebarButton, updateSidebarTooltip](bool show) {
+        const QSignalBlocker guard(sidebarButton);
+        sidebarButton->setChecked(show);
+        updateSidebarTooltip(show);
+        static_cast<PageStack *>(pages_)->cancelFlip();
+        auto sizes = splitter->sizes();
+        if (show) {
+            sizes[0] = sidebarWidth_;
+            sizes[1] = qMax(420, sizes[1] - sidebarWidth_ - splitter->handleWidth());
+            rail->show();
+            splitter->setSizes(sizes);
+        } else {
+            const auto *focused = QApplication::focusWidget();
+            const bool returnsFocus = focused && (focused == rail || rail->isAncestorOf(focused));
+            if (sizes[0] > 0)
+                sidebarWidth_ = sizes[0];
+            rail->hide();
+            if (returnsFocus) {
+                if (input_->isVisible() && input_->isEnabled())
+                    input_->setFocus(Qt::ShortcutFocusReason);
+                else
+                    sidebarButton->setFocus(Qt::ShortcutFocusReason);
+            }
+        }
+    });
+    viewMenu->addAction("搜索会话", QKeySequence(Qt::CTRL | Qt::Key_K), this, [this, showSidebar] {
+        showSidebar->setChecked(true);
+        search_->setFocus(Qt::ShortcutFocusReason);
+    });
     viewMenu->addAction("切换审阅", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), this,
                         [this] { displayReview(review_->isHidden()); });
     auto *reduceMotion = viewMenu->addAction("减少动态效果");

@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QSplitter>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -381,6 +382,61 @@ private slots:
         QVERIFY(!flip->isVisible());
         Window restored(controller);
         QVERIFY(restored.findChild<QAction *>("reduceMotion")->isChecked());
+    }
+
+    void sidebarToggleFreesSpaceAndSearchRestoresIt()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.resize(1040, 700);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        window.openPath(root);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *rail = window.findChild<QWidget *>("rail");
+        auto *toggle = window.findChild<QPushButton *>("sidebarToggle");
+        auto *option = window.findChild<QAction *>("showProjectSidebar");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *search = window.findChild<QLineEdit *>("projectSearch");
+        auto *split = qobject_cast<QSplitter *>(window.centralWidget());
+        QVERIFY(rail && toggle && option && editor && search && split);
+        QVERIFY(rail->isVisible() && toggle->isChecked() && option->isChecked());
+        split->setSizes({283, 756, 0});
+        const int railWidth = split->sizes().at(0);
+        const int conversationWidth = split->sizes().at(1);
+        QVERIFY(railWidth > 250);
+        editor->setPlainText("keep this draft");
+        editor->moveCursor(QTextCursor::Start);
+        search->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+        QTest::keyClick(search, Qt::Key_B, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!rail->isVisible());
+        QVERIFY(!toggle->isChecked() && !option->isChecked());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
+        QVERIFY(split->sizes().at(1) >= conversationWidth + railWidth);
+        QCOMPARE(window.currentId(), id);
+        QCOMPARE(editor->toPlainText(), "keep this draft");
+        QCOMPARE(editor->textCursor().position(), 0);
+
+        QTest::keyClick(editor, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(rail->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+        QVERIFY(toggle->isChecked() && option->isChecked());
+        QVERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
+        QCOMPARE(window.currentId(), id);
+        QCOMPARE(editor->toPlainText(), "keep this draft");
+
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QTRY_VERIFY(!rail->isVisible());
+        QTest::mouseClick(toggle, Qt::LeftButton);
+        QTRY_VERIFY(rail->isVisible());
+        QVERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
     }
 
     void computerUseConnectPinsTheCheckedDesktopService()

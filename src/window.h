@@ -68,6 +68,7 @@ private:
     QString stageId_;
     QString transcriptId_;
     qsizetype transcriptLimit_ = 120;
+    int sidebarWidth_ = 222;
     QString reviewId_;
     bool transcriptDeferred_ = false;
     Phase lastPhase_ = Phase::Offline;

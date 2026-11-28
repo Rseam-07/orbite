@@ -64,6 +64,10 @@ QIcon lineIcon(Icon icon, QColor color)
         painter.drawRoundedRect(QRectF(2.7, 3.8, 12.6, 10.4), 1.5, 1.5);
         painter.drawLine(QPointF(10.7, 4), QPointF(10.7, 14));
         break;
+    case Icon::Sidebar:
+        painter.drawRoundedRect(QRectF(2.7, 3.8, 12.6, 10.4), 1.5, 1.5);
+        painter.drawLine(QPointF(7.3, 4), QPointF(7.3, 14));
+        break;
     case Icon::Chevron:
         path({{7.5, 5}, {11.5, 9}, {7.5, 13}});
         break;
