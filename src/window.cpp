@@ -1604,11 +1604,11 @@ void Window::renderFiles(const Draft &draft)
             // Open the containing folder only. Never launch the attachment itself.
             const auto parent = QFileInfo(path).absolutePath();
             if (!QFileInfo(parent).isDir()) {
-                info("附件的来源目录已不存在。");
+                this->info("附件的来源目录已不存在。");
                 return;
             }
             if (!QDesktopServices::openUrl(QUrl::fromLocalFile(parent)))
-                info("无法打开附件的来源目录。");
+                this->info("无法打开附件的来源目录。");
         });
         reveal->setObjectName("openAttachmentSource");
         sourceMenu->addAction("从草稿移除", chip, &QPushButton::click);
