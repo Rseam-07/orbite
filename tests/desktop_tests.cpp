@@ -6,6 +6,7 @@
 #include <QClipboard>
 #include <QCompleter>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
@@ -63,6 +64,15 @@ public:
                               << gaps.last() << " ms";
         }
     }
+};
+
+class AttachmentSourceProbe : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> opened;
+
+public slots:
+    void record(const QUrl &url) { opened << url; }
 };
 
 class DesktopTests : public QObject {
@@ -694,6 +704,25 @@ private slots:
         QVERIFY2(chips[1]->text().startsWith("2 · R"), qPrintable(chips[1]->text()));
         QCOMPARE(chips[0]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(left));
         QCOMPARE(chips[1]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(right));
+        AttachmentSourceProbe probe;
+        QDesktopServices::setUrlHandler("file", &probe, "record");
+        const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        for (auto *chip : chips) {
+            auto *menu = chip->findChild<QMenu *>("attachmentSourceMenu");
+            QVERIFY(menu);
+            auto *reveal = menu->findChild<QAction *>("openAttachmentSource");
+            QVERIFY(reveal && !menu->isVisible());
+            QVERIFY(QMetaObject::invokeMethod(chip, "customContextMenuRequested",
+                                              Qt::DirectConnection, Q_ARG(QPoint, chip->rect().center())));
+            QTRY_VERIFY(menu->isVisible());
+            reveal->trigger();
+            menu->hide();
+        }
+        QCOMPARE(probe.opened, (QList<QUrl>{QUrl::fromLocalFile(leftDir), QUrl::fromLocalFile(rightDir)}));
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
+        QCOMPARE(controller.thread(id)->draft.text, "keep the text");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(!QFileInfo::exists(root + "/.orbit-attachments"));
         QTest::mouseClick(chips[1], Qt::LeftButton);
         QCOMPARE(controller.thread(id)->draft.files, QStringList{left});
         QCOMPARE(controller.thread(id)->draft.text, "keep the text");

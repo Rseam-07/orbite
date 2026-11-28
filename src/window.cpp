@@ -1592,8 +1592,28 @@ void Window::renderFiles(const Draft &draft)
         chip->setIconSize({13, 13});
         const auto source = QDir::toNativeSeparators(path);
         chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, ambiguous ? source : name));
-        chip->setToolTip(QStringLiteral("%1：%2\n点击仅从草稿移除，不删除原件")
+        chip->setToolTip(QStringLiteral("%1：%2\n点击从草稿移除，不删除原件；右键可打开来源目录。")
                              .arg(kind, source));
+        chip->setContextMenuPolicy(Qt::CustomContextMenu);
+        auto *sourceMenu = new QMenu(chip);
+        sourceMenu->setObjectName("attachmentSourceMenu");
+        auto *reveal = sourceMenu->addAction("打开来源目录", this, [this, id, path] {
+            const auto *thread = controller_.thread(id);
+            if (id != current_ || !thread || !thread->draft.files.contains(path))
+                return;
+            // Open the containing folder only. Never launch the attachment itself.
+            const auto parent = QFileInfo(path).absolutePath();
+            if (!QFileInfo(parent).isDir()) {
+                info("附件的来源目录已不存在。");
+                return;
+            }
+            if (!QDesktopServices::openUrl(QUrl::fromLocalFile(parent)))
+                info("无法打开附件的来源目录。");
+        });
+        reveal->setObjectName("openAttachmentSource");
+        sourceMenu->addAction("从草稿移除", chip, &QPushButton::click);
+        connect(chip, &QWidget::customContextMenuRequested, this,
+                [chip, sourceMenu](const QPoint &point) { sourceMenu->popup(chip->mapToGlobal(point)); });
         layout->addWidget(chip, index / 4, index % 4);
         ++index;
         connect(chip, &QPushButton::clicked, this, [this, id, path] {
