@@ -137,6 +137,40 @@ private slots:
         QVERIFY(git(root, {"diff", "--", "unrelated.txt"}).contains("user draft"));
     }
 
+    void gitAttachmentCueChecksTheActualBatchAndWorktree()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/repo";
+        const auto linked = root + "/linked";
+        const QString batch = ".orbit-attachments/turn-TestQA";
+        const QString file = batch + "/nested/probe.txt";
+        QVERIFY(QDir().mkpath(project + "/" + batch + "/nested"));
+        createFile(project + "/" + file, "synthetic");
+        QVERIFY(!gitListsAttachmentCopies(project, project + "/" + batch));
+
+        git(project, {"init", "-q"});
+        git(project, {"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test",
+                      "commit", "--allow-empty", "-qm", "base"});
+        createFile(root + "/empty-ignore", {});
+        git(project, {"config", "--local", "core.excludesFile", root + "/empty-ignore"});
+        QVERIFY(gitListsAttachmentCopies(project, project + "/" + batch));
+        QVERIFY(!gitListsAttachmentCopies(project, root + "/" + batch));
+        QVERIFY(git(project, {"diff", "--cached", "--name-only"}).isEmpty());
+
+        createFile(project + "/.git/info/exclude", "/.orbit-attachments/\n");
+        QVERIFY(!gitListsAttachmentCopies(project, project + "/" + batch));
+        git(project, {"worktree", "add", "-q", "--detach", linked, "HEAD"});
+        QVERIFY(QDir().mkpath(linked + "/" + batch + "/nested"));
+        createFile(linked + "/" + file, "synthetic");
+        QVERIFY(!gitListsAttachmentCopies(linked, linked + "/" + batch));
+        QVERIFY(git(linked, {"diff", "--cached", "--name-only"}).isEmpty());
+        git(linked, {"add", "-f", "--", file});
+        QVERIFY(gitListsAttachmentCopies(linked, linked + "/" + batch));
+        QVERIFY(!gitListsAttachmentCopies(project, project + "/" + batch));
+    }
+
     void attachmentsProtectTheSource()
     {
         QTemporaryDir directory;

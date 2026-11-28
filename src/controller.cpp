@@ -46,6 +46,7 @@ struct PreparedConnection {
 struct PreparedPrompt {
     AttachmentBatch batch;
     QJsonArray blocks;
+    bool gitListsCopies = false;
 };
 
 }
@@ -519,7 +520,10 @@ void Controller::beginSend(const QString &id)
             auto blocks = promptContent(text, cwd, batch, images);
             if (cancelStaging->load(std::memory_order_relaxed))
                 throw Failure("附件准备已取消。");
-            return PreparedPrompt{batch, blocks};
+            const bool gitListsCopies = gitListsAttachmentCopies(cwd, batch.directory);
+            if (cancelStaging->load(std::memory_order_relaxed))
+                throw Failure("附件准备已取消。");
+            return PreparedPrompt{batch, blocks, gitListsCopies};
         } catch (...) {
             if (!batch.directory.isEmpty())
                 QDir(batch.directory).removeRecursively();
@@ -584,8 +588,13 @@ void Controller::beginSend(const QString &id)
         run.queueInFlight = queued;
         run.phase = Phase::Running;
         run.status = "运行中";
+        QStringList attachmentNotices;
+        if (result.value->gitListsCopies)
+            attachmentNotices << "Git 可看到本轮的附件副本（.orbit-attachments），提交前请确认没有误选。";
         if (result.value->batch.skipped)
-            emit statusMessage(QString("附件已跳过 %1 个链接、依赖或常见凭据条目。").arg(result.value->batch.skipped));
+            attachmentNotices << QString("附件已跳过 %1 个链接、依赖或常见凭据条目。").arg(result.value->batch.skipped);
+        if (!attachmentNotices.isEmpty())
+            emit statusMessage(attachmentNotices.join(" "));
         run.client->prompt(result.value->blocks);
         emit navigationChanged();
         emit threadChanged(id);

@@ -20,6 +20,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -659,6 +660,7 @@ private slots:
         git({"init", "-q"});
         git({"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test",
              "commit", "--allow-empty", "-qm", "base"});
+        git({"config", "--local", "core.excludesFile", root + "/empty-ignore"});
         Profile profile(root + "/profile");
         QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
 #ifdef Q_OS_WIN
@@ -688,9 +690,13 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.files, QStringList{QFileInfo(folder).canonicalFilePath()});
         QVERIFY(controller.thread(id)->messages.isEmpty());
 
+        QSignalSpy notices(&controller, &Controller::statusMessage);
         QVERIFY(send->isEnabled());
         QTest::mouseClick(send, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("left-47a | right-9bf"), 12000);
+        QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
+            return args.value(0).toString().contains("Git 可看到本轮的附件副本");
+        }));
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
         QVERIFY(controller.thread(id)->draft.empty());
         QVERIFY(controller.runtime(id).scope.cwd != QFileInfo(workspace).canonicalFilePath());
