@@ -572,7 +572,6 @@ Window::Window(Controller &controller)
     status_ = label("", "engineStatus", header);
     auto *sidebarButton = button("", header);
     sidebarButton->setObjectName("sidebarToggle");
-    sidebarButton->setAccessibleName("显示项目侧栏");
     sidebarButton->setProperty("ghost", true);
     sidebarButton->setProperty("small", true);
     sidebarButton->setCheckable(true);
@@ -836,6 +835,7 @@ Window::Window(Controller &controller)
     showSidebar->setChecked(true);
     const auto updateSidebarTooltip = [sidebarButton, showSidebar](bool show) {
         const auto verb = show ? QStringLiteral("隐藏项目侧栏") : QStringLiteral("显示项目侧栏");
+        sidebarButton->setAccessibleName(verb);
         sidebarButton->setToolTip(verb + " · " + showSidebar->shortcut().toString(QKeySequence::NativeText));
     };
     updateSidebarTooltip(true);
@@ -919,6 +919,29 @@ Window::Window(Controller &controller)
     connect(settings, &QPushButton::clicked, this, &Window::showSettings);
     connect(extensions, &QPushButton::clicked, this, &Window::showExtension);
     connect(search_, &QLineEdit::textChanged, this, &Window::rebuildNavigation);
+    connect(search_, &QLineEdit::returnPressed, this, [this] {
+        if (search_->text().trimmed().isEmpty())
+            return;
+        QTreeWidgetItem *match = nullptr;
+        for (int i = 0; i < nav_->topLevelItemCount(); ++i) {
+            auto *project = nav_->topLevelItem(i);
+            if (project->childCount() > 1 || (match && project->childCount() == 1)) {
+                info("匹配到多个会话，请缩小搜索范围或在侧栏中选择。");
+                return;
+            }
+            if (project->childCount() == 1)
+                match = project->child(0);
+        }
+        if (!match) {
+            info("没有匹配的会话。");
+            return;
+        }
+        nav_->setCurrentItem(match);
+        if (input_->isVisible() && input_->isEnabled())
+            input_->setFocus(Qt::ShortcutFocusReason);
+        else
+            nav_->setFocus(Qt::ShortcutFocusReason);
+    });
     connect(archiveFilter_, &QCheckBox::toggled, this, &Window::rebuildNavigation);
     connect(nav_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
         if (item) {

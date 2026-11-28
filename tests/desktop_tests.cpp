@@ -451,6 +451,66 @@ private slots:
         QTRY_VERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
     }
 
+    void searchReturnOpensOnlyAnUnambiguousConversation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        profile.save(Project{"project", root});
+        Thread first;
+        first.id = "first";
+        first.project = "project";
+        first.title = "Original session";
+        first.draft.text = "not sent";
+        first.messages.append(Message{"assistant", "共享关键词", {}, {}});
+        profile.save(first);
+        Thread second;
+        second.id = "second";
+        second.project = "project";
+        second.title = "Destination session";
+        second.draft.text = "target draft";
+        second.messages.append(Message{"assistant", "共享关键词，仍有唯一的鲸鱼线索 🐋", {}, {}});
+        profile.save(second);
+        profile.setSetting("selected", first.id);
+        profile.setSetting("reduceMotion", "true");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *search = window.findChild<QLineEdit *>("projectSearch");
+        auto *rail = window.findChild<QWidget *>("rail");
+        auto *toggle = window.findChild<QPushButton *>("sidebarToggle");
+        QVERIFY(editor && search && rail && toggle);
+        QCOMPARE(window.currentId(), first.id);
+        QCOMPARE(toggle->accessibleName(), "隐藏项目侧栏");
+        toggle->click();
+        QVERIFY(!rail->isVisible());
+        QCOMPARE(toggle->accessibleName(), "显示项目侧栏");
+        editor->setFocus();
+        QTest::keyClick(editor, Qt::Key_K, Qt::ControlModifier);
+        QTRY_VERIFY(rail->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+
+        for (const auto &query : {QString("   "), QString("无匹配项目"), QString("共享关键词")}) {
+            search->setText(query);
+            QTest::keyClick(search, Qt::Key_Return);
+            QCOMPARE(window.currentId(), first.id);
+            QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+            QCOMPARE(editor->toPlainText(), first.draft.text);
+        }
+        search->setText("鲸鱼线索 🐋");
+        QTest::keyClick(search, Qt::Key_Return);
+        QTRY_COMPARE(window.currentId(), second.id);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
+        QCOMPARE(editor->toPlainText(), second.draft.text);
+        QCOMPARE(controller.thread(first.id)->draft.text, first.draft.text);
+        QCOMPARE(controller.thread(first.id)->messages.size(), 1);
+        QCOMPARE(controller.thread(second.id)->messages.size(), 1);
+        QVERIFY(!controller.busy());
+    }
+
     void computerUseConnectPinsTheCheckedDesktopService()
     {
         QTemporaryDir temp;
