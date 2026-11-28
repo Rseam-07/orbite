@@ -121,7 +121,7 @@ def main(package, root):
         processes.append(subprocess.Popen([package, "--profile", profile, project], env=app_env))
         app = wait_for("Orbite window", lambda: window_id("^Orbite$"))
         set_geometry(app, 440, 30, 1100, 870)
-        processes.append(subprocess.Popen(["thunar", "--window", source]))
+        processes.append(subprocess.Popen(["thunar", source]))
         browser = wait_for("Thunar file-manager window", lambda: window_id("Native drop fixture"))
         set_geometry(browser, 0, 0, 410, 670)
 
