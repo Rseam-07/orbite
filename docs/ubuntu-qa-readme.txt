@@ -1,11 +1,11 @@
-Orbite Qt 0.8 | Ubuntu 24.04 x64 CI test, not a public release
+Orbite Qt 0.8.0-beta.2 | Ubuntu 24.04 x64 CI test, not a public release
 
 Extract the GitHub Actions download. Verify the inner archive in a terminal:
-  sha256sum -c Orbite-ubuntu-x64-qa.tar.gz.sha256
+  sha256sum -c Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
 
 Extract the inner archive into a fresh folder:
   mkdir -p Orbite-Qt-08-QA
-  tar -xzf Orbite-ubuntu-x64-qa.tar.gz -C Orbite-Qt-08-QA
+  tar -xzf Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz -C Orbite-Qt-08-QA
   cd Orbite-Qt-08-QA
   QT_QPA_PLATFORM=xcb ./Orbite --profile "$(mktemp -d)"
 

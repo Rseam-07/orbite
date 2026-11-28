@@ -1,10 +1,15 @@
 # <img src="assets/orbit-logo.svg" alt="" width="48" height="48" align="center"> Orbite
 
-Orbite 是 Google Antigravity 的独立 macOS 客户端。它用 C++ 和 Qt 6 Widgets 提供项目、会话、审批和 Git 审阅。模型和工具执行由官方 Antigravity CLI 提供。
+Orbite 是 Google Antigravity 的独立 Qt 桌面客户端。它用 C++ 和 Qt 6 Widgets 提供项目、会话、审批和 Git 审阅。模型和工具执行由官方 Antigravity CLI 提供。
 
 ## 运行
 
-[下载预发布版](https://github.com/Rseam-07/orbite/releases) · [发布说明](RELEASE.md)
+[下载已发布版本](https://github.com/Rseam-07/orbite/releases) · [已发布的 macOS beta.1 说明](RELEASE.md)
+
+**0.8.0-beta.2 测试构建**：Windows x64、Ubuntu 24.04 x64 和两种 macOS 架构从同一 Qt 分支构建。尚未在 GitHub Releases 发布。开发测试包在对应的 [Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml)下可下载（登录 GitHub 后查看 Artifacts）。提交问题时请附上 Actions 运行链接、系统版本和架构；仅写「0.8」无法区分测试构建。
+
+- Windows：解压后运行 `Orbite.exe`，参见[安装与运行依赖](docs/windows-qa-readme.txt)。测试包未签名。
+- Ubuntu：解包后运行顶层 `Orbite`，参见 [Ubuntu 24.04 X11 测试说明](docs/ubuntu-qa-readme.txt)。测试包不包括原生 Wayland。
 
 - 本地构建的磁盘映像可将 **Orbite.app** 拖到「应用程序」。开发包使用临时签名。正式分发需要 Developer ID 签名和公证。
 - 安装[官方 Antigravity CLI](https://antigravity.google/docs/cli-install)。Orbite 会在常见位置查找 `agy`，也可以在「设置」指定路径。

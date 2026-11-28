@@ -38,7 +38,7 @@ jobs:
         run: scripts/package-macos.sh "$QT_ROOT_DIR" build dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbite-macOS-${{ matrix.arch }}
+          name: Orbite-0.8.0-beta.2-macOS-${{ matrix.arch }}
           path: dist/Orbite-*.dmg*
 
   linux:
@@ -62,6 +62,8 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Confirm the candidate reports its prerelease version
+        run: test "$(QT_QPA_PLATFORM=offscreen build/Orbite --version)" = "Orbite 0.8.0-beta.2"
       - name: Measure the workbench flip on the X11 test desktop
         run: |
           QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_LOGGING_RULES=orbite.motion.debug=true ORBITE_VERIFY_X11_FLIP=1 \
@@ -115,14 +117,14 @@ jobs:
           exec env LD_LIBRARY_PATH="$root/lib" "$root/bin/Orbite" "$@"
           SH
           chmod 755 "$stage/Orbite"
-          tar -C "$stage" -czf "$work/Orbite-ubuntu-x64-qa.tar.gz" .
-          tar -C "$extracted" -xzf "$work/Orbite-ubuntu-x64-qa.tar.gz"
+          tar -C "$stage" -czf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz" .
+          tar -C "$extracted" -xzf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz"
           (
             cd "$work"
-            sha256sum Orbite-ubuntu-x64-qa.tar.gz | tee Orbite-ubuntu-x64-qa.tar.gz.sha256
+            sha256sum Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz | tee Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
           )
           echo 'Ubuntu package file inventory:'
-          tar -tzf "$work/Orbite-ubuntu-x64-qa.tar.gz" | LC_ALL=C sort
+          tar -tzf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz" | LC_ALL=C sort
           echo 'Linux ABI requirements (version needs only; not an OS support claim):'
           for elf in "$extracted/bin/Orbite" "$extracted"/lib/* "$extracted"/plugins/*/*.so; do
             requirements="$(readelf --version-info --wide "$elf" |
@@ -168,13 +170,13 @@ jobs:
       - name: Retain the tested Ubuntu archive and corresponding sources
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Orbite-Ubuntu-24.04-x64-CI-test
+          name: Orbite-0.8.0-beta.2-Ubuntu-24.04-x64-CI-test
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/orbite-linux-package/Orbite-ubuntu-x64-qa.tar.gz
-            ${{ runner.temp }}/orbite-linux-package/Orbite-ubuntu-x64-qa.tar.gz.sha256
+            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz
+            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
             ${{ runner.temp }}/orbite-linux-package/qtbase-everywhere-src-6.8.3.tar.xz
             ${{ runner.temp }}/orbite-linux-package/icu4c-73_2-src.tgz
 
@@ -211,7 +213,7 @@ jobs:
           # The profile uses QSQLITE exclusively; keep the platform and SQLite plugins.
           & (Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe') --release --no-translations --no-compiler-runtime --no-system-d3d-compiler --exclude-plugins 'qsqlmimer,qsqlodbc,qsqlpsql' $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $zip = Join-Path $work 'Orbite-windows-x64-qa.zip'
+          $zip = Join-Path $work 'Orbite-0.8.0-beta.2-windows-x64.zip'
           Compress-Archive -Path (Join-Path $work 'stage/*') -DestinationPath $zip
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'extracted')
           foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'README-FIRST.txt') {
@@ -273,11 +275,11 @@ jobs:
       - name: Retain the tested Windows ZIP and corresponding sources
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Orbite-Windows-x64-CI-test
+          name: Orbite-0.8.0-beta.2-Windows-x64-CI-test
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-windows-x64-qa.zip
-            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-windows-x64-qa.zip.sha256
+            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.2-windows-x64.zip
+            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.2-windows-x64.zip.sha256
             ${{ runner.temp }}/Orbite Windows Packaging QA/qtbase-everywhere-src-6.8.3.tar.xz
