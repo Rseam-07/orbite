@@ -236,6 +236,8 @@ private slots:
         controller.send(second);
         QTRY_COMPARE_WITH_TIMEOUT(controller.thread(second)->messages.size(), 2, 5000);
         QTRY_VERIFY_WITH_TIMEOUT(controller.thread(second)->messages.last().text.contains("完成"), 5000);
+        // A streamed reply can arrive before the turn ends and unlocks the project.
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(second).phase, Phase::Ready, 5000);
 
         controller.setDraft(first, {"disconnect", {}});
         controller.send(first);

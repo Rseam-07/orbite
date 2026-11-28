@@ -249,7 +249,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = Join-Path $env:RUNNER_TEMP 'Orbite Windows Packaging QA/extracted/Orbite.exe'
-          $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+          $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
           Get-ChildItem Env: | Where-Object { $_.Name -match '^QT_|^QML' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
           $env:Path = (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
           ./tests/windows-package-smoke.ps1 -Executable $exe -Python $python -TempRoot $env:RUNNER_TEMP
