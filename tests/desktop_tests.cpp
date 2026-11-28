@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
 #include <QTabWidget>
 #include <QFile>
@@ -406,6 +407,13 @@ private slots:
         auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
         QVERIFY(frame && editor);
         editor->setPlainText("Keep the unsent draft");
+        auto *attachmentButton = frame->findChild<QPushButton *>("addAttachments");
+        QVERIFY(attachmentButton && attachmentButton->isEnabled() && attachmentButton->menu());
+        QCOMPARE(attachmentButton->text(), QString("附件"));
+        auto *filePicker = attachmentButton->menu()->findChild<QAction *>("chooseAttachmentFiles");
+        auto *folderPicker = attachmentButton->menu()->findChild<QAction *>("chooseAttachmentFolder");
+        QVERIFY(filePicker && folderPicker);
+        QVERIFY(filePicker->isEnabled() && folderPicker->isEnabled());
 
         const auto verifyDrop = [](QWidget *target, const QMimeData &mime,
                                    Qt::DropActions actions, bool canCopy) {
@@ -453,8 +461,22 @@ private slots:
         QCOMPARE(window.currentId(), id);
         QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
         QCOMPARE(controller.thread(id)->draft.files, expected);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const auto chips = frame->findChildren<QPushButton *>("stagedAttachment");
+        QCOMPARE(chips.size(), 2);
+        auto *fileChip = chips[0];
+        auto *folderChip = chips[1];
+        QCOMPARE(fileChip->accessibleName(), QString("移除文件：file [1].txt"));
+        QCOMPARE(folderChip->accessibleName(), QString("移除文件夹：附件 folder"));
+        QVERIFY(!fileChip->icon().isNull() && !folderChip->icon().isNull());
+        QVERIFY(fileChip->property("lineIcon") != folderChip->property("lineIcon"));
+        QTest::mouseClick(folderChip, Qt::LeftButton);
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{expected.first()});
+        QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(QFileInfo::exists(folder + "/nested/同名.txt"));
         window.close();
-        QCOMPARE(profile.threads().value(id).draft.files, expected);
+        QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
     void clipboardScreenshotPersistsWithDraft()

@@ -646,15 +646,18 @@ Window::Window(Controller &controller)
     composerLayout->addWidget(input_);
     auto *composerRow = new QHBoxLayout;
     composerRow->setSpacing(5);
-    add_ = button("", composer_);
+    add_ = button("附件", composer_);
+    add_->setObjectName("addAttachments");
     add_->setProperty("ghost", true);
-    setLineIcon(add_, Icon::Plus);
-    add_->setFixedWidth(31);
+    setLineIcon(add_, Icon::Attachment);
     add_->setAccessibleName("添加附件");
-    add_->setToolTip("添加文件、文件夹或剪贴板截图");
+    add_->setToolTip("选择或拖入文件和文件夹，发送前可移除");
     auto *attachments = new QMenu(add_);
-    attachments->addAction("添加文件…", this, [this] { chooseAttachment(false); });
-    attachments->addAction("添加文件夹…", this, [this] { chooseAttachment(true); });
+    auto *addFiles = attachments->addAction("选择文件…", this, [this] { chooseAttachment(false); });
+    addFiles->setObjectName("chooseAttachmentFiles");
+    auto *addFolder = attachments->addAction("选择文件夹…", this, [this] { chooseAttachment(true); });
+    addFolder->setObjectName("chooseAttachmentFolder");
+    attachments->addSeparator();
     attachments->addAction("粘贴截图或文件", input_, &QPlainTextEdit::paste);
     add_->setMenu(attachments);
     isolated_ = button("项目目录", composer_);
@@ -1402,17 +1405,28 @@ void Window::renderFiles(const Draft &draft)
     const auto id = current_;
     int index = 0;
     for (const auto &path : draft.files) {
-        const auto name = QFileInfo(path).fileName();
-        auto *chip = button(name.size() > 18 ? name.left(15) + "…  ×" : name + "  ×", files_);
+        const QFileInfo info(path);
+        const auto name = info.fileName();
+        const auto kind = info.isDir() ? QStringLiteral("文件夹") : QStringLiteral("文件");
+        auto *chip = button({}, files_);
+        chip->setObjectName("stagedAttachment");
+        chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 72) + " ×");
         chip->setProperty("small", true);
-        chip->setToolTip(path + "\n点击移除附件");
+        setLineIcon(chip, info.isDir() ? Icon::Folder : Icon::Attachment);
+        chip->setIconSize({13, 13});
+        chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, name));
+        chip->setToolTip(QStringLiteral("%1：%2\n点击仅从草稿移除，不删除原件")
+                             .arg(kind, QDir::toNativeSeparators(path)));
         layout->addWidget(chip, index / 4, index % 4);
         ++index;
         connect(chip, &QPushButton::clicked, this, [this, id, path] {
+            if (id != current_)
+                return;
             if (const auto *thread = controller_.thread(id)) {
                 auto draft = thread->draft;
                 draft.files.removeAll(path);
                 controller_.setDraft(id, draft);
+                input_->setFocus(Qt::OtherFocusReason);
             }
         });
     }
