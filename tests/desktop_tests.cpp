@@ -7,6 +7,7 @@
 #include <QCompleter>
 #include <QDebug>
 #include <QDir>
+#include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QLabel>
@@ -483,6 +484,7 @@ private slots:
 
         Profile profile(root + "/profile");
         Controller controller(profile);
+        applyTheme("light");
         Window window(controller);
         window.show();
         window.openPath(workspace);
@@ -500,12 +502,15 @@ private slots:
         QVERIFY(filePicker && folderPicker);
         QVERIFY(filePicker->isEnabled() && folderPicker->isEnabled());
 
-        const auto verifyDrop = [](QWidget *target, const QMimeData &mime,
+        const auto verifyDrop = [frame](QWidget *target, const QMimeData &mime,
                                    Qt::DropActions actions, bool canCopy) {
             const QPoint point(2, 2);
+            const auto before = frame->grab().toImage();
+            QVERIFY(!before.isNull());
             QDragEnterEvent enter(point, actions, &mime, Qt::LeftButton, Qt::ShiftModifier);
             QApplication::sendEvent(target, &enter);
             QCOMPARE(enter.isAccepted(), canCopy);
+            QCOMPARE(frame->property("attachmentHover").toBool(), canCopy);
             if (!canCopy)
                 return;
             QCOMPARE(enter.dropAction(), Qt::CopyAction);
@@ -513,10 +518,25 @@ private slots:
             QApplication::sendEvent(target, &move);
             QVERIFY(move.isAccepted());
             QCOMPARE(move.dropAction(), Qt::CopyAction);
+            // The tint paints at the same size; leaving restores the resting
+            // state without touching the draft or requiring a drop.
+            const auto hover = frame->grab().toImage();
+            QCOMPARE(hover.size(), before.size());
+            const QPoint padding(hover.width() / 2, qRound(4 * hover.devicePixelRatio()));
+            QVERIFY(hover.pixelColor(padding) != before.pixelColor(padding));
+            QDragLeaveEvent leave;
+            QApplication::sendEvent(target, &leave);
+            QVERIFY(!frame->property("attachmentHover").toBool());
+            QCOMPARE(frame->grab().toImage().pixelColor(padding), before.pixelColor(padding));
+            QDragEnterEvent reenter(point, actions, &mime, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(target, &reenter);
+            QVERIFY(reenter.isAccepted());
+            QVERIFY(frame->property("attachmentHover").toBool());
             QDropEvent drop(point, actions, &mime, Qt::LeftButton, Qt::ShiftModifier);
             QApplication::sendEvent(target, &drop);
             QVERIFY(drop.isAccepted());
             QCOMPARE(drop.dropAction(), Qt::CopyAction);
+            QVERIFY(!frame->property("attachmentHover").toBool());
         };
 
         QMimeData mime;

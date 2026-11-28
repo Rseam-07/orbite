@@ -198,6 +198,7 @@ void applyTheme(const QString &choice)
         #projectHeader { border-bottom: 1px solid @line@; }
         #composerCard { background: @raised@; border: 1px solid @line@; border-radius: 15px; }
         #composerCard[focused="true"] { border-color: @accent@; }
+        #composerCard[attachmentHover="true"] { background: @selected@; border: 1px dashed @accent@; }
         #composerEdit {
             background: transparent; border: 0; padding: 4px 6px; font-size: 15px;
             selection-background-color: @selected@; selection-color: @text@;

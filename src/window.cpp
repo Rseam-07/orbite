@@ -23,6 +23,7 @@
 #include <QFontDatabase>
 #include <QFrame>
 #include <QGridLayout>
+#include <QHideEvent>
 #include <QHeaderView>
 #include <QIcon>
 #include <QPixmap>
@@ -214,19 +215,44 @@ public:
     using QFrame::QFrame;
     std::function<void(const QStringList &)> dropFiles;
 
+    void showDropTarget(bool active)
+    {
+        if (property("attachmentHover").toBool() == active)
+            return;
+        setProperty("attachmentHover", active);
+        style()->unpolish(this);
+        style()->polish(this);
+        update();
+    }
+
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override { dragMoveEvent(event); }
 
     void dragMoveEvent(QDragMoveEvent *event) override
     {
-        if (dropFiles && !localAttachmentPaths(event->mimeData()).isEmpty())
-            acceptAttachmentCopy(event);
-        else
+        if (!dropFiles || localAttachmentPaths(event->mimeData()).isEmpty()) {
             event->ignore();
+            showDropTarget(false);
+            return;
+        }
+        showDropTarget(acceptAttachmentCopy(event));
+    }
+
+    void dragLeaveEvent(QDragLeaveEvent *event) override
+    {
+        showDropTarget(false);
+        event->accept();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        showDropTarget(false);
+        QFrame::hideEvent(event);
     }
 
     void dropEvent(QDropEvent *event) override
     {
+        showDropTarget(false);
         const auto paths = localAttachmentPaths(event->mimeData());
         if (!dropFiles || paths.isEmpty()) {
             event->ignore();
@@ -265,6 +291,7 @@ public:
 
     std::function<void(const QStringList &, const QImage &)> attachments;
     std::function<void(bool)> focusChanged;
+    std::function<void(bool)> attachmentHover;
 
 protected:
     void keyPressEvent(QKeyEvent *event) override
@@ -295,22 +322,41 @@ protected:
 
     void dragEnterEvent(QDragEnterEvent *event) override
     {
-        if (attachments && !localAttachmentPaths(event->mimeData()).isEmpty())
-            acceptAttachmentCopy(event);
-        else
+        if (attachments && !localAttachmentPaths(event->mimeData()).isEmpty()) {
+            const bool accepted = acceptAttachmentCopy(event);
+            if (attachmentHover)
+                attachmentHover(accepted);
+        } else {
+            if (attachmentHover)
+                attachmentHover(false);
             QPlainTextEdit::dragEnterEvent(event);
+        }
     }
 
     void dragMoveEvent(QDragMoveEvent *event) override
     {
-        if (attachments && !localAttachmentPaths(event->mimeData()).isEmpty())
-            acceptAttachmentCopy(event);
-        else
+        if (attachments && !localAttachmentPaths(event->mimeData()).isEmpty()) {
+            const bool accepted = acceptAttachmentCopy(event);
+            if (attachmentHover)
+                attachmentHover(accepted);
+        } else {
+            if (attachmentHover)
+                attachmentHover(false);
             QPlainTextEdit::dragMoveEvent(event);
+        }
+    }
+
+    void dragLeaveEvent(QDragLeaveEvent *event) override
+    {
+        if (attachmentHover)
+            attachmentHover(false);
+        QPlainTextEdit::dragLeaveEvent(event);
     }
 
     void dropEvent(QDropEvent *event) override
     {
+        if (attachmentHover)
+            attachmentHover(false);
         const auto paths = localAttachmentPaths(event->mimeData());
         if (attachments && !paths.isEmpty()) {
             if (acceptAttachmentCopy(event))
@@ -641,6 +687,7 @@ Window::Window(Controller &controller)
         composer_->style()->polish(composer_);
         composer_->update();
     };
+    edit->attachmentHover = [composerFrame](bool active) { composerFrame->showDropTarget(active); };
     edit->attachments = [this](const auto &paths, const auto &image) { appendFiles(paths, image); };
     input_ = edit;
     composerLayout->addWidget(input_);
@@ -1154,6 +1201,8 @@ void Window::syncThread()
         input_->moveCursor(QTextCursor::End);
     }
     const bool editable = !thread->archived && run.phase != Phase::Preparing;
+    if (changed || !editable)
+        static_cast<ComposerFrame *>(composer_)->showDropTarget(false);
     composer_->setAcceptDrops(editable);
     input_->setEnabled(editable);
     add_->setEnabled(editable);
