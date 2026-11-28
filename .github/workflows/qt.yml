@@ -36,6 +36,9 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Assemble an ad-hoc signed disk image
         run: scripts/package-macos.sh "$QT_ROOT_DIR" build dist
+      - name: Mount and launch the packaged app without Qt SDK paths
+        timeout-minutes: 4
+        run: python3 tests/macos-package-smoke.py dist "${{ matrix.arch }}"
       - uses: actions/upload-artifact@v4
         with:
           name: Orbite-0.8.0-beta.2-macOS-${{ matrix.arch }}

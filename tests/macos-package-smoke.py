@@ -1,0 +1,122 @@
+"""Check the shipped Qt app from a read-only disk image on a disposable Mac runner."""
+
+import argparse
+from contextlib import closing
+import hashlib
+from pathlib import Path
+import platform
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import time
+
+
+def phase(message):
+    print(message, flush=True)
+
+
+def has_initialized_profile(db):
+    if not db.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            tables = {name for (name,) in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )}
+            return version == 1 and {"projects", "threads", "settings"} <= tables
+    except sqlite3.OperationalError as exc:
+        if exc.sqlite_errorcode in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_CANTOPEN):
+            return False
+        raise
+
+
+def check_startup(executable, scratch):
+    home, temp, profile = (scratch / name for name in ("Home", "Temp", "Fresh profile"))
+    for directory in (home, temp, profile):
+        directory.mkdir()
+    env = {
+        "HOME": str(home),
+        "TMPDIR": str(temp),
+        "LANG": "en_US.UTF-8",
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        "QT_QPA_PLATFORM": "cocoa",
+    }
+    phase("Launch mounted Orbite on Cocoa without Qt SDK paths")
+    db = profile / "orbite.sqlite3"
+    with subprocess.Popen([str(executable), "--profile", str(profile)], env=env, cwd=home,
+                          stdin=subprocess.DEVNULL) as app:
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and app.poll() is None:
+                if has_initialized_profile(db):
+                    try:
+                        app.wait(timeout=0.5)
+                    except subprocess.TimeoutExpired:
+                        phase("Mounted executable remained running and initialized SQLite schema v1")
+                        return
+                    break
+                time.sleep(0.25)
+            raise RuntimeError(f"Mounted app did not initialize its profile and stay up (exit={app.poll()})")
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                try:
+                    app.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    app.kill()
+                    app.wait(timeout=5)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dist", type=Path)
+    parser.add_argument("arch", choices=("arm64", "x86_64"))
+    args = parser.parse_args()
+    if platform.system() != "Darwin" or platform.machine() != args.arch:
+        raise RuntimeError(f"Expected native macOS {args.arch}, got {platform.system()} {platform.machine()}")
+    images = sorted(args.dist.resolve().glob(f"Orbite-*-macOS-{args.arch}.dmg"))
+    if len(images) != 1:
+        raise RuntimeError(f"Expected exactly one {args.arch} candidate DMG, found {len(images)}")
+    image, = images
+    with image.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if image.with_suffix(".dmg.sha256").read_text(encoding="ascii").split() != [actual, image.name]:
+        raise RuntimeError(f"Checksum does not match {image.name}")
+
+    scratch = Path(tempfile.mkdtemp(prefix="orbite-dmg-smoke-")).resolve()
+    mount = scratch / "Mount"
+    mount.mkdir()
+    attached = False
+    try:
+        phase(f"Attach {image.name} read-only")
+        subprocess.run(["/usr/bin/hdiutil", "attach", str(image), "-readonly", "-nobrowse",
+                        "-mountpoint", str(mount)], stdin=subprocess.DEVNULL, check=True, timeout=60)
+        attached = True
+        app = mount / "Orbite.app"
+        executable = app / "Contents/MacOS/Orbite"
+        phase("Verify the mounted bundle, plugins and native executable slice")
+        for plugin in ("platforms/libqcocoa.dylib", "sqldrivers/libqsqlite.dylib"):
+            if not (app / "Contents/PlugIns" / plugin).is_file():
+                raise RuntimeError(f"Missing Qt plugin in mounted bundle: {plugin}")
+        slices = subprocess.check_output(["/usr/bin/lipo", "-archs", str(executable)],
+                                         text=True, timeout=10).split()
+        if slices != [args.arch]:
+            raise RuntimeError(f"Expected only {args.arch}, got {slices}")
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
+                       check=True, timeout=30)
+        check_startup(executable, scratch)
+    finally:
+        # A failed or timed-out attach can still leave a mounted volume. Never remove it recursively.
+        if attached or mount.is_mount():
+            phase("Detach the smoke-test image")
+            subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)],
+                           stdin=subprocess.DEVNULL, check=True, timeout=30)
+        if mount.is_mount():
+            raise RuntimeError(f"Image still mounted at {mount}; leaving temporary directory intact")
+        shutil.rmtree(scratch)
+
+
+if __name__ == "__main__":
+    main()

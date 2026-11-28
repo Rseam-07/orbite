@@ -29,6 +29,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/disk"
 
 app="$stage/disk/Orbite.app"
+printf '%s\n' 'Stage Orbite.app'
 ditto "$bundle" "$app"
 architectures="$(lipo -archs "$app/Contents/MacOS/Orbite")"
 case "$architectures" in
@@ -67,9 +68,11 @@ deploy_args=(-no-plugins "-executable=$platform_plugin" "-executable=$sqlite_plu
 if [[ "$identity" != "-" ]]; then
     deploy_args+=(-hardened-runtime -timestamp)
 fi
+printf '%s\n' 'Deploy Qt frameworks and plugins'
 "$macdeployqt" "$app" "${deploy_args[@]}"
 test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
 test -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
+printf '%s\n' 'Verify the staged app signature'
 codesign --verify --deep --strict "$app"
 
 version="$(cat "$resources/release-version.txt")"
@@ -79,7 +82,8 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9][a-z0-9.-]*)?$ ]]; then
 fi
 stem="Orbite-${version}-macOS-${arch}"
 ln -s /Applications "$stage/disk/Applications"
-hdiutil create -quiet -fs HFS+ -format UDZO -volname Orbite -srcfolder "$stage/disk" "$stage/$stem.dmg"
+printf '%s\n' 'Create the distributable disk image'
+hdiutil create -fs HFS+ -format UDZO -volname Orbite -srcfolder "$stage/disk" "$stage/$stem.dmg"
 if [[ "$identity" != "-" ]]; then
     codesign --force --timestamp --sign "$identity" "$stage/$stem.dmg"
 fi
@@ -87,7 +91,8 @@ if [[ -n "${ORBITE_NOTARY_PROFILE:-}" ]]; then
     xcrun notarytool submit "$stage/$stem.dmg" --keychain-profile "$ORBITE_NOTARY_PROFILE" --wait
     xcrun stapler staple "$stage/$stem.dmg"
 fi
-hdiutil verify -quiet "$stage/$stem.dmg"
+printf '%s\n' 'Verify the disk image'
+hdiutil verify "$stage/$stem.dmg"
 mv -f "$stage/$stem.dmg" "$output_directory/$stem.dmg"
 (
     cd "$output_directory"
