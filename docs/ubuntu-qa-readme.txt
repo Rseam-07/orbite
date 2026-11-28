@@ -23,6 +23,9 @@ the X11/OpenGL dependencies checked here:
     libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1
 No Qt SDK is needed. Model chat uses the official Antigravity CLI and
 its Google sign-in: https://antigravity.google/docs/cli-install
+Open a project and use Connect before sending a message. If browser sign-in
+isn't available, open Login Help for the terminal command (or run
+agy acp --login if agy is on PATH), then click Connect again.
 
 The same Actions artifact contains the matching Qt Base 6.8.3 and ICU4C
 73.2 source archives. See Qt-LGPL-3.0.txt, Qt-GPL-3.0.txt and ICU-LICENSE.txt

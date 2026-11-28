@@ -692,6 +692,11 @@ Window::Window(Controller &controller)
     effort_->setMenu(effortMenu_);
     effort_->hide();
     connect_ = button("连接", composer_);
+    connect_->setObjectName("connectAntigravity");
+    loginHelp_ = button("登录帮助", composer_);
+    loginHelp_->setObjectName("terminalLoginHelp");
+    loginHelp_->setProperty("ghost", true);
+    loginHelp_->hide();
     stop_ = button("", composer_);
     stop_->setProperty("ghost", true);
     stop_->setAccessibleName("停止");
@@ -709,6 +714,7 @@ Window::Window(Controller &controller)
     composerRow->addWidget(effort_);
     composerRow->addWidget(commands_);
     composerRow->addStretch();
+    composerRow->addWidget(loginHelp_);
     composerRow->addWidget(connect_);
     composerRow->addWidget(queue_);
     composerRow->addWidget(stop_);
@@ -819,6 +825,23 @@ Window::Window(Controller &controller)
             controller_.authenticate(current_);
         else
             controller_.connectThread(current_);
+    });
+    connect(loginHelp_, &QPushButton::clicked, this, [this] {
+        const auto command = controller_.runtime(current_).terminalLogin;
+        if (command.isEmpty())
+            return;
+#ifdef Q_OS_WIN
+        const QString shell = "PowerShell";
+#else
+        const QString shell = "终端";
+#endif
+        QMessageBox dialog(QMessageBox::Information, "在终端登录 Antigravity",
+                           QStringLiteral("请在 %1 中运行：\n\n%2\n\n完成 Google 登录后，回到 Orbite 点击「连接」。此操作不会发送草稿。")
+                               .arg(shell, command),
+                           QMessageBox::Close, this);
+        dialog.setTextFormat(Qt::PlainText);
+        dialog.setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        dialog.exec();
     });
     connect(send_, &QPushButton::clicked, this, [this] {
         if (controller_.runtime(current_).phase == Phase::Running)
@@ -1150,6 +1173,7 @@ void Window::syncThread()
     const bool running = run.phase == Phase::Running;
     const bool waiting = run.phase == Phase::Connecting || run.phase == Phase::Preparing;
     connect_->setVisible(!thread->archived && (run.phase == Phase::Offline || run.phase == Phase::NeedAuth));
+    loginHelp_->setVisible(!thread->archived && run.phase == Phase::Offline && !run.terminalLogin.isEmpty());
     connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" : thread->remote.isEmpty() ? "连接" : "恢复会话");
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");

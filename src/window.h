@@ -98,6 +98,7 @@ private:
     QPushButton *stop_ = nullptr;
     QPushButton *queue_ = nullptr;
     QPushButton *connect_ = nullptr;
+    QPushButton *loginHelp_ = nullptr;
     QToolButton *model_ = nullptr;
     QToolButton *commands_ = nullptr;
     QToolButton *effort_ = nullptr;

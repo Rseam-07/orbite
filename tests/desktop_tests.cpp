@@ -379,6 +379,58 @@ private slots:
         QVERIFY(restored.findChild<QAction *>("reduceMotion")->isChecked());
     }
 
+    void connectRoutesGoogleAndTerminalSignInWithoutSendingDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir().mkdir(root + "/auth"));
+        QVERIFY(QDir().mkdir(root + "/auth-terminal"));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+        QString program = root + "/Test CLI's ‘path’";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+        program += ".exe";
+#endif
+        QVERIFY(QFile::copy(fixture, program));
+        Profile profile(root + "/profile");
+        Controller controller(profile, program);
+        Window window(controller);
+        window.show();
+        auto *connectButton = window.findChild<QPushButton *>("connectAntigravity");
+        auto *help = window.findChild<QPushButton *>("terminalLoginHelp");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(connectButton && help && editor);
+
+        window.openPath(root + "/auth");
+        auto id = window.currentId();
+        editor->setPlainText("Keep the browser sign-in draft");
+        QTest::mouseClick(connectButton, Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::NeedAuth, 5000);
+        QCOMPARE(connectButton->text(), QString("Google 登录"));
+        QVERIFY(!help->isVisible());
+        QTest::mouseClick(connectButton, Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Keep the browser sign-in draft"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        window.openPath(root + "/auth-terminal");
+        id = window.currentId();
+        editor->setPlainText("Keep the terminal sign-in draft");
+        QTest::mouseClick(connectButton, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(help->isVisible(), 5000);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+#ifdef Q_OS_WIN
+        QCOMPARE(controller.runtime(id).terminalLogin,
+                 QString("& '%1\\Test CLI''s ‘‘path’’.exe' acp --login").arg(QDir::toNativeSeparators(root)));
+#else
+        QCOMPARE(controller.runtime(id).terminalLogin,
+                 QString("'%1/Test CLI'\\''s ‘path’' acp --login").arg(root));
+#endif
+        QCOMPARE(controller.thread(id)->draft.text, QString("Keep the terminal sign-in draft"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void composerAcceptsFileAndFolderDropsAsCopy()
     {
         QTemporaryDir temp;

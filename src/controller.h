@@ -19,6 +19,7 @@ struct Runtime {
     Phase phase = Phase::Offline;
     QString status;
     bool authAvailable = false;
+    QString terminalLogin;
     bool cancelPending = false;
     std::shared_ptr<std::atomic_bool> cancelStaging;
     bool autoRunQueued = false;
@@ -92,7 +93,7 @@ private:
     QString projectRoot(const QString &project);
     void attachClient(const QString &id, const Scope &scope, const QString &program, const QString &driver);
     void beginSend(const QString &id);
-    void abortConnection(const QString &id, const QString &error);
+    void abortConnection(const QString &id, const QString &error, const QString &terminalLogin = {});
     void disconnected(const QString &id, const QString &error);
     void closeClient(const QString &id);
     void endTurn(const QString &id, const QString &reason, const QString &error);

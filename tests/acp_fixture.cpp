@@ -76,7 +76,9 @@ int main(int argc, char **argv)
     }
 
     const auto mcp = arguments.contains("mcp");
-    bool authenticated = QFileInfo(cwd).fileName() != "auth";
+    const auto projectName = QFileInfo(cwd).fileName();
+    const bool terminalOnly = projectName == "auth-terminal";
+    bool authenticated = projectName != "auth" && !terminalOnly;
     QString session = "fixture-session";
     QString model = "test";
     QString effort = "medium";
@@ -92,7 +94,8 @@ int main(int argc, char **argv)
                 result(id, {{"protocolVersion", "2025-11-25"}, {"capabilities", QJsonObject{{"tools", QJsonObject{}}}}});
             } else {
                 result(id, {{"protocolVersion", 1},
-                            {"authMethods", QJsonArray{QJsonObject{{"id", "oauth-personal"}}}},
+                            {"authMethods", terminalOnly ? QJsonArray{} :
+                                QJsonArray{QJsonObject{{"id", "oauth-personal"}}}},
                             {"agentCapabilities", QJsonObject{{"loadSession", true},
                                 {"promptCapabilities", QJsonObject{{"image", true}}},
                                 {"sessionCapabilities", QJsonObject{{"list", QJsonObject{}}, {"resume", QJsonObject{}}}}}}});

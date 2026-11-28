@@ -11,6 +11,9 @@ Orbite Qt 0.8.0-beta.2 Windows x64 | CI test build, not a public release
 4. For model chat, install the official Antigravity CLI and make sure
    agy --version works. Orbite uses the CLI's Google sign-in:
    https://antigravity.google/docs/cli-install
+   Open a project and use Connect before sending a message. If browser
+   sign-in isn't available, open Login Help for the PowerShell command
+   (or run agy acp --login if agy is on PATH), then click Connect again.
 
 This build is unsigned. It was checked on a Windows Server 2022 CI runner
 with the Microsoft runtime installed, not independently on a fresh Windows

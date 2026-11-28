@@ -18,6 +18,26 @@ bool sameDraft(const Draft &a, const Draft &b)
     return a.text == b.text && a.files == b.files;
 }
 
+QString terminalLoginCommand(const QString &program)
+{
+    auto path = QDir::toNativeSeparators(program);
+    for (const auto ch : path) {
+        const auto category = ch.category();
+        if (category == QChar::Other_Control || category == QChar::Other_Format ||
+            category == QChar::Separator_Line || category == QChar::Separator_Paragraph)
+            return {};
+    }
+#ifdef Q_OS_WIN
+    // PowerShell also treats typographic single quotes as delimiters.
+    for (const auto quote : QStringLiteral("'‘’‚‛"))
+        path.replace(quote, QString(2, quote));
+    return QStringLiteral("& '%1' acp --login").arg(path);
+#else
+    path.replace("'", "'\\''");
+    return QStringLiteral("'%1' acp --login").arg(path);
+#endif
+}
+
 struct PreparedPrompt {
     AttachmentBatch batch;
     QJsonArray blocks;
@@ -266,6 +286,7 @@ void Controller::connectThread(const QString &id)
             throw Failure("找不到此会话启用的 Cua Driver。");
         auto &run = runtime_[id];
         run.phase = Phase::Connecting;
+        run.terminalLogin.clear();
         run.status = thread.isolated ? "正在准备独立工作树…" : "正在连接 Antigravity…";
         run.cancelPending = false;
         emit threadChanged(id);
@@ -298,12 +319,15 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
 
     connect(client, &AcpClient::connectionError, this, [this, id](const auto &error) { abortConnection(id, error); });
     connect(client, &AcpClient::disconnected, this, [this, id](const auto &error) { disconnected(id, error); });
-    connect(client, &AcpClient::needsAuthentication, this, [this, id](bool available) {
+    connect(client, &AcpClient::needsAuthentication, this, [this, id, program](bool available) {
         auto &run = runtime_[id];
         run.phase = Phase::NeedAuth;
         run.authAvailable = available;
         if (!available) {
-            abortConnection(id, "请先在终端运行 agy 登录，再重新连接。草稿已保留。");
+            const auto command = terminalLoginCommand(program);
+            abortConnection(id, command.isEmpty()
+                ? "此 CLI 需要在终端登录，但其路径含不可显示字符。请在设置中选择常规路径。草稿已保留。"
+                : "此 CLI 需要在终端登录。草稿已保留。", command);
             return;
         }
         run.status = "等待 Google 登录";
@@ -624,10 +648,11 @@ void Controller::resetPending(Runtime &run)
     run.authAvailable = false;
 }
 
-void Controller::abortConnection(const QString &id, const QString &error)
+void Controller::abortConnection(const QString &id, const QString &error, const QString &terminalLogin)
 {
     closeClient(id);
     runtime_[id].status = error;
+    runtime_[id].terminalLogin = terminalLogin;
     emit navigationChanged();
     emit threadChanged(id);
     emit statusMessage(error);
@@ -663,6 +688,7 @@ void Controller::closeClient(const QString &id)
     }
     run.phase = Phase::Offline;
     run.status.clear();
+    run.terminalLogin.clear();
     run.replyIndex = -1;
     run.steering.clear();
     run.autoRunQueued = false;
@@ -746,7 +772,7 @@ void Controller::listRemote(const QString &projectId)
             if (available)
                 emit remoteAuthentication(true);
             else
-                failed("请先在终端运行 agy 完成登录。");
+                failed("请先在终端运行 agy acp --login 完成登录。");
         });
         client->listSessions();
     } catch (const Failure &error) {
