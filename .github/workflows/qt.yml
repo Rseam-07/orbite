@@ -245,35 +245,14 @@ jobs:
           Get-ChildItem -LiteralPath $extracted -File -Recurse -ErrorAction Stop |
             ForEach-Object { [IO.Path]::GetRelativePath($extracted, $_.FullName) } |
             Sort-Object | Write-Output
-      - name: Open the extracted package without Qt SDK paths
+      - name: Verify extracted package startup and fatal-profile handling without Qt SDK paths
         shell: pwsh
         run: |
-          $profileDir = Join-Path $env:RUNNER_TEMP ("orbite-smoke-" + [Guid]::NewGuid().ToString("N"))
-          $process = $null
-          try {
-            $exe = Join-Path $env:RUNNER_TEMP 'Orbite Windows Packaging QA/extracted/Orbite.exe'
-            Get-ChildItem Env: | Where-Object { $_.Name -match '^QT_|^QML' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
-            $env:Path = (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
-            $process = Start-Process -FilePath $exe -ArgumentList "--profile `"$profileDir`"" -PassThru -WorkingDirectory (Split-Path $exe)
-            $started = $false
-            for ($i = 0; $i -lt 40; $i++) {
-              $process.Refresh()
-              if ($process.HasExited) { throw "Orbite exited early: $($process.ExitCode)" }
-              $db = Get-Item (Join-Path $profileDir 'orbite.sqlite3') -ErrorAction SilentlyContinue
-              if ($process.MainWindowHandle -ne [IntPtr]::Zero -and $process.MainWindowTitle -ceq "Orbite" -and $db -and $db.Length -gt 0) {
-                $started = $true
-                break
-              }
-              Start-Sleep -Milliseconds 250
-            }
-            if (-not $started) { throw 'Orbite window or initialized profile not found' }
-          } finally {
-            if ($process -and -not $process.HasExited) {
-              Stop-Process -Id $process.Id -Force
-              $process.WaitForExit()
-            }
-            if (Test-Path -LiteralPath $profileDir) { Remove-Item -LiteralPath $profileDir -Recurse -Force }
-          }
+          $exe = Join-Path $env:RUNNER_TEMP 'Orbite Windows Packaging QA/extracted/Orbite.exe'
+          $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+          Get-ChildItem Env: | Where-Object { $_.Name -match '^QT_|^QML' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+          $env:Path = (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
+          ./tests/windows-package-smoke.ps1 -Executable $exe -Python $python -TempRoot $env:RUNNER_TEMP
 
       - name: Verify corresponding Qt Base source for the test download
         shell: pwsh
