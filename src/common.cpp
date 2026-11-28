@@ -72,6 +72,18 @@ QString findTool(const QString &name, const QString &preferred)
     if (!executable.isEmpty())
         return executable;
 
+#ifdef Q_OS_WIN
+    // Desktop apps launched from Explorer may still have the pre-install PATH.
+    if (name == "agy") {
+        const auto localAppData = qEnvironmentVariable("LOCALAPPDATA");
+        if (!localAppData.isEmpty() && QDir::isAbsolutePath(localAppData)) {
+            const QFileInfo file(QDir(localAppData).filePath("agy/bin/agy.exe"));
+            if (file.isFile() && file.isExecutable())
+                return file.canonicalFilePath();
+        }
+    }
+#endif
+
     const QString home = QDir::homePath();
     for (const auto &dir : QStringList{home + "/.local/bin", home + "/.antigravity/bin",
                                        "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}) {

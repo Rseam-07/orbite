@@ -17,6 +17,7 @@
 #include <QFile>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -242,6 +243,61 @@ private slots:
         QVERIFY(saved.interrupted);
         QCOMPARE(saved.queued.text, "下一次再发");
     }
+
+#ifdef Q_OS_WIN
+    void connectsWithDefaultWindowsCliOutsidePath()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto localData = root + "/Local App Data";
+        const auto userBin = localData + "/agy/bin";
+        const auto pathBin = root + "/Path bin";
+        const auto workspace = root + "/Project";
+        QVERIFY(QDir().mkpath(userBin));
+        QVERIFY(QDir().mkpath(pathBin));
+        QVERIFY(QDir().mkpath(workspace));
+        const auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture.exe";
+        const auto cli = userBin + "/agy.exe";
+        QVERIFY(QFile::copy(fixture, cli));
+
+        const auto oldPath = qgetenv("PATH");
+        const auto oldLocalAppData = qgetenv("LOCALAPPDATA");
+        const auto restore = qScopeGuard([&] {
+            if (oldPath.isNull())
+                qunsetenv("PATH");
+            else
+                qputenv("PATH", oldPath);
+            if (oldLocalAppData.isNull())
+                qunsetenv("LOCALAPPDATA");
+            else
+                qputenv("LOCALAPPDATA", oldLocalAppData);
+        });
+        // Retain build Qt DLL resolution (needed by the synthetic fixture)
+        // without inheriting any agy.exe from the runner.
+        const auto executableDirectory = QCoreApplication::applicationDirPath();
+        const auto qtBin = QDir(qEnvironmentVariable("QT_ROOT_DIR")).filePath("bin");
+        const auto fixturePath = executableDirectory + QDir::listSeparator() + qtBin +
+                                 QDir::listSeparator() + pathBin;
+        QVERIFY(qputenv("PATH", QFile::encodeName(fixturePath)));
+        QVERIFY(qputenv("LOCALAPPDATA", QFile::encodeName(localData)));
+
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        QCOMPARE(controller.executable(), QFileInfo(cli).canonicalFilePath());
+        controller.setSetting("agy", userBin + "/nonexistent.exe");
+        QVERIFY(controller.executable().isEmpty());
+        controller.setSetting("agy", {});
+
+        const auto id = controller.newThread(controller.openProject(workspace));
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 10000);
+
+        const auto onPath = pathBin + "/agy.exe";
+        QVERIFY(QFile::copy(fixture, onPath));
+        QCOMPARE(QFileInfo(controller.executable()).canonicalFilePath(), QFileInfo(onPath).canonicalFilePath());
+    }
+#endif
 
     void workbenchFlipPaintsBothDirectionsOnX11()
     {
