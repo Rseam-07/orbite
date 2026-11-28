@@ -212,6 +212,32 @@ int main(int argc, char **argv)
             } else if (text.startsWith("disconnect")) {
                 say(session, "部分结果");
                 return 17;
+            } else if (text.startsWith("Read both staged fixture documents")) {
+                // Do not echo the prompt or use the original folder: resolve the
+                // copied attachment only from this ACP child's working directory.
+                const auto entries = text.split('\n');
+                QString folder;
+                if (entries.size() == 4)
+                    folder = QJsonDocument::fromJson(entries.last().toUtf8()).object().value("path").toString();
+                const auto descriptor = QJsonDocument::fromJson(entries.last().toUtf8()).object();
+                const auto directory = QFileInfo(QDir(cwd).filePath(folder)).canonicalFilePath();
+                const auto staging = QDir(cwd).canonicalPath() + "/.orbit-attachments/";
+                if (blocks.size() != 1 || descriptor.value("kind") != "folder" ||
+                    !folder.startsWith(".orbit-attachments/turn-") ||
+                    !directory.startsWith(staging) || !QFileInfo::exists(cwd + "/.git")) {
+                    write({{"id", id}, {"error", QJsonObject{{"code", -32602},
+                           {"message", "Expected one worktree-relative staged folder"}}}});
+                    continue;
+                }
+                QFile first(directory + "/左边/说明.txt");
+                QFile second(directory + "/右边/说明.txt");
+                if (!first.open(QIODevice::ReadOnly) || !second.open(QIODevice::ReadOnly)) {
+                    write({{"id", id}, {"error", QJsonObject{{"code", -32602},
+                           {"message", "Both staged documents must be readable"}}}});
+                    continue;
+                }
+                say(session, QString::fromUtf8(first.read(64)) + " | " + QString::fromUtf8(second.read(64)));
+                result(id, {{"stopReason", "end_turn"}});
             } else if (text.startsWith("为 Atlas")) {
                 running = id;
                 update(session, {{"sessionUpdate", "plan"},

@@ -584,6 +584,77 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
+    void droppedFolderCanBeReadFromTheIsolatedConversation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/Folder QA project";
+        const auto folder = root + "/外部 文件夹";
+        const QString left = folder + "/左边/说明.txt";
+        const QString right = folder + "/右边/说明.txt";
+        QVERIFY(QDir().mkpath(workspace));
+        QVERIFY(QDir().mkpath(QFileInfo(left).path()));
+        QVERIFY(QDir().mkpath(QFileInfo(right).path()));
+        for (const auto &entry : QList<QPair<QString, QByteArray>>{
+                 {left, "left-47a"}, {right, "right-9bf"}}) {
+            QFile file(entry.first);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(entry.second), qint64(entry.second.size()));
+        }
+
+        const auto git = [&](const QStringList &args) {
+            const auto result = runCommand(findTool("git"), args, workspace, 10000, 1024 * 1024);
+            if (result.code)
+                throw Failure(QString::fromUtf8(result.error));
+        };
+        git({"init", "-q"});
+        git({"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test",
+             "commit", "--allow-empty", "-qm", "base"});
+        Profile profile(root + "/profile");
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        controller.setIsolated(id, true);
+        auto *input = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(input && send && transcript);
+        input->setPlainText("Read both staged fixture documents");
+
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(folder)});
+        QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(input->viewport(), &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(QPoint(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(input->viewport(), &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{QFileInfo(folder).canonicalFilePath()});
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        QVERIFY(send->isEnabled());
+        QTest::mouseClick(send, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("left-47a | right-9bf"), 12000);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        QVERIFY(controller.thread(id)->draft.empty());
+        QVERIFY(controller.runtime(id).scope.cwd != QFileInfo(workspace).canonicalFilePath());
+        QVERIFY(!QFileInfo::exists(workspace + "/.orbit-attachments"));
+        QFile originalLeft(left);
+        QFile originalRight(right);
+        QVERIFY(originalLeft.open(QIODevice::ReadOnly) && originalRight.open(QIODevice::ReadOnly));
+        QCOMPARE(originalLeft.readAll(), QByteArray("left-47a"));
+        QCOMPARE(originalRight.readAll(), QByteArray("right-9bf"));
+        controller.stopAll();
+    }
+
     void clipboardScreenshotPersistsWithDraft()
     {
         QTemporaryDir temp;
