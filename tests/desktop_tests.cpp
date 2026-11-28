@@ -397,8 +397,18 @@ private slots:
         Controller controller(profile, fixture);
         controller.setSetting("driver", fixture);
         const auto id = controller.newThread(controller.openProject(root + "/cua-linked"));
+        Window window(controller);
+        window.show();
+        window.openPath(root + "/cua-linked");
+        QCOMPARE(window.currentId(), id);
+        auto *indicator = window.findChild<QPushButton *>("composerCuaMode");
+        QVERIFY(indicator && indicator->menu());
+        auto *disable = indicator->menu()->findChild<QAction *>("disableComposerCua");
+        QVERIFY(disable && !indicator->isVisible());
+
         controller.setDraft(id, {"Unsent desktop check", {}});
         controller.setCua(id, true);
+        QVERIFY(indicator->isVisible() && disable->isEnabled());
 
         const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_STATUS"); });
         QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", "no-socket"));
@@ -406,12 +416,18 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).status.contains("连接地址"), 6000);
         QCOMPARE(controller.runtime(id).phase, Phase::Offline);
         QVERIFY(!controller.runtime(id).client);
+        QVERIFY(indicator->isVisible() && disable->isEnabled());
         QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
 
         qunsetenv("ORBITE_TEST_DRIVER_STATUS");
         controller.connectThread(id);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        disable->trigger();
+        QVERIFY(!controller.thread(id)->useCua && !indicator->isVisible());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
         QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }

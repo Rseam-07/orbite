@@ -5,6 +5,7 @@
 #include <QMainWindow>
 #include <QTimer>
 
+class QAction;
 class QCheckBox;
 class QComboBox;
 class QFrame;
@@ -98,6 +99,8 @@ private:
     QPushButton *stop_ = nullptr;
     QPushButton *queue_ = nullptr;
     QPushButton *connect_ = nullptr;
+    QPushButton *cuaMode_ = nullptr;
+    QAction *disableCua_ = nullptr;
     QPushButton *loginHelp_ = nullptr;
     QToolButton *model_ = nullptr;
     QToolButton *commands_ = nullptr;

@@ -772,7 +772,26 @@ Window::Window(Controller &controller)
     workLayout->addWidget(composer_);
     auto *footnote = label(QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText) + " 发送",
                            "composerFootnote", lane);
-    workLayout->addWidget(footnote, 0, Qt::AlignHCenter);
+    auto *composerNotes = new QHBoxLayout;
+    composerNotes->addStretch();
+    composerNotes->addWidget(footnote);
+    cuaMode_ = button("Computer Use · 已选", lane);
+    cuaMode_->setObjectName("composerCuaMode");
+    cuaMode_->setProperty("small", true);
+    cuaMode_->setProperty("ghost", true);
+    cuaMode_->setAccessibleName("本会话已选择 Computer Use，查看诊断或停用");
+    cuaMode_->setToolTip("仅表示本会话已选择桌面控制，不代表驱动或系统权限已就绪。");
+    auto *cuaOptions = new QMenu(cuaMode_);
+    cuaOptions->addAction("打开诊断…", this, &Window::showExtension);
+    disableCua_ = cuaOptions->addAction("在本会话停用", this, [this] {
+        action([this] { controller_.setCua(current_, false); });
+    });
+    disableCua_->setObjectName("disableComposerCua");
+    cuaMode_->setMenu(cuaOptions);
+    cuaMode_->hide();
+    composerNotes->addWidget(cuaMode_);
+    composerNotes->addStretch();
+    workLayout->addLayout(composerNotes);
     welcomeSpace_ = new QWidget(lane);
     workLayout->addWidget(welcomeSpace_, 4);
     pages_->addWidget(work);
@@ -1203,6 +1222,8 @@ void Window::syncThread()
         input_->moveCursor(QTextCursor::End);
     }
     const bool editable = !thread->archived && run.phase != Phase::Preparing;
+    cuaMode_->setVisible(!thread->archived && thread->useCua);
+    disableCua_->setEnabled(!thread->archived && thread->useCua && !run.busy());
     if (changed || !editable)
         static_cast<ComposerFrame *>(composer_)->showDropTarget(false);
     composer_->setAcceptDrops(editable);
@@ -1746,7 +1767,7 @@ void Window::showExtension()
         auto *text = new QPlainTextEdit(dialog);
         text->setReadOnly(true);
         text->setMinimumHeight(170);
-        text->setPlainText("检测本机已安装的驱动、MCP 工具和系统权限。\n驱动仅在会话菜单中单独启用。");
+        text->setPlainText("检测本机已安装的驱动、MCP 工具和系统权限。\n在会话菜单中单独启用；启用后，也可以从输入框下方的入口诊断或停用。");
         layout->addWidget(text);
         auto *row = new QHBoxLayout;
         auto *probe = button("检测本机", dialog, true);
