@@ -419,6 +419,8 @@ private slots:
         QTRY_VERIFY(!rail->isVisible());
         QVERIFY(!toggle->isChecked() && !option->isChecked());
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
+        // Hiding a splitter child posts a layout request on some platform plugins.
+        QTRY_COMPARE(split->sizes().at(1), split->contentsRect().width());
         QVERIFY(split->sizes().at(1) >= conversationWidth + railWidth);
         QCOMPARE(window.currentId(), id);
         QCOMPARE(editor->toPlainText(), "keep this draft");
@@ -428,7 +430,7 @@ private slots:
         QTRY_VERIFY(rail->isVisible());
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
         QVERIFY(toggle->isChecked() && option->isChecked());
-        QVERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
+        QTRY_VERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
         QCOMPARE(window.currentId(), id);
         QCOMPARE(editor->toPlainText(), "keep this draft");
 
@@ -436,7 +438,7 @@ private slots:
         QTRY_VERIFY(!rail->isVisible());
         QTest::mouseClick(toggle, Qt::LeftButton);
         QTRY_VERIFY(rail->isVisible());
-        QVERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
+        QTRY_VERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
     }
 
     void computerUseConnectPinsTheCheckedDesktopService()
