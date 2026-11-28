@@ -23,6 +23,7 @@
 #include <QFontDatabase>
 #include <QFrame>
 #include <QGridLayout>
+#include <QHash>
 #include <QHideEvent>
 #include <QHeaderView>
 #include <QIcon>
@@ -63,6 +64,7 @@
 #include <QUrl>
 #include <QVariantAnimation>
 #include <QWidgetAction>
+#include <algorithm>
 
 namespace orbite {
 namespace {
@@ -1476,20 +1478,51 @@ void Window::renderFiles(const Draft &draft)
         delete item;
     }
     const auto id = current_;
+    QHash<QString, QStringList> groups;
+    QHash<QString, int> occurrences;
+    for (const auto &path : draft.files)
+        groups[QFileInfo(path).fileName().toCaseFolded()] << path;
     int index = 0;
     for (const auto &path : draft.files) {
         const QFileInfo info(path);
         const auto name = info.fileName();
+        const auto key = name.toCaseFolded();
+        const auto paths = groups.value(key);
+        const bool ambiguous = paths.size() > 1;
         const auto kind = info.isDir() ? QStringLiteral("文件夹") : QStringLiteral("文件");
         auto *chip = button({}, files_);
         chip->setObjectName("stagedAttachment");
-        chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 72) + " ×");
+        if (ambiguous) {
+            // Keep same-name chips distinct even when parent labels are identical
+            // or elided. The tooltip and accessible name carry the full source.
+            const auto contextFor = [](const QString &file, qsizetype depth) {
+                const auto parts = file.split('/', Qt::KeepEmptyParts);
+                return parts.last(qMin(depth, parts.size())).join('/');
+            };
+            QString context = path;
+            const auto depthLimit = path.count('/') + 1;
+            for (qsizetype depth = 2; depth <= depthLimit; ++depth) {
+                const auto tail = contextFor(path, depth);
+                const bool unique = std::none_of(paths.cbegin(), paths.cend(), [&](const QString &other) {
+                    return other != path && contextFor(other, depth).compare(tail, Qt::CaseInsensitive) == 0;
+                });
+                if (unique) {
+                    context = tail;
+                    break;
+                }
+            }
+            const auto badge = QString::number(++occurrences[key]) + " · ";
+            chip->setText(badge + chip->fontMetrics().elidedText(context, Qt::ElideMiddle, 86) + " ×");
+        } else {
+            chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 72) + " ×");
+        }
         chip->setProperty("small", true);
         setLineIcon(chip, info.isDir() ? Icon::Folder : Icon::Attachment);
         chip->setIconSize({13, 13});
-        chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, name));
+        const auto source = QDir::toNativeSeparators(path);
+        chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, ambiguous ? source : name));
         chip->setToolTip(QStringLiteral("%1：%2\n点击仅从草稿移除，不删除原件")
-                             .arg(kind, QDir::toNativeSeparators(path)));
+                             .arg(kind, source));
         layout->addWidget(chip, index / 4, index % 4);
         ++index;
         connect(chip, &QPushButton::clicked, this, [this, id, path] {

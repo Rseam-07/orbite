@@ -586,6 +586,51 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
+    void sameNameAttachmentsCanBeDistinguishedAndRemovedIndependently()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto leftDir = root + "/Left/Shared";
+        const auto rightDir = root + "/Right/Shared";
+        QVERIFY(QDir().mkpath(leftDir));
+        QVERIFY(QDir().mkpath(rightDir));
+        const auto left = leftDir + "/README.txt";
+        const auto right = rightDir + "/README.txt";
+        for (const auto &path : {left, right}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        window.openPath(root);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        QVERIFY(frame);
+        controller.setDraft(id, {"keep the text", {left, right}});
+
+        const auto chips = frame->findChildren<QPushButton *>("stagedAttachment");
+        QCOMPARE(chips.size(), 2);
+        QVERIFY(chips[0]->text().startsWith("1 · Left"));
+        QVERIFY(chips[1]->text().startsWith("2 · Right"));
+        QCOMPARE(chips[0]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(left));
+        QCOMPARE(chips[1]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(right));
+        QTest::mouseClick(chips[1], Qt::LeftButton);
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{left});
+        QCOMPARE(controller.thread(id)->draft.text, "keep the text");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(QFileInfo::exists(left) && QFileInfo::exists(right));
+
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const auto remaining = frame->findChildren<QPushButton *>("stagedAttachment");
+        QCOMPARE(remaining.size(), 1);
+        QVERIFY(!remaining[0]->text().contains(" · "));
+        QCOMPARE(remaining[0]->accessibleName(), "移除文件：README.txt");
+    }
+
     void droppedFolderCanBeReadFromTheIsolatedConversation()
     {
         QTemporaryDir temp;
