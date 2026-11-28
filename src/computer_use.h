@@ -4,7 +4,10 @@
 
 namespace orbite {
 
+enum class DriverDaemon { Unconfirmed, Stopped, Reachable };
+
 struct DriverReport {
+    DriverDaemon daemon = DriverDaemon::Unconfirmed;
     QString version;
     QString protocol;
     int toolCount = 0;

@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -342,10 +343,31 @@ private slots:
         QVERIFY(report.missingTools.isEmpty());
     }
 
+    void driverDoesNotStartMcpWhenDaemonCannotBeConfirmed()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto marker = temp.filePath("probe-started");
+        const auto restore = qScopeGuard([] {
+            qunsetenv("ORBITE_TEST_DRIVER_STATUS");
+            qunsetenv("ORBITE_TEST_DRIVER_PROBE_MARKER");
+        });
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_PROBE_MARKER", QFile::encodeName(marker)));
+        for (const auto &status : {QByteArray("stopped"), QByteArray("unknown")}) {
+            QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", status));
+            const auto report = inspectDriver(fixture());
+            QCOMPARE(report.daemon, status == "stopped" ? DriverDaemon::Stopped : DriverDaemon::Unconfirmed);
+            QVERIFY(report.protocol.isEmpty() && report.permissions.isEmpty() && !report.issues.isEmpty());
+            QVERIFY(!report.readOnlyPermissionCheck);
+            QVERIFY(!QFileInfo::exists(marker));
+        }
+    }
+
     void driverChecksToolPagination()
     {
         const auto report = inspectDriver(fixture());
         QCOMPARE(report.version, "0.62.1");
+        QCOMPARE(report.daemon, DriverDaemon::Reachable);
         QCOMPARE(report.toolCount, 5);
         QVERIFY(report.missingTools.isEmpty());
         QVERIFY(report.readOnlyPermissionCheck);

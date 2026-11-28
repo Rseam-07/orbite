@@ -70,6 +70,25 @@ int main(int argc, char **argv)
         std::cout << "cua-driver 0.62.1\n";
         return 0;
     }
+    const auto driverStatus = qEnvironmentVariable("ORBITE_TEST_DRIVER_STATUS");
+    if (arguments.value(1) == "status") {
+        if (driverStatus == "stopped") {
+            std::cerr << "Cua Driver daemon is not running\n";
+            return 1;
+        }
+        if (driverStatus == "unknown") {
+            std::cerr << "Another failure\n";
+            return 1;
+        }
+        std::cout << "Cua Driver daemon is running\n";
+        return 0;
+    }
+    if ((arguments.value(1) == "mcp" || arguments.value(1) == "permissions") && !driverStatus.isEmpty()) {
+        QFile marker(qEnvironmentVariable("ORBITE_TEST_DRIVER_PROBE_MARKER"));
+        if (marker.open(QIODevice::WriteOnly))
+            marker.write("Unexpected desktop probe");
+        return 1;
+    }
     if (arguments.contains("permissions")) {
         std::cout << R"({"permissions":{"accessibility":true,"screen_recording":false,"source":{"attribution":"fixture"}}})" << '\n';
         return 0;

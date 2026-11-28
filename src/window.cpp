@@ -1672,8 +1672,13 @@ void Window::showExtension()
         auto *test = button("运行官方自测", dialog);
         auto *docs = button("安装说明", dialog);
         row->addWidget(probe);
+#ifdef Q_OS_MACOS
         row->addWidget(grant);
         row->addWidget(test);
+#else
+        grant->hide();
+        test->hide();
+#endif
         row->addWidget(docs);
         layout->addLayout(row);
         auto *readOnly = button("填入只读联调指令", dialog);
@@ -1723,15 +1728,26 @@ void Window::showExtension()
                     return;
                 }
                 const auto &report = *result.value;
-                const auto state = [&](const QString &key) {
-                    const auto value = report.permissions.value(key);
-                    return !value.isBool() ? QString("未确认") : value.toBool() ? QString("已授权") : QString("未授权");
-                };
-                QStringList lines{QString("驱动版本  %1").arg(report.version),
-                                  QString("MCP  %1 · %2 项工具").arg(report.protocol).arg(report.toolCount),
-                                  "辅助功能  " + state("accessibility"), "屏幕录制  " + state("screen_recording")};
-                lines << (report.readOnlyPermissionCheck ? "只读联调  可从会话发起，连接效果待验证" : "只读联调  驱动未报告兼容的接口");
-                compose->setEnabled(report.readOnlyPermissionCheck);
+                const bool reachable = report.daemon == DriverDaemon::Reachable;
+                const QString daemon = reachable ? "可连接" :
+                    report.daemon == DriverDaemon::Stopped ? "未运行" : "未确认";
+                QStringList lines{QString("驱动版本  %1").arg(report.version), "桌面服务  " + daemon};
+                lines << (!reachable ? QString("MCP  未探测，未启动驱动") :
+                          report.protocol.isEmpty() ? QString("MCP  握手未完成") :
+                          QString("MCP  %1 · %2 项工具").arg(report.protocol).arg(report.toolCount));
+#ifdef Q_OS_MACOS
+                if (reachable) {
+                    const auto state = [&](const QString &key) {
+                        const auto value = report.permissions.value(key);
+                        return !value.isBool() ? QString("未确认") : value.toBool() ? QString("已授权") : QString("未授权");
+                    };
+                    lines << ("辅助功能  " + state("accessibility")) << ("屏幕录制  " + state("screen_recording"));
+                }
+#endif
+                if (reachable)
+                    lines << (report.readOnlyPermissionCheck ? "只读联调  可从会话发起，连接效果待验证" : "只读联调  驱动未报告兼容的接口");
+                if (compose)
+                    compose->setEnabled(reachable && report.readOnlyPermissionCheck);
                 if (!report.permissionSource.isEmpty())
                     lines << "权限归属  " + report.permissionSource;
                 if (!report.missingTools.isEmpty())

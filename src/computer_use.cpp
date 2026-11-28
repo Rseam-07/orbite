@@ -106,6 +106,23 @@ DriverReport inspectDriver(const QString &driver)
     if (version.code || report.version.isEmpty())
         throw Failure("无法读取 Cua Driver 版本。");
     try {
+        const auto status = runCommand(driver, {"status"}, QDir::homePath(), 5000, 192 * 1024);
+        const auto response = QString::fromUtf8(status.output + '\n' + status.error);
+        if (status.code == 0 && response.contains("Cua Driver daemon is running", Qt::CaseInsensitive)) {
+            report.daemon = DriverDaemon::Reachable;
+        } else if (response.contains("Cua Driver daemon is not running", Qt::CaseInsensitive)) {
+            report.daemon = DriverDaemon::Stopped;
+        }
+    } catch (const Failure &) {
+        // An unresponsive status command is inconclusive, not permission denial.
+    }
+    if (report.daemon != DriverDaemon::Reachable) {
+        report.issues << (report.daemon == DriverDaemon::Stopped
+            ? QString("驱动尚未运行。请在准备使用的桌面会话中打开 Cua Driver 后重新检测。")
+            : QString("无法确认驱动可用。请在同一桌面会话检查 Cua Driver 的状态与版本。"));
+        return report;
+    }
+    try {
         listTools(driver, report);
     } catch (const Failure &failure) {
         report.issues << failure.text;
