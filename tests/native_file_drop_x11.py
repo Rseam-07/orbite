@@ -74,9 +74,14 @@ def drag(source, target):
     mouse(source)
     run("xdotool", "mousedown", "1")
     try:
-        for step in range(1, 31):
-            mouse(tuple(a + (b - a) * step // 30 for a, b in zip(source, target)))
-            time.sleep(0.035)
+        # Leave Thunar's file list to the right first. A diagonal through the
+        # list can hover other directory rows and trigger Thunar's auto-navigation.
+        start = source
+        for destination in ((450, source[1]), target):
+            for step in range(1, 16):
+                mouse(tuple(a + (b - a) * step // 15 for a, b in zip(start, destination)))
+                time.sleep(0.03)
+            start = destination
         time.sleep(0.3)
     finally:
         run("xdotool", "mouseup", "1")
@@ -140,7 +145,10 @@ def main(package, root):
             origin = wait_for(f"visible Thunar row {item.name}", lambda: point(item.name))
             target = wait_for("visible Orbite composer", lambda: point("消息输入"))
             run("xdotool", "windowfocus", "--sync", browser)
+            print(f"Native drop {item.name}: {origin} -> {target}; source: "
+                  f"{run('xdotool', 'getwindowname', browser)}", flush=True)
             drag(origin, target)
+            print(f"Thunar after drop: {run('xdotool', 'getwindowname', browser)}", flush=True)
             if str(item) not in expected:
                 expected.append(str(item))
                 wait_for(f"persisted attachment {item.name} and unsent draft", matches)
