@@ -6,6 +6,14 @@ namespace orbite {
 
 enum class DriverDaemon { Unconfirmed, Stopped, Reachable };
 
+struct DriverTarget {
+    QString program;
+    QString endpoint;
+
+    bool valid() const { return !program.isEmpty() && !endpoint.isEmpty(); }
+    QStringList mcpArguments() const { return valid() ? QStringList{"mcp", "--socket", endpoint} : QStringList{}; }
+};
+
 struct DriverReport {
     DriverDaemon daemon = DriverDaemon::Unconfirmed;
     QString version;
@@ -18,6 +26,7 @@ struct DriverReport {
     QStringList issues;
 };
 
+DriverTarget resolveDriverTarget(const QString &program);
 DriverReport inspectDriver(const QString &driver);
 void driverSelfTest(const QString &driver);
 void driverAuthorize(const QString &driver);

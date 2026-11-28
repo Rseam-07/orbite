@@ -91,7 +91,7 @@ signals:
 
 private:
     QString projectRoot(const QString &project);
-    void attachClient(const QString &id, const Scope &scope, const QString &program, const QString &driver);
+    void attachClient(const QString &id, const Scope &scope, const QString &program, const DriverTarget &driver);
     void beginSend(const QString &id);
     void abortConnection(const QString &id, const QString &error, const QString &terminalLogin = {});
     void disconnected(const QString &id, const QString &error);

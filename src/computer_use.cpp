@@ -12,7 +12,7 @@
 namespace orbite {
 namespace {
 
-void listTools(const QString &driver, DriverReport &report)
+void listTools(const DriverTarget &target, DriverReport &report)
 {
     RpcProcess mcp;
     QEventLoop loop;
@@ -82,7 +82,7 @@ void listTools(const QString &driver, DriverReport &report)
         }, 5000);
     });
     QTimer::singleShot(15000, &loop, [&] { quit("MCP 诊断超时。"); });
-    mcp.start(driver, {"mcp"}, QDir::homePath());
+    mcp.start(target.program, target.mcpArguments(), QDir::homePath());
     loop.exec();
     if (!error.isEmpty())
         throw Failure(error);
@@ -93,6 +93,74 @@ void listTools(const QString &driver, DriverReport &report)
     }
 }
 
+struct Status {
+    DriverDaemon daemon = DriverDaemon::Unconfirmed;
+    DriverTarget target;
+    QString issue;
+};
+
+bool localEndpoint(const QString &endpoint)
+{
+    if (endpoint.isEmpty() || endpoint.size() > 2048)
+        return false;
+    for (const auto ch : endpoint) {
+        if (ch.category() == QChar::Other_Control || ch.category() == QChar::Other_Format ||
+            ch.category() == QChar::Separator_Line || ch.category() == QChar::Separator_Paragraph)
+            return false;
+    }
+#ifdef Q_OS_WIN
+    const QString prefix = QStringLiteral(R"(\\.\pipe\)");
+    return endpoint.startsWith(prefix, Qt::CaseInsensitive) && endpoint.size() > prefix.size();
+#else
+    return endpoint.startsWith('/') && !endpoint.startsWith("//") && endpoint != "/";
+#endif
+}
+
+Status probeStatus(const QString &program)
+{
+    const auto fail = [](DriverDaemon daemon, const QString &issue) {
+        return Status{daemon, {}, issue};
+    };
+    static const QRegularExpression running(R"(^[ \t]*Cua Driver daemon is running[ \t]*\r?$)",
+                                             QRegularExpression::MultilineOption);
+    static const QRegularExpression socketLine(R"(^[ \t]*socket:[ \t]*([^\r\n]+)\r?$)",
+                                                QRegularExpression::MultilineOption);
+    try {
+        const auto initial = runCommand(program, {"status"}, QDir::homePath(), 5000, 192 * 1024);
+        const auto output = QString::fromUtf8(initial.output);
+        if (initial.code == 0 && running.match(output).hasMatch()) {
+            auto sockets = socketLine.globalMatch(output);
+            const auto endpoint = sockets.hasNext() ? sockets.next().captured(1).trimmed() : QString();
+            if (!localEndpoint(endpoint) || sockets.hasNext())
+                return fail(DriverDaemon::Unconfirmed, "驱动没有报告唯一的本机连接地址，未连接桌面服务。");
+            const auto pinned = runCommand(program, {"status", "--socket", endpoint}, QDir::homePath(),
+                                           5000, 192 * 1024);
+            const auto pinnedOutput = QString::fromUtf8(pinned.output);
+            auto confirmed = socketLine.globalMatch(pinnedOutput);
+            if (pinned.code == 0 && running.match(pinnedOutput).hasMatch() && confirmed.hasNext() &&
+                confirmed.next().captured(1).trimmed() == endpoint && !confirmed.hasNext())
+                return {DriverDaemon::Reachable, {program, endpoint}, {}};
+            return fail(DriverDaemon::Unconfirmed, "无法确认指定的本机桌面服务。请在桌面会话中检查驱动版本与状态。");
+        }
+        if (QString::fromUtf8(initial.output + '\n' + initial.error).contains("Cua Driver daemon is not running",
+                                                                               Qt::CaseInsensitive))
+            return fail(DriverDaemon::Stopped, "驱动尚未运行。请在准备使用的桌面会话中打开 Cua Driver 后重新检测。");
+    } catch (const Failure &) {
+        // Status failure is inconclusive, not a request for permission.
+    }
+    return fail(DriverDaemon::Unconfirmed, "无法确认驱动可用。请在同一桌面会话检查 Cua Driver 的状态与版本。");
+}
+
+}
+
+DriverTarget resolveDriverTarget(const QString &program)
+{
+    if (program.isEmpty())
+        throw Failure("未找到 cua-driver。可在设置中指定已安装的驱动。");
+    const auto status = probeStatus(program);
+    if (!status.target.valid())
+        throw Failure(status.issue + " 如需普通聊天，可在会话菜单关闭 Computer Use 后重连。");
+    return status.target;
 }
 
 DriverReport inspectDriver(const QString &driver)
@@ -105,25 +173,14 @@ DriverReport inspectDriver(const QString &driver)
     report.version = number.match(QString::fromUtf8(version.output)).captured();
     if (version.code || report.version.isEmpty())
         throw Failure("无法读取 Cua Driver 版本。");
-    try {
-        const auto status = runCommand(driver, {"status"}, QDir::homePath(), 5000, 192 * 1024);
-        const auto response = QString::fromUtf8(status.output + '\n' + status.error);
-        if (status.code == 0 && response.contains("Cua Driver daemon is running", Qt::CaseInsensitive)) {
-            report.daemon = DriverDaemon::Reachable;
-        } else if (response.contains("Cua Driver daemon is not running", Qt::CaseInsensitive)) {
-            report.daemon = DriverDaemon::Stopped;
-        }
-    } catch (const Failure &) {
-        // An unresponsive status command is inconclusive, not permission denial.
-    }
-    if (report.daemon != DriverDaemon::Reachable) {
-        report.issues << (report.daemon == DriverDaemon::Stopped
-            ? QString("驱动尚未运行。请在准备使用的桌面会话中打开 Cua Driver 后重新检测。")
-            : QString("无法确认驱动可用。请在同一桌面会话检查 Cua Driver 的状态与版本。"));
+    const auto status = probeStatus(driver);
+    report.daemon = status.daemon;
+    if (!status.target.valid()) {
+        report.issues << status.issue;
         return report;
     }
     try {
-        listTools(driver, report);
+        listTools(status.target, report);
     } catch (const Failure &failure) {
         report.issues << failure.text;
     }

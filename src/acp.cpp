@@ -30,7 +30,7 @@ AcpClient::AcpClient(const QString &program, const QString &cwd, QObject *parent
     });
 }
 
-void AcpClient::open(const QString &remote, bool replay, const QString &driver)
+void AcpClient::open(const QString &remote, bool replay, const DriverTarget &driver)
 {
     requested_ = remote;
     wantsReplay_ = replay;
@@ -118,8 +118,10 @@ void AcpClient::requestSession(bool useResume)
         return;
     }
     QJsonArray mcp;
-    if (!driver_.isEmpty())
-        mcp.append(QJsonObject{{"name", "cua-driver"}, {"command", driver_}, {"args", QJsonArray{"mcp"}}, {"env", QJsonArray{}}});
+    if (driver_.valid()) {
+        mcp.append(QJsonObject{{"name", "cua-driver"}, {"command", driver_.program},
+                               {"args", QJsonArray::fromStringList(driver_.mcpArguments())}, {"env", QJsonArray{}}});
+    }
     QJsonObject params{{"cwd", cwd_}, {"mcpServers", mcp}};
     if (existing)
         params.insert("sessionId", requested_);

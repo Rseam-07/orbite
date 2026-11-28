@@ -70,6 +70,11 @@ int main(int argc, char **argv)
         std::cout << "cua-driver 0.62.1\n";
         return 0;
     }
+#ifdef Q_OS_WIN
+    const QString endpoint = QStringLiteral(R"(\\.\pipe\orbite fixture)");
+#else
+    const QString endpoint = "/tmp/orbite fixture.sock";
+#endif
     const auto driverStatus = qEnvironmentVariable("ORBITE_TEST_DRIVER_STATUS");
     if (arguments.value(1) == "status") {
         if (driverStatus == "stopped") {
@@ -80,7 +85,14 @@ int main(int argc, char **argv)
             std::cerr << "Another failure\n";
             return 1;
         }
+        if (arguments.size() > 2 &&
+            (arguments.mid(2) != QStringList{"--socket", endpoint} || driverStatus == "pinned-rejected")) {
+            std::cerr << "Endpoint unavailable\n";
+            return 1;
+        }
         std::cout << "Cua Driver daemon is running\n";
+        if (driverStatus != "no-socket")
+            std::cout << "  socket: " << endpoint.toStdString() << '\n';
         return 0;
     }
     if ((arguments.value(1) == "mcp" || arguments.value(1) == "permissions") && !driverStatus.isEmpty()) {
@@ -95,6 +107,10 @@ int main(int argc, char **argv)
     }
 
     const auto mcp = arguments.contains("mcp");
+    if (mcp && arguments.mid(2) != QStringList{"--socket", endpoint}) {
+        std::cerr << "Fixture requires its exact endpoint";
+        return 2;
+    }
     const auto projectName = QFileInfo(cwd).fileName();
     const bool terminalOnly = projectName == "auth-terminal";
     bool authenticated = projectName != "auth" && !terminalOnly;
@@ -108,6 +124,17 @@ int main(int argc, char **argv)
         const auto method = request.value("method").toString();
         const auto id = request.value("id");
         const auto params = request.value("params").toObject();
+        if (method.startsWith("session/") && !mcp && cwd.endsWith("/cua-linked") &&
+            (method == "session/new" || method == "session/load" || method == "session/resume")) {
+            const auto servers = params.value("mcpServers").toArray();
+            const auto registration = servers.isEmpty() ? QJsonObject{} : servers.at(0).toObject();
+            if (servers.size() != 1 || registration.value("name") != "cua-driver" ||
+                registration.value("command") != QFileInfo(app.applicationFilePath()).canonicalFilePath() ||
+                registration.value("args").toArray() != QJsonArray{"mcp", "--socket", endpoint}) {
+                write({{"id", id}, {"error", QJsonObject{{"code", -32602}, {"message", "Unexpected driver registration"}}}});
+                continue;
+            }
+        }
         if (method == "initialize") {
             if (mcp) {
                 result(id, {{"protocolVersion", "2025-11-25"}, {"capabilities", QJsonObject{{"tools", QJsonObject{}}}}});

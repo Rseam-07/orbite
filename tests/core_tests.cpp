@@ -353,7 +353,8 @@ private slots:
             qunsetenv("ORBITE_TEST_DRIVER_PROBE_MARKER");
         });
         QVERIFY(qputenv("ORBITE_TEST_DRIVER_PROBE_MARKER", QFile::encodeName(marker)));
-        for (const auto &status : {QByteArray("stopped"), QByteArray("unknown")}) {
+        for (const auto &status : {QByteArray("stopped"), QByteArray("unknown"), QByteArray("no-socket"),
+                                   QByteArray("pinned-rejected")}) {
             QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", status));
             const auto report = inspectDriver(fixture());
             QCOMPARE(report.daemon, status == "stopped" ? DriverDaemon::Stopped : DriverDaemon::Unconfirmed);

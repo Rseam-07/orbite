@@ -38,6 +38,11 @@ QString terminalLoginCommand(const QString &program)
 #endif
 }
 
+struct PreparedConnection {
+    Scope scope;
+    DriverTarget target;
+};
+
 struct PreparedPrompt {
     AttachmentBatch batch;
     QJsonArray blocks;
@@ -287,12 +292,14 @@ void Controller::connectThread(const QString &id)
         auto &run = runtime_[id];
         run.phase = Phase::Connecting;
         run.terminalLogin.clear();
-        run.status = thread.isolated ? "正在准备独立工作树…" : "正在连接 Antigravity…";
+        run.status = thread.useCua ? "正在检查 Computer Use 桌面服务…" :
+                     thread.isolated ? "正在准备独立工作树…" : "正在连接 Antigravity…";
         run.cancelPending = false;
         emit threadChanged(id);
-        runJob(this, [root, directory = profile_.directory(), id, isolated = thread.isolated] {
-            return openScope(root, directory, id, isolated, true);
-        }, [this, id, program, extension](const JobResult<Scope> &result) {
+        runJob(this, [root, directory = profile_.directory(), id, isolated = thread.isolated, extension] {
+            const auto target = extension.isEmpty() ? DriverTarget{} : resolveDriverTarget(extension);
+            return PreparedConnection{openScope(root, directory, id, isolated, true), target};
+        }, [this, id, program](const JobResult<PreparedConnection> &result) {
             if (shuttingDown_ || runtime_.value(id).phase != Phase::Connecting)
                 return;
             if (runtime_[id].cancelPending) {
@@ -300,7 +307,7 @@ void Controller::connectThread(const QString &id)
             } else if (!result.value) {
                 abortConnection(id, result.error);
             } else {
-                attachClient(id, *result.value, program, extension);
+                attachClient(id, result.value->scope, program, result.value->target);
             }
         });
     } catch (const Failure &error) {
@@ -308,7 +315,7 @@ void Controller::connectThread(const QString &id)
     }
 }
 
-void Controller::attachClient(const QString &id, const Scope &scope, const QString &program, const QString &driver)
+void Controller::attachClient(const QString &id, const Scope &scope, const QString &program, const DriverTarget &driver)
 {
     auto &run = runtime_[id];
     run.scope = scope;

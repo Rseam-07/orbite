@@ -379,6 +379,39 @@ private slots:
         QVERIFY(restored.findChild<QAction *>("reduceMotion")->isChecked());
     }
 
+    void computerUseConnectPinsTheCheckedDesktopService()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir().mkdir(root + "/cua-linked"));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("driver", fixture);
+        const auto id = controller.newThread(controller.openProject(root + "/cua-linked"));
+        controller.setDraft(id, {"Unsent desktop check", {}});
+        controller.setCua(id, true);
+
+        const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_STATUS"); });
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", "no-socket"));
+        controller.connectThread(id);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).status.contains("连接地址"), 6000);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(!controller.runtime(id).client);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        qunsetenv("ORBITE_TEST_DRIVER_STATUS");
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void connectRoutesGoogleAndTerminalSignInWithoutSendingDraft()
     {
         QTemporaryDir temp;
