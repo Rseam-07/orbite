@@ -632,6 +632,7 @@ Window::Window(Controller &controller)
     composerLayout->addWidget(files_);
     auto *edit = new ComposerEdit(composer_);
     edit->setObjectName("composerEdit");
+    edit->setAccessibleName("消息输入");
     edit->setFixedHeight(73);
     edit->setPlaceholderText("描述你的任务，或拖入文件和文件夹…");
     edit->focusChanged = [this](bool focused) {

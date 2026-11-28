@@ -1,0 +1,169 @@
+"""Exercise real Thunar -> packaged Orbite Xdnd in an isolated X11 session."""
+
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+import pyatspi
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=5).strip()
+
+
+def wait_for(description, predicate, timeout=12):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            result = predicate()
+            if result:
+                return result
+        except (sqlite3.OperationalError, LookupError, RuntimeError):
+            pass
+        time.sleep(0.15)
+    raise RuntimeError(f"Timed out waiting for {description}")
+
+
+def window_id(name):
+    try:
+        return run("xdotool", "search", "--onlyvisible", "--name", name).splitlines()[0]
+    except (subprocess.CalledProcessError, IndexError):
+        return None
+
+
+def accessibles(root, maximum=4000):
+    stack = [root]
+    for _ in range(maximum):
+        if not stack:
+            return
+        item = stack.pop()
+        if item is None:
+            continue
+        yield item
+        stack.extend(reversed(list(item)))
+
+
+def point(name):
+    for item in accessibles(pyatspi.Registry.getDesktop(0)):
+        if item.name != name or not item.getState().contains(pyatspi.STATE_SHOWING):
+            continue
+        box = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+        if box.width > 4 and box.height > 4 and box.x >= 0 and box.y >= 0:
+            # The accessible cell in a details view may fill a wide column.
+            return (box.x + min(box.width // 2, 50), box.y + box.height // 2)
+    return None
+
+
+def set_geometry(window, x, y, width, height):
+    run("xdotool", "windowsize", "--sync", window, str(width), str(height))
+    run("xdotool", "windowmove", "--sync", window, str(x), str(y))
+
+
+def mouse(destination):
+    run("xdotool", "mousemove", str(destination[0]), str(destination[1]))
+
+
+def drag(source, target):
+    if source[0] >= 420 or target[0] < 430:
+        raise RuntimeError(f"Window layout overlapped: {source} -> {target}")
+    mouse(source)
+    run("xdotool", "mousedown", "1")
+    try:
+        for step in range(1, 31):
+            mouse(tuple(a + (b - a) * step // 30 for a, b in zip(source, target)))
+            time.sleep(0.035)
+        time.sleep(0.3)
+    finally:
+        run("xdotool", "mouseup", "1")
+
+
+def read_thread(db):
+    if not db.is_file():
+        return None
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as connection:
+        threads = connection.execute("SELECT data FROM threads").fetchall()
+    if len(threads) != 1:
+        return None
+    return json.loads(threads[0][0])
+
+
+def main(package, root):
+    source = root / "Native drop fixture"
+    source.mkdir()
+    project = root / "Synthetic project"
+    project.mkdir()
+    file = source / "说明 [QA].txt"
+    folder = source / "测试 文件夹"
+    file.write_text("Synthetic native file marker", encoding="utf-8")
+    folder.mkdir()
+    nested = folder / "nested"
+    nested.mkdir()
+    child = nested / "README.txt"
+    child.write_text("Synthetic nested folder marker", encoding="utf-8")
+    profile = root / "profile"
+    db = profile / "orbite.sqlite3"
+    message = "unsent native drop draft"
+    run("xfconf-query", "-c", "thunar", "-p", "/last-view", "-n", "-t", "string", "-s", "ThunarDetailsView")
+    processes = []
+    try:
+        # No real CLI or inherited provider environment; notification reads only the synthetic profile.
+        app_env = {key: os.environ[key] for key in (
+            "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "HOME",
+            "LANG", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+            "QT_QPA_PLATFORM", "QT_SCALE_FACTOR", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON",
+        ) if key in os.environ}
+        app_env["PATH"] = "/usr/bin:/bin"
+        processes.append(subprocess.Popen([package, "--profile", profile, project], env=app_env))
+        app = wait_for("Orbite window", lambda: window_id("^Orbite$"))
+        set_geometry(app, 440, 30, 1100, 870)
+        processes.append(subprocess.Popen(["thunar", "--window", source]))
+        browser = wait_for("Thunar file-manager window", lambda: window_id("Native drop fixture"))
+        set_geometry(browser, 0, 0, 410, 670)
+
+        composer = wait_for("accessible Orbite composer", lambda: point("消息输入"))
+        run("xdotool", "windowfocus", "--sync", app)
+        mouse(composer)
+        run("xdotool", "click", "1", "type", "--clearmodifiers", message)
+        expected = []
+
+        def matches():
+            thread = read_thread(db)
+            return thread and thread["draft"] == {"text": message, "files": expected} and thread["messages"] == []
+
+        wait_for("typed local draft before dragging", matches)
+        for item in (file, folder, file):
+            origin = wait_for(f"visible Thunar row {item.name}", lambda: point(item.name))
+            target = wait_for("visible Orbite composer", lambda: point("消息输入"))
+            run("xdotool", "windowfocus", "--sync", browser)
+            drag(origin, target)
+            if str(item) not in expected:
+                expected.append(str(item))
+                wait_for(f"persisted attachment {item.name} and unsent draft", matches)
+            else:
+                time.sleep(1.0)
+                assert matches(), "Repeated native drag duplicated or altered the draft."
+            assert file.is_file() and child.is_file(), "The native drag moved an original."
+        print("Thunar Xdnd: one Unicode file and one nested folder staged once, originals and unsent draft intact.")
+    except Exception:
+        print("Visible X11 windows:", subprocess.run(
+            ["xwininfo", "-root", "-tree"], capture_output=True, text=True, timeout=5
+        ).stdout[-4000:], file=sys.stderr)
+        print("Synthetic thread:", read_thread(db), file=sys.stderr)
+        raise
+    finally:
+        for process in reversed(processes):
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]), Path(sys.argv[2]))
