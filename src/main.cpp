@@ -46,7 +46,7 @@ int main(int argc, char **argv)
         controller.stopAll();
         return result;
     } catch (const orbite::Failure &error) {
-        QMessageBox message(QMessageBox::Critical, "Orbite · 启动失败", error.text, QMessageBox::Close);
+        QMessageBox message(QMessageBox::Critical, "启动失败", error.text, QMessageBox::Close);
         message.setTextFormat(Qt::PlainText);
         message.exec();
         return 1;

@@ -5,7 +5,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$startError = 'Orbite · 启动失败'
+# Qt appends the application display name to a custom caption on Windows.
+$startError = '启动失败 - Orbite'
 
 function Test-Launch([string]$Profile, [string]$ExpectedTitle) {
     $dbPath = Join-Path $Profile 'orbite.sqlite3'
