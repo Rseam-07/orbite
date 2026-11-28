@@ -614,8 +614,9 @@ private slots:
 
         const auto chips = frame->findChildren<QPushButton *>("stagedAttachment");
         QCOMPARE(chips.size(), 2);
-        QVERIFY(chips[0]->text().startsWith("1 · Left"));
-        QVERIFY(chips[1]->text().startsWith("2 · Right"));
+        // The rest of the parent suffix may elide at different DPI/font sizes.
+        QVERIFY2(chips[0]->text().startsWith("1 · L"), qPrintable(chips[0]->text()));
+        QVERIFY2(chips[1]->text().startsWith("2 · R"), qPrintable(chips[1]->text()));
         QCOMPARE(chips[0]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(left));
         QCOMPARE(chips[1]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(right));
         QTest::mouseClick(chips[1], Qt::LeftButton);

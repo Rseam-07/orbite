@@ -214,7 +214,13 @@ jobs:
           cmake --build build --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testExit = $LASTEXITCODE
+          if ($testExit -ne 0) {
+            if (Test-Path -LiteralPath build/orbite-desktop-test.log) {
+              Get-Content -Encoding utf8 -LiteralPath build/orbite-desktop-test.log
+            }
+            exit $testExit
+          }
       - name: Build and extract a portable package
         shell: pwsh
         run: |
