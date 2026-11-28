@@ -98,12 +98,14 @@ def read_thread(db):
 
 
 def main(package, root):
-    source = root / "Native drop fixture"
-    source.mkdir()
+    file_source = root / "Native file fixture"
+    file_source.mkdir()
+    folder_source = root / "Native folder fixture"
+    folder_source.mkdir()
     project = root / "Synthetic project"
     project.mkdir()
-    file = source / "说明 [QA].txt"
-    folder = source / "测试 文件夹"
+    file = file_source / "说明 [QA].txt"
+    folder = folder_source / "测试 文件夹"
     file.write_text("Synthetic native file marker", encoding="utf-8")
     folder.mkdir()
     nested = folder / "nested"
@@ -126,8 +128,8 @@ def main(package, root):
         processes.append(subprocess.Popen([package, "--profile", profile, project], env=app_env))
         app = wait_for("Orbite window", lambda: window_id("^Orbite$"))
         set_geometry(app, 440, 30, 1100, 870)
-        processes.append(subprocess.Popen(["thunar", source]))
-        browser = wait_for("Thunar file-manager window", lambda: window_id("Native drop fixture"))
+        processes.append(subprocess.Popen(["thunar", file_source]))
+        browser = wait_for("Thunar file-manager window", lambda: window_id(file_source.name))
         set_geometry(browser, 0, 0, 410, 670)
 
         composer = wait_for("accessible Orbite composer", lambda: point("消息输入"))
@@ -142,9 +144,17 @@ def main(package, root):
 
         wait_for("typed local draft before dragging", matches)
         for item in (file, folder, file):
+            run("xdotool", "windowfocus", "--sync", browser)
+            if item.parent.name not in run("xdotool", "getwindowname", browser):
+                # Use distinct folders so GTK cannot spring-load another fixture row
+                # while the pointer is still inside the source window.
+                run("xdotool", "key", "--clearmodifiers", "ctrl+l")
+                run("xdotool", "type", "--clearmodifiers", str(item.parent))
+                run("xdotool", "key", "Return")
+                wait_for(f"Thunar directory {item.parent.name}",
+                         lambda: item.parent.name in run("xdotool", "getwindowname", browser))
             origin = wait_for(f"visible Thunar row {item.name}", lambda: point(item.name))
             target = wait_for("visible Orbite composer", lambda: point("消息输入"))
-            run("xdotool", "windowfocus", "--sync", browser)
             print(f"Native drop {item.name}: {origin} -> {target}; source: "
                   f"{run('xdotool', 'getwindowname', browser)}", flush=True)
             drag(origin, target)
@@ -162,6 +172,11 @@ def main(package, root):
             ["xwininfo", "-root", "-tree"], capture_output=True, text=True, timeout=5
         ).stdout[-4000:], file=sys.stderr)
         print("Synthetic thread:", read_thread(db), file=sys.stderr)
+        for app in pyatspi.Registry.getDesktop(0):
+            if app.name.casefold() == "thunar":
+                labels = [(item.getRoleName(), item.name) for item in accessibles(app)
+                          if item.name and item.getState().contains(pyatspi.STATE_SHOWING)]
+                print("Visible Thunar accessibility labels:", labels[:100], file=sys.stderr)
         raise
     finally:
         for process in reversed(processes):
