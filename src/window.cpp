@@ -877,6 +877,14 @@ Window::Window(Controller &controller)
     setLineIcon(reviewButton_, Icon::Review);
     heading->addWidget(title_, 5);
     heading->addWidget(status_);
+    auto *quickSwitch = button("", header);
+    quickSwitch->setObjectName("headerQuickSwitch");
+    quickSwitch->setProperty("ghost", true);
+    quickSwitch->setProperty("small", true);
+    quickSwitch->setFixedWidth(32);
+    quickSwitch->setAccessibleName("快速切换会话");
+    setLineIcon(quickSwitch, Icon::Search);
+    heading->addWidget(quickSwitch);
     heading->addWidget(newButton_);
     heading->addWidget(reviewButton_);
     heading->addWidget(moreButton_);
@@ -1154,6 +1162,8 @@ Window::Window(Controller &controller)
     auto *switchSessionAction = viewMenu->addAction(
         "快速切换会话…", QKeySequence(Qt::CTRL | Qt::Key_P), this, &Window::switchSession);
     switchSessionAction->setObjectName("quickSwitchSession");
+    quickSwitch->setToolTip("快速切换会话 · " + switchSessionAction->shortcut().toString(QKeySequence::NativeText));
+    connect(quickSwitch, &QPushButton::clicked, switchSessionAction, &QAction::trigger);
     viewMenu->addAction("搜索会话", QKeySequence(Qt::CTRL | Qt::Key_K), this, [this, showSidebar] {
         showSidebar->setChecked(true);
         search_->setFocus(Qt::ShortcutFocusReason);
@@ -1479,14 +1489,15 @@ void Window::switchSession()
     QDialog dialog(this);
     dialog.setObjectName("sessionSwitcher");
     dialog.setWindowTitle("快速切换会话");
-    dialog.resize(568, 348);
+    dialog.resize(520, 318);
     auto *layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(18, 18, 18, 14);
     layout->setSpacing(10);
     auto *query = new QLineEdit(&dialog);
     query->setObjectName("sessionSwitchQuery");
     query->setAccessibleName("按会话名称或工作区搜索");
-    query->setPlaceholderText("搜索会话名称或工作区…");
+    query->setPlaceholderText("输入会话名或工作区…");
+    query->setClearButtonEnabled(true);
     layout->addWidget(query);
 
     auto *results = new QTreeWidget(&dialog);
@@ -1496,6 +1507,8 @@ void Window::switchSession()
     results->setHeaderHidden(true);
     results->setRootIsDecorated(false);
     results->setUniformRowHeights(true);
+    results->setTextElideMode(Qt::ElideRight);
+    results->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     results->header()->setStretchLastSection(false);
     results->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     results->header()->setSectionResizeMode(1, QHeaderView::Interactive);
@@ -1521,6 +1534,8 @@ void Window::switchSession()
             row->setData(0, Qt::UserRole, entry.id);
             row->setToolTip(0, entry.title);
             row->setToolTip(1, entry.path);
+            if (entry.id == current_)
+                row->setText(1, entry.workspace + " · 当前");
         }
         results->setCurrentItem(results->topLevelItem(0));
         hint->setText(matches == 0 ? (entries.isEmpty() ? "暂无可切换的会话" : "没有匹配的会话") :

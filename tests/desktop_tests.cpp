@@ -650,12 +650,17 @@ private slots:
         QVERIFY(root.mkdir("beta"));
         Profile profile(root.filePath("profile"));
         Controller controller(profile);
+        const auto previewPath = qEnvironmentVariable("ORBITE_SWITCHER_SCREENSHOT");
+        if (!previewPath.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
         window.show();
         auto *action = window.findChild<QAction *>("quickSwitchSession");
         auto *sidebar = window.findChild<QAction *>("showProjectSidebar");
         auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
-        QVERIFY(action && sidebar && editor);
+        auto *headerSwitch = window.findChild<QPushButton *>("headerQuickSwitch");
+        QVERIFY(action && sidebar && editor && headerSwitch);
+        QVERIFY(!headerSwitch->accessibleName().isEmpty());
         window.openPath(root.filePath("alpha"));
         const auto alpha = window.currentId();
         controller.rename(alpha, "设计评审");
@@ -669,7 +674,7 @@ private slots:
         controller.setArchived(archive, true);
         sidebar->setChecked(false);
 
-        auto nextDialog = [&](const auto &interact) {
+        auto nextDialog = [&](const auto &interact, bool fromHeader = false) {
             bool seen = false;
             QTimer::singleShot(0, &window, [&] {
                 auto *dialog = window.findChild<QDialog *>("sessionSwitcher");
@@ -687,17 +692,25 @@ private slots:
                 seen = true;
                 interact(query, results);
             });
-            action->trigger();
+            if (fromHeader)
+                QTest::mouseClick(headerSwitch, Qt::LeftButton);
+            else
+                action->trigger();
             QVERIFY(seen);
         };
-        nextDialog([](QLineEdit *query, QTreeWidget *results) {
+        QVERIFY(headerSwitch->isVisible());
+        nextDialog([&](QLineEdit *query, QTreeWidget *results) {
             QCOMPARE(results->topLevelItemCount(), 2);
+            if (!previewPath.isEmpty()) {
+                QTest::qWait(50);
+                QVERIFY(query->window()->grab().save(previewPath));
+            }
             query->setText("归档内容");
             QCOMPARE(results->topLevelItemCount(), 0);
             QTest::keyClick(query, Qt::Key_Return);
             QVERIFY(query->isVisible());
             QTest::keyClick(query, Qt::Key_Escape);
-        });
+        }, true);
         QCOMPARE(window.currentId(), beta);
         QCOMPARE(editor->toPlainText(), "beta draft");
 

@@ -64,6 +64,10 @@ QIcon lineIcon(Icon icon, QColor color)
         painter.drawRoundedRect(QRectF(2.7, 3.8, 12.6, 10.4), 1.5, 1.5);
         painter.drawLine(QPointF(10.7, 4), QPointF(10.7, 14));
         break;
+    case Icon::Search:
+        painter.drawEllipse(QRectF(3.2, 3.2, 8.8, 8.8));
+        painter.drawLine(QPointF(10.9, 10.9), QPointF(15.1, 15.1));
+        break;
     case Icon::Sidebar:
         painter.drawRoundedRect(QRectF(2.7, 3.8, 12.6, 10.4), 1.5, 1.5);
         painter.drawLine(QPointF(7.3, 4), QPointF(7.3, 14));
@@ -200,6 +204,10 @@ void applyTheme(const QString &choice)
         QPushButton[homeRow="true"]:hover, QPushButton[homeRow="true"]:focus { background: @soft@; }
         #reviewTitle { font-size: 17px; font-weight: 650; }
         #projectHeader { border-bottom: 1px solid @line@; }
+        #sessionSwitcher { background: @bg@; }
+        #sessionSwitchResults { background: @raised@; border: 1px solid @line@; border-radius: 8px; padding: 4px; }
+        #sessionSwitchResults::item { min-height: 29px; padding: 3px 8px; }
+        #sessionSwitchQuery { min-height: 27px; }
         #composerCard { background: @raised@; border: 1px solid @line@; border-radius: 15px; }
         #composerCard[focused="true"] { border-color: @accent@; }
         #composerCard[attachmentHover="true"] { background: @selected@; border: 1px dashed @accent@; }

@@ -93,7 +93,10 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme.png" \
               build/orbite_desktop_tests projectToApprovalToDelivery
-            for suffix in '' -new-session -workbench; do
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SWITCHER_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-switcher.png" \
+              build/orbite_desktop_tests quickSessionSwitchFiltersProjectsAndPreservesDrafts
+            for suffix in '' -new-session -workbench -switcher; do
               test -s "workspace-previews/orbite-$theme$suffix.png"
             done
           done
