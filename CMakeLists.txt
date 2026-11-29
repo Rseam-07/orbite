@@ -8,6 +8,11 @@ set(ORBITE_VERSION "${PROJECT_VERSION}-beta.2")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # Keep exception unwinding enabled even if a preset overrides CMAKE_CXX_FLAGS.
+    # Orbite uses RAII to close files and remove any uncommitted attachment copy.
+    add_compile_options(/utf-8 /EHsc)
+endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Concurrent Sql)
 
