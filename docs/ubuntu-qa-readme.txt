@@ -3,8 +3,10 @@ Orbite Qt 0.8.0-beta.2 | Ubuntu 24.04 x64 CI test, not a public release
 Extract the GitHub Actions download. Verify the inner archive in a terminal:
   sha256sum -c Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
 
-Use an X11 desktop. The current CI check used Xvfb with Qt's xcb backend.
-Native Wayland is not included, and XWayland has not been verified.
+The launcher defaults to Qt's xcb backend. Use an X11 desktop, or a
+Wayland desktop with XWayland available (DISPLAY must be set).
+The startup check covers Xvfb and Weston with XWayland in CI, not a full
+physical desktop. The package does not include a native Wayland plugin.
 On a minimal Ubuntu 24.04 system, install these runtime dependencies before
 launching Orbite:
   sudo apt install fontconfig fonts-dejavu-core libfreetype6 libglib2.0-0t64 libdbus-1-3 \
@@ -17,7 +19,7 @@ Extract the inner archive into a fresh folder:
   mkdir -p Orbite-Qt-08-QA
   tar -xzf Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz -C Orbite-Qt-08-QA
   cd Orbite-Qt-08-QA
-  QT_QPA_PLATFORM=xcb ./Orbite --profile "$(mktemp -d)"
+  ./Orbite --profile "$(mktemp -d)"
 
 Use the top-level Orbite launcher, not bin/Orbite. It uses the bundled Qt
 and ICU shared libraries. This command makes a fresh profile each time;

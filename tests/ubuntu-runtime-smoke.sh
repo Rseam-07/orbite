@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # Used in containers without the Qt SDK. The input archive is mounted read-only.
 set -euo pipefail
-probe=${1:?expected loader or desktop}
+probe=${1:?expected loader, desktop or xwayland}
 expected=${2:?expected build fingerprint}
 home=$(mktemp -d)
 trap 'rm -rf -- "$home"' EXIT
 export HOME="$home"
 export XDG_RUNTIME_DIR="$home/run"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$home/relocated"
-unset QT_ROOT_DIR QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH LD_LIBRARY_PATH QML2_IMPORT_PATH
+unset QT_ROOT_DIR QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QT_QPA_PLATFORM LD_LIBRARY_PATH QML2_IMPORT_PATH
 
 archive=Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz
 (cd /input && sha256sum -c "$archive.sha256")
 tar -xzf "/input/$archive" -C "$home/relocated"
 pkg="$home/relocated"
-export QT_QPA_PLATFORM=xcb
 
 if [[ "$probe" == loader ]]; then
     grep -x 'VERSION_ID="24.04"' /etc/os-release
@@ -30,6 +29,50 @@ if [[ "$probe" == loader ]]; then
     if grep -F 'not found' "$home/ldd"; then exit 1; fi
     echo "Loader resolved all libraries before desktop tooling was installed"
     exit
+fi
+
+if [[ "$probe" == xwayland ]]; then
+    unset DISPLAY WAYLAND_DISPLAY XAUTHORITY
+    compositor=''
+    app_pid=''
+    stop_xwayland() {
+        local status=$?
+        if ((status != 0)); then
+            cat "$home/weston.log" "$home/orbite.log" 2>/dev/null || true
+        fi
+        if [[ -n "$app_pid" ]]; then kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; fi
+        if [[ -n "$compositor" ]]; then kill "$compositor" 2>/dev/null || true; wait "$compositor" 2>/dev/null || true; fi
+        rm -rf -- "$home"
+    }
+    trap stop_xwayland EXIT
+    weston --backend=headless-backend.so --use-pixman --no-config --xwayland \
+        --width=1440 --height=900 --socket=orbite-wayland > "$home/weston.log" 2>&1 &
+    compositor=$!
+    for ((i=0; i<50; ++i)); do
+        kill -0 "$compositor" 2>/dev/null || exit 1
+        DISPLAY="$(sed -nE 's/.*xserver listening on display (:[0-9]+).*/\1/p' "$home/weston.log" | head -n1)"
+        if [[ -S "$XDG_RUNTIME_DIR/orbite-wayland" && -n "$DISPLAY" ]]; then break; fi
+        sleep 0.2
+    done
+    test -S "$XDG_RUNTIME_DIR/orbite-wayland" && test -n "$DISPLAY"
+    export DISPLAY WAYLAND_DISPLAY=orbite-wayland XDG_SESSION_TYPE=wayland
+    test "$("$pkg/Orbite" --build-info --profile "$home/identity-only")" = "$expected"
+    test ! -e "$home/identity-only"
+    "$pkg/Orbite" --profile "$home/xwayland-profile" > "$home/orbite.log" 2>&1 &
+    app_pid=$!
+    visible=''
+    for ((i=0; i<60; ++i)); do
+        kill -0 "$app_pid" 2>/dev/null || exit 1
+        visible="$(timeout 2s xdotool search --onlyvisible --pid "$app_pid" --all --name '^Orbite$' 2>/dev/null || true)"
+        if [[ -n "$visible" && -s "$home/xwayland-profile/orbite.sqlite3" ]]; then break; fi
+        sleep 0.2
+    done
+    test -n "$visible"
+    test "$(sqlite3 -readonly "$home/xwayland-profile/orbite.sqlite3" 'PRAGMA user_version')" = 1
+    test "$(sqlite3 -readonly "$home/xwayland-profile/orbite.sqlite3" 'PRAGMA quick_check')" = ok
+    grep -F 'xserver listening on display' "$home/weston.log"
+    echo 'Weston XWayland: visible packaged Orbite window and valid fresh profile without overriding the Qt platform.'
+    exit 0
 fi
 
 if [[ "$probe" != desktop ]]; then exit 2; fi

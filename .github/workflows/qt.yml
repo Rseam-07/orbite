@@ -156,7 +156,7 @@ jobs:
           #!/bin/sh
           set -eu
           root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-          exec env LD_LIBRARY_PATH="$root/lib" "$root/bin/Orbite" "$@"
+          exec env QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}" LD_LIBRARY_PATH="$root/lib" "$root/bin/Orbite" "$@"
           SH
           chmod 755 "$stage/Orbite"
           tar -C "$stage" -czf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz" .
@@ -245,15 +245,22 @@ jobs:
           # Reuse these same indexes from this run. They don't add shared libraries.
           RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               xvfb xauth xdotool x11-utils openbox sqlite3
+          FROM desktop AS xwayland
+          RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends weston xwayland
           DOCKER
           expected="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
-          for target in runtime desktop; do
+          for target in runtime desktop xwayland; do
             docker build --progress=plain --platform linux/amd64 --target "$target" \
               --build-arg "RUNTIME_ROOTS=$roots" -t "orbite-qa-$target" "$clean/context"
             probe=loader
+            mounts=()
             if [[ "$target" == desktop ]]; then probe=desktop; fi
+            if [[ "$target" == xwayland ]]; then
+              probe=xwayland
+              mounts+=(--tmpfs /tmp/.X11-unix:rw,mode=1777)
+            fi
             docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-              --read-only --tmpfs /tmp:rw,exec,mode=1777 \
+              --read-only --tmpfs /tmp:rw,exec,mode=1777 "${mounts[@]}" \
               --mount "type=bind,source=$clean/input,target=/input,readonly" \
               "orbite-qa-$target" bash /input/ubuntu-runtime-smoke.sh "$probe" "$expected"
           done
