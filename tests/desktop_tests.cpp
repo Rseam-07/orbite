@@ -1568,6 +1568,64 @@ private slots:
         QCOMPARE(controller.thread(id)->messages.size(), 0);
     }
 
+    void queueMovesKeepTheirSourceWhenStorageRejectsWrites()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/queue-storage";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        const auto project = controller.openProject(workspace);
+        const auto id = controller.newThread(project);
+        controller.setDraft(id, {"wait finish during cancel", {}});
+        controller.send(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Running, 6000);
+
+        const auto name = "queue-storage-" + QUuid::createUuid().toString();
+        const auto remove = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+        QSqlQuery sql(db);
+        const auto block = "CREATE TRIGGER test_queue_storage BEFORE UPDATE ON threads "
+                           "BEGIN SELECT RAISE(FAIL, 'fixture rejects queue write'); END";
+        const QString draft = "keep on the original side";
+        controller.setDraft(id, {draft, {}});
+        QVERIFY2(sql.exec(block), qPrintable(sql.lastError().text()));
+        controller.queueDraft(id);
+        QVERIFY(controller.thread(id)->queued.empty());
+        QCOMPARE(controller.thread(id)->draft.text, draft);
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+
+        QVERIFY2(sql.exec("DROP TRIGGER test_queue_storage"), qPrintable(sql.lastError().text()));
+        controller.queueDraft(id);
+        QVERIFY(controller.runtime(id).autoRunQueued);
+        QCOMPARE(profile.threads().value(id).queued.text, draft);
+        QVERIFY(controller.thread(id)->draft.empty());
+
+        QVERIFY2(sql.exec(block), qPrintable(sql.lastError().text()));
+        controller.restoreQueue(id);
+        QVERIFY(controller.thread(id)->draft.empty());
+        QCOMPARE(controller.thread(id)->queued.text, draft);
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(profile.threads().value(id).queued.text, draft);
+
+        QVERIFY2(sql.exec("DROP TRIGGER test_queue_storage"), qPrintable(sql.lastError().text()));
+        controller.restoreQueue(id);
+        QCOMPARE(profile.threads().value(id).draft.text, draft);
+        QVERIFY(profile.threads().value(id).queued.empty());
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+    }
+
     void stoppingDisablesFollowupsEvenIfTheEngineCompletesNormally()
     {
         QTemporaryDir temp;

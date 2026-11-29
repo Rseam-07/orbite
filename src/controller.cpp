@@ -214,7 +214,12 @@ void Controller::queueDraft(const QString &id)
         return;
     thread.queued = std::exchange(thread.draft, {});
     auto &run = runtime_[id];
-    run.autoRunQueued = saveNow(id);
+    run.autoRunQueued = saveNow(id, false);
+    if (!run.autoRunQueued) {
+        thread.draft = std::exchange(thread.queued, {});
+        saveLater(id);
+        emit statusMessage("未能保存排队消息，内容仍在草稿中。");
+    }
     emit threadChanged(id);
 }
 
@@ -224,11 +229,19 @@ void Controller::restoreQueue(const QString &id)
         runtime_.value(id).queueInFlight)
         return;
     auto &thread = threads_[id];
+    if (thread.queued.empty())
+        return;
     if (!thread.draft.empty())
         throw Failure("请先发送或清空编辑框，再取回排队消息。");
+    // A request to take back a queue item also withdraws automatic execution,
+    // even if storage prevents moving the content back immediately.
     runtime_[id].autoRunQueued = false;
     thread.draft = std::exchange(thread.queued, {});
-    saveNow(id);
+    if (!saveNow(id, false)) {
+        thread.queued = std::exchange(thread.draft, {});
+        saveLater(id);
+        emit statusMessage("未能取回排队消息，内容仍在队列中，不会自动运行。");
+    }
     emit threadChanged(id);
 }
 
