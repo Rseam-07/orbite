@@ -58,8 +58,21 @@ jobs:
           install-deps: 'false'
       - name: Set up the X11 test desktop
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils dbus-x11 thunar xfconf at-spi2-core python3-pyatspi fonts-noto-cjk libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libglvnd-dev
+          # One signed Ubuntu mirror for this step. With overlapping configured
+          # sources, apt may select the unreachable security host for base packages.
+          sources="$(mktemp --suffix=.sources)"
+          trap 'rm -f -- "$sources"' EXIT
+          cat > "$sources" <<'APT'
+          Types: deb
+          URIs: http://azure.archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          APT
+          apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-
+               -o Acquire::Retries=2 -o Acquire::http::Timeout=20)
+          "${apt[@]}" -o APT::Update::Error-Mode=any update
+          "${apt[@]}" install -y --no-install-recommends xvfb xauth xdotool x11-utils dbus-x11 thunar xfconf at-spi2-core python3-pyatspi fonts-noto-cjk libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libglvnd-dev
       - name: Configure, build, and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_BUILD_TYPE=Release
