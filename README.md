@@ -1,19 +1,23 @@
 # <img src="assets/orbit-logo.svg" alt="" width="48" height="48" align="center"> Orbite
 
+**拯救反重力，让它像 Codex 一样好用。**
+
 Orbite 是 Google Antigravity 的独立 Qt 桌面客户端。它用 C++ 和 Qt 6 Widgets 提供项目、会话、审批和 Git 审阅。模型和工具执行由官方 Antigravity CLI 提供。
+
+[参与开发](CONTRIBUTING.md) · [构建与打包](#构建与打包) · [Qt 0.8 开发进度](https://github.com/Rseam-07/orbite/pull/32)
 
 ## 运行
 
 [下载已发布版本](https://github.com/Rseam-07/orbite/releases) · [已发布的 macOS beta.1 说明](RELEASE.md)
 
-**0.8.0-beta.2 测试构建**：Windows x64、Ubuntu 24.04 x64 和两种 macOS 架构从同一 Qt 分支构建。尚未在 GitHub Releases 发布。开发测试包在对应的 [Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml)下可下载（登录 GitHub 后查看 Artifacts）。提交问题时请附上 Actions 运行链接、系统版本和架构；仅写「0.8」无法区分测试构建。
+**0.8.0-beta.2 测试构建**：Windows x64、Ubuntu 24.04 x64 和两种 macOS 架构从同一 Qt 分支构建。尚未在 GitHub Releases 发布。开发测试包在对应的 [Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml)下可下载（登录 GitHub 后查看 Artifacts）。测试包会过期。遇到问题请按[反馈指引](CONTRIBUTING.md#反馈问题)附上「关于 Orbite」里的构建信息，仅写「0.8」无法区分不同测试包。
 
 - Windows：解压后运行 `Orbite.exe`，参见[安装与运行依赖](docs/windows-qa-readme.txt)。测试包未签名。
 - Ubuntu：解包后运行顶层 `Orbite`，参见 [Ubuntu 24.04 X11 测试说明](docs/ubuntu-qa-readme.txt)。测试包不包括原生 Wayland。
 
 - 本地构建的磁盘映像可将 **Orbite.app** 拖到「应用程序」。开发包使用临时签名。正式分发需要 Developer ID 签名和公证。
 - 安装[官方 Antigravity CLI](https://antigravity.google/docs/cli-install)。Orbite 会在常见位置查找 `agy`，也可以在「设置」指定路径。
-- 打开一个项目并发送消息。引擎通过 `agy acp --sandbox` 运行。需要登录时按应用提示进入官方 Google 登录流程，也可以先在终端运行 `agy` 登录。
+- 打开一个项目并发送消息。引擎通过 `agy acp --sandbox` 运行。需要登录时按应用提示进入官方 Google 登录流程，也可以先在终端运行 `agy` 登录。干净环境的首次 Google 登录尚未完成发布验收。
 - `⌘N` 新建会话，`⌘K` 搜索项目和会话，`⌘↩` 发送或补充，`⇧⌘R` 切换审阅。
 
 ## 使用
@@ -24,7 +28,7 @@ Orbite 是 Google Antigravity 的独立 Qt 桌面客户端。它用 C++ 和 Qt 6
 
 **并行与排队。** 独立目录可以同时跑任务。重叠目录同一时间只运行一个回合。运行时可以补充纯文字，也可以把下一条文字及附件放入会话队列。本轮正常完成时会运行显式排队的消息。停止、断线或退出后，未送出的排队消息可以从界面手动运行或取回。
 
-**附件。** 可拖入文件和文件夹，通过按钮选取，或粘贴剪贴板中的截图。发送前在输入框查看并移除。附件会复制到任务目录下的 `.orbit-attachments`，每次最多 16 项、64 MiB 和 1,000 个条目，跳过符号链接、版本库和常见凭据文件。建议将 `/.orbit-attachments/` 加入仓库根目录的 `.gitignore`，或仅在本地加入 Git 的 `info/exclude`。如果 Git 仍能看到本轮副本，发送时 Orbite 会提示检查提交内容，不自动更改仓库规则。忽略规则不影响已经跟踪的文件。支持图像输入的引擎会直接接收大小合适的 PNG、JPEG 和 WebP。
+**附件。** 可拖入文件和文件夹，通过按钮选取，或粘贴剪贴板中的截图。发送前可在输入框查看、替换或移除；发送后可从消息打开本轮副本目录（若副本仍在），不会重新读取原件。附件会复制到任务目录下的 `.orbit-attachments`，每次最多 16 项、64 MiB 和 1,000 个条目，跳过符号链接、版本库和常见凭据文件。建议将 `/.orbit-attachments/` 加入仓库根目录的 `.gitignore`，或仅在本地加入 Git 的 `info/exclude`。如果 Git 仍能看到本轮副本，发送时 Orbite 会提示检查提交内容，不自动更改仓库规则。忽略规则不影响已经跟踪的文件。支持图像输入的引擎会直接接收大小合适的 PNG、JPEG 和 WebP。
 
 **工作树与审阅。** 建连前勾选「独立工作树」可从 Git 项目的当前提交创建会话分支。审阅可查看 Git 工作区状态、会话工具报告的文件变化、计划和操作状态。可按文件名或路径筛选变更。工作区差异支持引用文件行、导出补丁或确认后应用到原项目。补丁包含未忽略的新文件和二进制变更。应用前会检查补丁以及受影响文件的本地改动，结果保存在目标工作区，由用户审阅和提交。工作树可以在文件管理器中打开。
 
