@@ -1394,8 +1394,9 @@ private slots:
             return nullptr;
         };
         controller.setDraft(id, {"initial draft", selected});
-        auto *first = visibleChip("first.txt");
-        QVERIFY(first);
+        // QLayout makes newly added children visible on the next event pass.
+        QPushButton *first = nullptr;
+        QTRY_VERIFY((first = visibleChip("first.txt")) != nullptr);
         first->click();
         QVERIFY(undo->isVisible());
         QCOMPARE(controller.thread(id)->draft.files, QStringList{selected.last()});
@@ -1406,21 +1407,19 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.text, "edited after removal");
 
         controller.setDraft(id, {"edited after removal", {selected.first()}});
-        first = visibleChip("first.txt");
-        QVERIFY(first);
+        QTRY_VERIFY((first = visibleChip("first.txt")) != nullptr);
         first->click();
         QVERIFY(undo->isVisible() && controller.thread(id)->draft.files.isEmpty());
         undo->click();
         QCOMPARE(controller.thread(id)->draft.files, QStringList{selected.first()});
 
-        first = visibleChip("first.txt");
-        QVERIFY(first);
+        QTRY_VERIFY((first = visibleChip("first.txt")) != nullptr);
         first->click();
         QVERIFY(undo->isVisible());
         controller.setDraft(id, {"edited after removal", {selected.last()}});
         QVERIFY(!undo->isVisible());
-        auto *second = visibleChip("second");
-        QVERIFY(second);
+        QPushButton *second = nullptr;
+        QTRY_VERIFY((second = visibleChip("second")) != nullptr);
         second->click();
         QVERIFY(undo->isVisible());
         window.openPath(other);
