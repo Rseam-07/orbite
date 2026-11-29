@@ -16,6 +16,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDirIterator>
+#include <QQueue>
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QFileDialog>
@@ -271,15 +273,93 @@ protected:
     }
 };
 
+// Suggestions read names only, never contents, and don't run Git or a project command.
+QStringList workspaceFileMatches(const QString &root, const QString &query)
+{
+    if (canonicalDirectory(root) != root || root.isEmpty())
+        return {};
+    QQueue<QString> pending;
+    pending.enqueue(root);
+    QList<QPair<int, QString>> matches;
+    QElapsedTimer timer;
+    timer.start();
+    int visited = 0;
+    while (!pending.isEmpty() && visited < 4500 && timer.elapsed() < 100) {
+        const auto directory = pending.dequeue();
+        if (canonicalDirectory(directory) != directory)
+            continue;
+        QDirIterator it(directory, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        while (it.hasNext() && visited < 4500 && timer.elapsed() < 100) {
+            const auto item = it.nextFileInfo();
+            ++visited;
+            if (item.isSymLink() || item.isJunction())
+                continue;
+            const auto name = item.fileName();
+            if (item.isDir()) {
+                if (pending.size() < 256 && name.compare("node_modules", Qt::CaseInsensitive) != 0 &&
+                    name.compare("build", Qt::CaseInsensitive) != 0)
+                    pending.enqueue(item.filePath());
+                continue;
+            }
+            if (!item.isFile() || name.startsWith('.') ||
+                QStringList{"pem", "p12", "pfx", "key"}.contains(item.suffix().toLower()))
+                continue;
+            const auto relative = QDir(root).relativeFilePath(item.filePath());
+            if (relative.contains('`') || std::any_of(relative.cbegin(), relative.cend(), [](QChar c) {
+                    return !c.isPrint() && c.category() != QChar::Other_Surrogate;
+                }))
+                continue;
+            if (query.isEmpty() || name.startsWith(query, Qt::CaseInsensitive))
+                matches.append({0, relative});
+            else if (name.contains(query, Qt::CaseInsensitive))
+                matches.append({1, relative});
+            else if (relative.contains(query, Qt::CaseInsensitive))
+                matches.append({2, relative});
+        }
+    }
+    std::sort(matches.begin(), matches.end(), [](const auto &a, const auto &b) {
+        if (a.first != b.first)
+            return a.first < b.first;
+        return a.second < b.second;
+    });
+    QStringList result;
+    for (qsizetype i = 0; i < qMin<qsizetype>(matches.size(), 24); ++i)
+        result << matches[i].second;
+    return result;
+}
+
 class ComposerEdit : public QPlainTextEdit {
 public:
     explicit ComposerEdit(QWidget *parent)
-        : QPlainTextEdit(parent), commands_(new QStringListModel(this)), completer_(new QCompleter(commands_, this))
+        : QPlainTextEdit(parent), commands_(new QStringListModel(this)), completer_(new QCompleter(commands_, this)),
+          files_(new QStringListModel(this)), fileCompleter_(new QCompleter(files_, this))
     {
         completer_->setWidget(this);
         completer_->setCaseSensitivity(Qt::CaseInsensitive);
         completer_->setMaxVisibleItems(7);
+        fileCompleter_->setObjectName("workspaceFileCompleter");
+        fileCompleter_->setWidget(this);
+        fileCompleter_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+        fileCompleter_->setMaxVisibleItems(8);
+        fileCompleter_->popup()->setAccessibleName("工作区文件");
+        fileTimer_.setSingleShot(true);
+        fileTimer_.setInterval(120);
+        connect(&fileTimer_, &QTimer::timeout, this, &ComposerEdit::findFileSuggestions);
         connect(this, &QPlainTextEdit::textChanged, this, &ComposerEdit::updateSuggestions);
+        connect(this, &QPlainTextEdit::textChanged, this, &ComposerEdit::scheduleFileSuggestions);
+        connect(this, &QPlainTextEdit::cursorPositionChanged, this, &ComposerEdit::scheduleFileSuggestions);
+        connect(fileCompleter_, qOverload<const QString &>(&QCompleter::activated), this, [this](const QString &path) {
+            const auto mention = fileMention();
+            if (!mention || shownGeneration_ != fileGeneration_ || !files_->stringList().contains(path))
+                return;
+            auto cursor = textCursor();
+            cursor.setPosition(mention->start);
+            cursor.setPosition(mention->end, QTextCursor::KeepAnchor);
+            const bool trailingSpace = cursor.atEnd();
+            cancelFileSuggestions();
+            cursor.insertText("`" + path + "`" + (trailingSpace ? " " : ""));
+            setTextCursor(cursor);
+        });
         // Listen to the document: switching threads restores drafts with the edit's signals blocked.
         connect(document(), &QTextDocument::contentsChanged, this, &ComposerEdit::scheduleHeight);
         setFixedHeight(73);
@@ -298,6 +378,15 @@ public:
         if (commands_->stringList() != names) {
             completer_->popup()->hide();
             commands_->setStringList(names);
+        }
+    }
+
+    void setWorkspace(const QString &session, const QString &root)
+    {
+        if (session != fileSession_ || root != fileRoot_) {
+            cancelFileSuggestions();
+            fileSession_ = session;
+            fileRoot_ = root;
         }
     }
 
@@ -323,7 +412,9 @@ protected:
     void keyPressEvent(QKeyEvent *event) override
     {
         const auto key = event->key();
-        if (completer_->popup()->isVisible() &&
+        if (key == Qt::Key_Escape && fileTimer_.isActive())
+            cancelFileSuggestions();
+        if ((completer_->popup()->isVisible() || fileCompleter_->popup()->isVisible()) &&
             (key == Qt::Key_Enter || key == Qt::Key_Return || key == Qt::Key_Escape ||
              key == Qt::Key_Tab || key == Qt::Key_Backtab)) {
             event->ignore();
@@ -342,6 +433,8 @@ protected:
     void focusOutEvent(QFocusEvent *event) override
     {
         QPlainTextEdit::focusOutEvent(event);
+        if (event->reason() != Qt::PopupFocusReason)
+            cancelFileSuggestions();
         if (focusChanged)
             focusChanged(false);
     }
@@ -408,6 +501,71 @@ protected:
     }
 
 private:
+    struct Mention {
+        int start;
+        int end;
+        QString query;
+        bool operator==(const Mention &) const = default;
+    };
+
+    std::optional<Mention> fileMention() const
+    {
+        const auto cursor = textCursor();
+        if (cursor.hasSelection())
+            return {};
+        const auto line = cursor.block().text();
+        const int position = cursor.positionInBlock();
+        static const QRegularExpression pattern(R"((?:^|\s)@([^\s@]{0,120})$)");
+        const auto match = pattern.match(line.left(position));
+        if (!match.hasMatch())
+            return {};
+        int end = position;
+        while (end < line.size() && !line.at(end).isSpace() && line.at(end) != '@')
+            ++end;
+        return Mention{cursor.block().position() + int(match.capturedStart(1)) - 1,
+                       cursor.block().position() + end, match.captured(1)};
+    }
+
+    void cancelFileSuggestions()
+    {
+        ++fileGeneration_;
+        fileTimer_.stop();
+        fileCompleter_->popup()->hide();
+    }
+
+    void scheduleFileSuggestions()
+    {
+        cancelFileSuggestions();
+        if (hasFocus() && isEnabled() && !fileRoot_.isEmpty() && fileMention())
+            fileTimer_.start();
+    }
+
+    void findFileSuggestions()
+    {
+        const auto mention = fileMention();
+        if (!mention || !hasFocus() || fileRoot_.isEmpty())
+            return;
+        if (fileScanInFlight_) {
+            fileTimer_.start();
+            return;
+        }
+        fileScanInFlight_ = true;
+        const auto generation = fileGeneration_;
+        runJob(this, [root = fileRoot_, query = mention->query] { return workspaceFileMatches(root, query); },
+               [this, generation, mention](const JobResult<QStringList> &result) {
+            fileScanInFlight_ = false;
+            if (!result.value || result.value->isEmpty() || generation != fileGeneration_ ||
+                !hasFocus() || !isEnabled() || mention != fileMention())
+                return;
+            files_->setStringList(*result.value);
+            shownGeneration_ = generation;
+            auto area = cursorRect();
+            area.setWidth(qMin(width(), 360));
+            fileCompleter_->complete(area);
+            fileCompleter_->popup()->setCurrentIndex(fileCompleter_->completionModel()->index(0, 0));
+        });
+    }
+
     void scheduleHeight()
     {
         if (heightPending_)
@@ -455,6 +613,14 @@ private:
 
     QStringListModel *commands_;
     QCompleter *completer_;
+    QStringListModel *files_;
+    QCompleter *fileCompleter_;
+    QTimer fileTimer_;
+    QString fileSession_;
+    QString fileRoot_;
+    quint64 fileGeneration_ = 0;
+    quint64 shownGeneration_ = 0;
+    bool fileScanInFlight_ = false;
     bool heightPending_ = false;
 
 };
@@ -751,7 +917,7 @@ Window::Window(Controller &controller)
     auto *edit = new ComposerEdit(composer_);
     edit->setObjectName("composerEdit");
     edit->setAccessibleName("消息输入");
-    edit->setPlaceholderText("描述你的任务，或拖入文件和文件夹…");
+    edit->setPlaceholderText("描述任务，输入 @ 引用文件，或拖入附件…");
     edit->focusChanged = [this](bool focused) {
         composer_->setProperty("focused", focused);
         composer_->style()->unpolish(composer_);
@@ -1379,6 +1545,7 @@ void Window::syncThread()
     homeButton_->setChecked(current_.isEmpty() && project_.isEmpty());
 
     if (!thread) {
+        static_cast<ComposerEdit *>(input_)->setWorkspace({}, {});
         pages_->setCurrentIndex(0);
         home_->rebuild(project_);
         displayReview(false);
@@ -1461,7 +1628,9 @@ void Window::syncThread()
     effort_->setToolTip("调整思考强度 · " + effortLabel);
     const auto commands = run.client && editable ? run.client->commands() : QList<QPair<QString, QString>>{};
     commands_->setEnabled(!commands.isEmpty());
-    static_cast<ComposerEdit *>(input_)->setCommands(commands);
+    auto *editor = static_cast<ComposerEdit *>(input_);
+    editor->setCommands(commands);
+    editor->setWorkspace(current_, !editable ? QString() : thread->isolated ? run.scope.cwd : project.root);
     composer_->setVisible(!thread->archived);
     queuedCard_->setVisible(!thread->archived && !thread->queued.empty());
     const auto queuedLabel = thread->queued.text.simplified().left(55);
