@@ -32,6 +32,8 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStatusBar>
+#include <QStyle>
+#include <QStyleOptionButton>
 #include <QTextFrame>
 #include <QTextFragment>
 #include <QTextTable>
@@ -1359,8 +1361,32 @@ private slots:
         QVERIFY(settings->isVisible() && notice->isVisible());
         QCOMPARE(controller.runtime(id).recovery, ConnectionRecovery::MissingCli);
         QVERIFY(notice->text().contains("Antigravity CLI"));
+        auto *status = window.findChild<QLabel *>("engineStatus");
+        auto *review = window.findChild<QPushButton *>("reviewToggle");
+        auto *title = window.findChild<QLabel *>("threadTitle");
+        QVERIFY(status && review && title);
+        const auto statusFits = [&] {
+            return status->contentsRect().width() >= status->fontMetrics().horizontalAdvance(status->text());
+        };
+        const auto retryFits = [&] {
+            QStyleOptionButton option;
+            option.initFrom(connect);
+            option.text = connect->text();
+            const auto inside = connect->style()->subElementRect(QStyle::SE_PushButtonContents, &option, connect);
+            return inside.width() >= connect->fontMetrics().horizontalAdvance(option.text);
+        };
+        QTRY_VERIFY(statusFits() && retryFits());
         if (!capture.isEmpty())
             QVERIFY(window.grab().save(capture));
+
+        controller.rename(id, "检查 Orbite Antigravity 首次连接和附件草稿状态 · mixed workspace title");
+        review->click();
+        window.resize(850, 610);
+        QTRY_VERIFY(window.findChild<QWidget *>("reviewPanel")->isVisible());
+        QTRY_VERIFY(statusFits() && retryFits());
+        QVERIFY(title->contentsRect().width() < title->fontMetrics().horizontalAdvance(title->text()));
+        review->click();
+        window.resize(1000, 680);
 
         bool usedSettings = false;
         QTimer::singleShot(0, &window, [&] {

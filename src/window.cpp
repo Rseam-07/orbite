@@ -899,7 +899,10 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     projectLabel_->setObjectName("workspaceCrumb");
     projectLabel_->setMaximumWidth(155);
     projectLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    status_ = label("", "engineStatus", header);
+    projectLabel_->setMinimumWidth(52);
+    status_ = new ElidedLabel("", header);
+    status_->setObjectName("engineStatus");
+    status_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     auto *sidebarButton = button("", header);
     sidebarButton->setObjectName("sidebarToggle");
     sidebarButton->setProperty("ghost", true);
@@ -1872,6 +1875,9 @@ void Window::syncThread()
         status_->style()->unpolish(status_);
         status_->style()->polish(status_);
     }
+    // Give short status labels room before the workspace and title elide.
+    // Long transient statuses still elide and keep their full tooltip.
+    status_->setFixedWidth(status.isEmpty() ? 0 : qMin(128, status_->fontMetrics().horizontalAdvance(status_->text()) + 6));
     reviewButton_->setVisible(thread);
     newButton_->setVisible(!project_.isEmpty() && (!thread || !thread->messages.isEmpty()));
     moreButton_->setVisible(thread || !project_.isEmpty());
