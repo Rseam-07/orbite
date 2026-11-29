@@ -2251,6 +2251,60 @@ private slots:
         QCOMPARE(remaining[0]->accessibleName(), "移除文件：README.txt");
     }
 
+    void attachmentTextPreviewIsLiteralReadOnlyAndBounded()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/preview";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto path = root + "/样例.html";
+        QFile file(path);
+        const auto write = [&](const QByteArray &value) {
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return false;
+            const bool written = file.write(value) == value.size();
+            file.close();
+            return written;
+        };
+        const QString literal = "<script>保留原文</script>\n<a href='file:///fixture'>测试</a>";
+        QVERIFY(write(QByteArray::fromHex("efbbbf") + literal.toUtf8()));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"review the file", {path}});
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        QVERIFY(frame);
+        auto *action = frame->findChild<QAction *>("previewAttachmentText");
+        QVERIFY(action);
+        action->trigger();
+        auto *dialog = window.findChild<QDialog *>("attachmentTextPreviewDialog");
+        QVERIFY(dialog && dialog->isVisible());
+        auto *editor = dialog->findChild<QPlainTextEdit *>("attachmentTextPreview");
+        QVERIFY(editor && editor->isReadOnly());
+        QCOMPARE(editor->toPlainText(), literal);
+        dialog->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray::fromHex("efbbbf") + literal.toUtf8());
+        file.close();
+
+        QVERIFY(write(QByteArray(128 * 1024 + 1, 'x')));
+        action->trigger();
+        QVERIFY(!window.findChild<QDialog *>("attachmentTextPreviewDialog"));
+        QVERIFY(window.statusBar()->currentMessage().contains("128 KB"));
+        QVERIFY(write(QByteArray::fromHex("c3")));
+        action->trigger();
+        QVERIFY(!window.findChild<QDialog *>("attachmentTextPreviewDialog"));
+        QVERIFY(window.statusBar()->currentMessage().contains("UTF-8"));
+        QCOMPARE(controller.thread(id)->draft.text, "review the file");
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{path}));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void movedAttachmentCanBeReplacedWithoutLosingTheDraft()
     {
         QTemporaryDir temp;

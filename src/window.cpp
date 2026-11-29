@@ -21,6 +21,7 @@
 #include <QQueue>
 #include <QDropEvent>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFocusEvent>
@@ -2638,6 +2639,55 @@ void Window::renderFiles(const Draft &draft)
         chip->setContextMenuPolicy(Qt::CustomContextMenu);
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
+        static const QSet<QString> textSuffixes{
+            "txt", "md", "log", "csv", "json", "yaml", "yml", "xml",
+            "toml", "ini", "cpp", "h", "py", "js", "ts", "css", "html"
+        };
+        if (!stale && info.isFile() && textSuffixes.contains(info.suffix().toLower())) {
+            sourceMenu->addAction("预览文本", this, [this, id, path] {
+                const auto *thread = controller_.thread(id);
+                if (id != current_ || !thread || !thread->draft.files.contains(path))
+                    return;
+                action([&] {
+                    const auto source = describeAttachment(path);
+                    if (source.directory || source.path != path)
+                        throw Failure("附件来源已变更，无法预览。");
+                    constexpr qint64 maxPreviewBytes = 128 * 1024;
+                    QFile file(path);
+                    if (!file.open(QIODevice::ReadOnly))
+                        throw Failure("无法读取附件以预览。");
+                    auto bytes = file.read(maxPreviewBytes + 1);
+                    if (file.error() != QFileDevice::NoError)
+                        throw Failure("无法读取附件以预览。");
+                    if (bytes.size() > maxPreviewBytes)
+                        throw Failure("文本超过 128 KB，未打开预览；附件仍可发送。");
+                    if (bytes.startsWith("\xEF\xBB\xBF"))
+                        bytes.remove(0, 3);
+                    const auto contents = QString::fromUtf8(bytes);
+                    if (bytes.contains('\0') || contents.toUtf8() != bytes)
+                        throw Failure("预览仅支持 UTF-8 文本；附件仍可发送。");
+
+                    auto *preview = new QDialog(this);
+                    preview->setObjectName("attachmentTextPreviewDialog");
+                    preview->setAttribute(Qt::WA_DeleteOnClose);
+                    preview->setWindowTitle("附件预览 · " + source.name);
+                    preview->resize(600, 410);
+                    auto *layout = new QVBoxLayout(preview);
+                    layout->addWidget(label("只读预览 · 不修改原文件", "caption", preview));
+                    auto *editor = new QPlainTextEdit(preview);
+                    editor->setObjectName("attachmentTextPreview");
+                    editor->setAccessibleName("附件文本，只读");
+                    editor->setReadOnly(true);
+                    editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+                    editor->setPlainText(contents);
+                    layout->addWidget(editor, 1);
+                    auto *close = new QDialogButtonBox(QDialogButtonBox::Close, preview);
+                    layout->addWidget(close);
+                    connect(close, &QDialogButtonBox::rejected, preview, &QDialog::reject);
+                    preview->open();
+                });
+            })->setObjectName("previewAttachmentText");
+        }
         auto *reveal = sourceMenu->addAction("打开来源目录", this, [this, id, path] {
             const auto *thread = controller_.thread(id);
             if (id != current_ || !thread || !thread->draft.files.contains(path))
