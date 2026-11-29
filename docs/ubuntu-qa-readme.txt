@@ -3,6 +3,16 @@ Orbite Qt 0.8.0-beta.2 | Ubuntu 24.04 x64 CI test, not a public release
 Extract the GitHub Actions download. Verify the inner archive in a terminal:
   sha256sum -c Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
 
+Use an X11 desktop. The current CI check used Xvfb with Qt's xcb backend.
+Native Wayland is not included, and XWayland has not been verified.
+On a minimal Ubuntu 24.04 system, install these runtime dependencies before
+launching Orbite:
+  sudo apt install fontconfig fonts-dejavu-core libfreetype6 libglib2.0-0t64 libdbus-1-3 \
+    libegl1 libgl1 libopengl0 libx11-xcb1 libxcb-cursor0 \
+    libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+    libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-render0 \
+    libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1
+
 Extract the inner archive into a fresh folder:
   mkdir -p Orbite-Qt-08-QA
   tar -xzf Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz -C Orbite-Qt-08-QA
@@ -13,14 +23,6 @@ Use the top-level Orbite launcher, not bin/Orbite. It uses the bundled Qt
 and ICU shared libraries. This command makes a fresh profile each time;
 reuse the path after --profile if you want to keep a test conversation.
 
-Use an X11 desktop. The current CI check used Xvfb with Qt's xcb backend.
-Native Wayland is not included, and XWayland has not been verified.
-If a library is missing on Ubuntu 24.04, these runtime packages cover
-the X11/OpenGL dependencies checked here:
-  sudo apt install libegl1 libgl1 libopengl0 libx11-xcb1 libxcb-cursor0 \
-    libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-    libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-render0 \
-    libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1
 No Qt SDK is needed. Model chat uses the official Antigravity CLI and
 its Google sign-in: https://antigravity.google/docs/cli-install
 Open a project and use Connect before sending a message. If browser sign-in
