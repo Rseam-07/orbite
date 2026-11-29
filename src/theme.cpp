@@ -188,6 +188,9 @@ void applyTheme(const QString &choice)
         #reviewPanel { background: @panel@; }
         #brand { font-size: 15px; font-weight: 650; }
         #railLabel, #caption, #reviewSummary { font-size: 11px; font-weight: 600; color: @muted@; }
+        #railLabel { padding-left: 4px; }
+        QTreeWidget#navigation::item { min-height: 27px; }
+        QTreeWidget#navigation::item:selected { color: @accent@; }
         #workspaceCrumb { font-size: 12px; font-weight: 550; color: @muted@; }
         #threadTitle { font-size: 13px; font-weight: 650; }
         #homeTitle, #sessionWelcomeTitle { font-size: 25px; font-weight: 650; }

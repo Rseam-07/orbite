@@ -651,6 +651,62 @@ private slots:
         roundtrip("oversize with sidebar hidden", false, true);
     }
 
+    void sidebarSearchKeepsProjectFoldsAndRevealsDeliberateNavigation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QDir root(temp.path());
+        QVERIFY(root.mkdir("atlas") && root.mkdir("notes") && root.mkdir("studio"));
+        Profile profile(root.filePath("profile"));
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.resize(850, 610);
+        window.show();
+        window.openPath(root.filePath("atlas"));
+        const auto atlas = window.currentId();
+        controller.rename(atlas, "release checklist needle");
+        window.openPath(root.filePath("notes"));
+        window.openPath(root.filePath("studio"));
+        const auto studio = window.currentId();
+        auto *nav = window.findChild<QTreeWidget *>("navigation");
+        auto *search = window.findChild<QLineEdit *>("projectSearch");
+        QVERIFY(nav && search);
+        const auto branch = [&](const QString &name) -> QTreeWidgetItem * {
+            for (int i = 0; i < nav->topLevelItemCount(); ++i) {
+                auto *item = nav->topLevelItem(i);
+                if (item->text(0) == name)
+                    return item;
+            }
+            return nullptr;
+        };
+        QVERIFY(branch("atlas") && branch("notes") && branch("studio"));
+        branch("atlas")->setExpanded(false);
+        branch("notes")->setExpanded(false);
+
+        search->setText("checklist needle");
+        QCOMPARE(nav->topLevelItemCount(), 1);
+        QVERIFY(branch("atlas") && branch("atlas")->isExpanded());
+        search->clear();
+        QVERIFY(branch("atlas") && branch("notes"));
+        QVERIFY(!branch("atlas")->isExpanded() && !branch("notes")->isExpanded());
+        QCOMPARE(window.currentId(), studio);
+
+        search->setText("checklist needle");
+        QVERIFY(branch("atlas") && branch("atlas")->child(0));
+        nav->setCurrentItem(branch("atlas")->child(0));
+        QCOMPARE(window.currentId(), atlas);
+        search->clear();
+        QVERIFY(branch("atlas") && branch("notes"));
+        QVERIFY(branch("atlas")->isExpanded() && !branch("notes")->isExpanded());
+
+        branch("atlas")->setExpanded(false);
+        controller.rename(atlas, "release checklist revised");
+        QVERIFY(branch("atlas") && branch("notes"));
+        QVERIFY(!branch("atlas")->isExpanded() && !branch("notes")->isExpanded());
+        QCOMPARE(window.currentId(), atlas);
+    }
+
     void quickSessionSwitchFiltersProjectsAndPreservesDrafts()
     {
         QTemporaryDir temp;

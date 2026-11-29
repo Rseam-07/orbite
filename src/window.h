@@ -104,6 +104,7 @@ private:
     Phase lastPhase_ = Phase::Offline;
     QTimer transcriptTimer_;
     QStringList displayedFiles_;
+    QSet<QString> foldedProjects_;
     QSet<QString> unavailableFiles_;
     struct RemovedAttachment {
         QString thread;

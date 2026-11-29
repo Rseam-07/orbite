@@ -864,7 +864,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     nav_->header()->setStretchLastSection(false);
     nav_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     nav_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    nav_->setIndentation(15);
+    nav_->setIndentation(17);
     nav_->setTextElideMode(Qt::ElideRight);
     nav_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     nav_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1372,6 +1372,14 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
             nav_->setFocus(Qt::ShortcutFocusReason);
     });
     connect(archiveFilter_, &QCheckBox::toggled, this, &Window::rebuildNavigation);
+    connect(nav_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem *item) {
+        if (!item->parent() && search_->text().trimmed().isEmpty())
+            foldedProjects_.insert(item->data(0, Qt::UserRole).toString());
+    });
+    connect(nav_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *item) {
+        if (!item->parent() && search_->text().trimmed().isEmpty())
+            foldedProjects_.remove(item->data(0, Qt::UserRole).toString());
+    });
     connect(nav_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
         if (item) {
             project_ = item->data(0, Qt::UserRole).toString();
@@ -1767,9 +1775,21 @@ void Window::selectThread(const QString &id)
         searchHistoryEnd_ = 0;
         static_cast<Transcript *>(transcript_)->setHistorical(false);
     }
+    const bool changedSession = current_ != id;
     current_ = id;
-    if (const auto *thread = controller_.thread(id))
+    if (const auto *thread = controller_.thread(id)) {
         project_ = thread->project;
+        if (changedSession && foldedProjects_.remove(project_)) {
+            const QSignalBlocker guard(nav_);
+            for (auto index = 0; index < nav_->topLevelItemCount(); ++index) {
+                auto *branch = nav_->topLevelItem(index);
+                if (branch->data(0, Qt::UserRole).toString() == project_) {
+                    branch->setExpanded(true);
+                    break;
+                }
+            }
+        }
+    }
     action([this, id] { controller_.setSetting("selected", id); });
     syncThread();
     scheduleTranscript();
@@ -1800,12 +1820,6 @@ void Window::selectThread(const QString &id)
 void Window::rebuildNavigation()
 {
     const QSignalBlocker guard(nav_);
-    QSet<QString> folded;
-    for (int index = 0; index < nav_->topLevelItemCount(); ++index) {
-        auto *item = nav_->topLevelItem(index);
-        if (!item->isExpanded())
-            folded.insert(item->data(0, Qt::UserRole).toString());
-    }
     nav_->clear();
     auto ordered = controller_.projects().values();
     std::sort(ordered.begin(), ordered.end(), [](const Project &a, const Project &b) {
@@ -1839,8 +1853,11 @@ void Window::rebuildNavigation()
         root->setToolTip(0, project.root);
         root->setIcon(0, lineIcon(Icon::Folder));
         auto font = root->font(0);
-        font.setBold(true);
+        font.setWeight(QFont::DemiBold);
         root->setFont(0, font);
+        const bool expanded = !query.isEmpty() || !foldedProjects_.contains(project.id);
+        if (!expanded && project.id == project_ && !current_.isEmpty())
+            root->setForeground(0, colors().accent);
         if (project.id == project_ && current_.isEmpty())
             selection = root;
         for (const auto *thread : threads) {
@@ -1852,10 +1869,11 @@ void Window::rebuildNavigation()
             item->setData(0, Qt::UserRole, project.id);
             item->setData(0, Qt::UserRole + 1, thread->id);
             item->setToolTip(0, text);
-            if (thread->id == current_)
+            // Selecting a hidden child can implicitly expand the branch in Qt.
+            if (expanded && thread->id == current_)
                 selection = item;
         }
-        root->setExpanded(!folded.contains(project.id) || project.id == project_ || !query.isEmpty());
+        root->setExpanded(expanded);
     }
     if (selection)
         nav_->setCurrentItem(selection);
