@@ -1383,7 +1383,10 @@ private slots:
         review->click();
         window.resize(850, 610);
         QTRY_VERIFY(window.findChild<QWidget *>("reviewPanel")->isVisible());
-        QTRY_VERIFY(statusFits() && retryFits());
+        QTRY_VERIFY2(statusFits(), qPrintable(QString("header status %1px for %2")
+                                                 .arg(status->contentsRect().width()).arg(status->text())));
+        QTRY_VERIFY2(retryFits(), qPrintable(QString("Retry button %1px, hint %2px")
+                                                .arg(connect->width()).arg(connect->sizeHint().width())));
         QVERIFY(title->contentsRect().width() < title->fontMetrics().horizontalAdvance(title->text()));
         review->click();
         window.resize(1000, 680);

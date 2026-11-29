@@ -1941,6 +1941,7 @@ void Window::syncThread()
     loginHelp_->setVisible(!thread->archived && run.phase == Phase::Offline && !run.terminalLogin.isEmpty());
     connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" : failed ? "重试连接" :
                       thread->remote.isEmpty() ? "连接" : "恢复会话");
+    connect_->setMinimumWidth(connect_->sizeHint().width() + 4);
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");
     const bool canQueue = editable && running && !run.cancelPending && !thread->draft.empty() &&
