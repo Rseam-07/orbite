@@ -229,7 +229,7 @@ jobs:
           ARG RUNTIME_ROOTS
           # Reuse the hosted Ubuntu runner's reachable mirror, including noble-security.
           # Keep the pinned base image and Ubuntu archive keyring/signature checks.
-          RUN sed -i -E 's|http://(archive\.ubuntu|security\.ubuntu)\.com/ubuntu/?|http://azure.archive.ubuntu.com/ubuntu/|g' \
+          RUN sed -i -E 's~http://(archive\.ubuntu|security\.ubuntu)\.com/ubuntu/?~http://azure.archive.ubuntu.com/ubuntu/~g' \
                    /etc/apt/sources.list.d/ubuntu.sources \
               && printf 'Acquire::Retries "2";\nAcquire::http::Timeout "20";\n' \
                    > /etc/apt/apt.conf.d/90orbite-ci \
