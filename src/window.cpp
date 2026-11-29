@@ -1750,7 +1750,8 @@ void Window::syncThread()
     }
     const bool editable = !thread->archived && run.phase != Phase::Preparing;
     cuaMode_->setVisible(!thread->archived && thread->useCua);
-    disableCua_->setEnabled(!thread->archived && thread->useCua && !run.busy());
+    disableCua_->setEnabled(!thread->archived && thread->useCua && (!run.busy() || run.phase == Phase::Running));
+    disableCua_->setText(run.phase == Phase::Running ? "停止本轮并停用" : "在本会话停用");
     if (changed || !editable)
         static_cast<ComposerFrame *>(composer_)->showDropTarget(false);
     composer_->setAcceptDrops(editable);
@@ -2289,7 +2290,7 @@ void Window::threadMenu(const QPoint &position, const QString &id)
             auto *cua = menu.addAction("为此会话启用 Computer Use");
             cua->setCheckable(true);
             cua->setChecked(thread->useCua);
-            cua->setEnabled(!run.busy());
+            cua->setEnabled(!run.busy() || (thread->useCua && run.phase == Phase::Running));
             connect(cua, &QAction::triggered, this, [this, id](bool checked) {
                 action([&] { controller_.setCua(id, checked); });
             });

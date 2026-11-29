@@ -1033,6 +1033,55 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void computerUseCanBeRevokedDuringAnActiveTurn()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/cua-linked";
+        QVERIFY(QDir().mkdir(project));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("driver", fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(project);
+        const auto id = window.currentId();
+        auto *indicator = window.findChild<QPushButton *>("composerCuaMode");
+        QVERIFY(indicator && indicator->menu());
+        auto *disable = indicator->menu()->findChild<QAction *>("disableComposerCua");
+        QVERIFY(disable);
+        controller.setCua(id, true);
+        controller.setDraft(id, {"wait for revocation", {}});
+        controller.send(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Running, 6000);
+        QTRY_COMPARE(controller.thread(id)->messages.last().text, "等待中");
+        const auto client = controller.runtime(id).client;
+        QVERIFY(client);
+        controller.setDraft(id, {"Queued but must not send", {}});
+        controller.queueDraft(id);
+        controller.setDraft(id, {"Unsent edits stay", {}});
+        QVERIFY(disable->isEnabled());
+        QCOMPARE(disable->text(), "停止本轮并停用");
+        disable->trigger();
+        QVERIFY(!controller.thread(id)->useCua && !indicator->isVisible());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(controller.thread(id)->interrupted);
+        QVERIFY(!controller.runtime(id).client);
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+        QCOMPARE(controller.thread(id)->queued.text, "Queued but must not send");
+        QCOMPARE(controller.thread(id)->draft.text, "Unsent edits stay");
+        QTRY_VERIFY(client.isNull());
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(controller.thread(id)->messages.last().text, "等待中");
+        QCOMPARE(profile.threads().value(id).queued.text, "Queued but must not send");
+        QVERIFY(!profile.threads().value(id).useCua);
+    }
+
     void connectRoutesGoogleAndTerminalSignInWithoutSendingDraft()
     {
         QTemporaryDir temp;

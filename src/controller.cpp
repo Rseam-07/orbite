@@ -169,14 +169,30 @@ void Controller::setIsolated(const QString &id, bool isolated)
 
 void Controller::setCua(const QString &id, bool use)
 {
-    if (!threads_.contains(id) || threads_[id].archived || runtime_.value(id).busy())
+    if (!threads_.contains(id) || threads_[id].archived || threads_[id].useCua == use)
+        return;
+    auto &run = runtime_[id];
+    const bool interrupt = !use && run.phase == Phase::Running;
+    if (run.busy() && !interrupt)
         return;
     if (use && driver().isEmpty())
         throw Failure("请先在设置中指定已安装的 Cua Driver。");
     closeClient(id);
-    threads_[id].useCua = use;
+    auto &thread = threads_[id];
+    thread.useCua = use;
+    if (interrupt) {
+        // We closed this session's ACP link, not the system-wide driver.
+        // An action already handed to that driver may have completed.
+        thread.interrupted = true;
+        run.status = "已停用本会话的 Computer Use。本轮结果未确认，排队消息未发送。";
+    }
     saveNow(id);
+    emit navigationChanged();
     emit threadChanged(id);
+    if (interrupt) {
+        emit transcriptChanged(id);
+        emit statusMessage(run.status);
+    }
 }
 
 void Controller::setDraft(const QString &id, const Draft &draft)
@@ -765,6 +781,7 @@ void Controller::endTurn(const QString &id, const QString &reason, const QString
         thread.messages.append({"system", error, {}, {}});
     }
     const bool next = error.isEmpty() && reason == "end_turn" && run.autoRunQueued && !thread.queued.empty();
+    const QPointer<AcpClient> readyClient = run.client;
     run.autoRunQueued = false;
     run.phase = Phase::Ready;
     run.replyIndex = -1;
@@ -784,8 +801,10 @@ void Controller::endTurn(const QString &id, const QString &reason, const QString
     emit transcriptChanged(id);
     if (next && !shuttingDown_) {
         const Draft expected = thread.queued;
-        QTimer::singleShot(0, this, [this, id, expected] {
-            if (!shuttingDown_ && threads_.contains(id) && sameDraft(threads_[id].queued, expected))
+        QTimer::singleShot(0, this, [this, id, expected, readyClient] {
+            const auto &current = runtime_.value(id);
+            if (!shuttingDown_ && readyClient && current.client == readyClient && current.phase == Phase::Ready &&
+                threads_.contains(id) && sameDraft(threads_[id].queued, expected))
                 send(id, SendSource::Queue);
         });
     }
