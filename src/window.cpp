@@ -680,10 +680,55 @@ private:
 
 class Transcript : public QTextBrowser {
 public:
-    using QTextBrowser::QTextBrowser;
+    static constexpr int followDistance = 28;
+
+    explicit Transcript(QWidget *parent) : QTextBrowser(parent)
+    {
+        latest_ = new QPushButton("↓  回到最新", viewport());
+        latest_->setObjectName("transcriptLatest");
+        latest_->setAccessibleName("回到最新消息");
+        latest_->setProperty("small", true);
+        latest_->hide();
+        auto *scroll = verticalScrollBar();
+        connect(scroll, &QScrollBar::valueChanged, this, &Transcript::positionLatest);
+        connect(scroll, &QScrollBar::rangeChanged, this, &Transcript::positionLatest);
+        connect(latest_, &QPushButton::clicked, this, [this, scroll] {
+            setFocus(Qt::OtherFocusReason);
+            scroll->setValue(scroll->maximum());
+        });
+    }
+
+    bool following() const
+    {
+        const auto *scroll = verticalScrollBar();
+        return scroll->maximum() - scroll->value() <= followDistance;
+    }
 
 protected:
     QVariant loadResource(int, const QUrl &) override { return {}; }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QTextBrowser::resizeEvent(event);
+        if (latest_)
+            positionLatest();
+    }
+
+private:
+    void positionLatest()
+    {
+        const bool show = !following();
+        if (show) {
+            latest_->adjustSize();
+            const auto area = viewport()->rect();
+            latest_->move(qMax(0, area.width() - latest_->width() - 12),
+                          qMax(0, area.height() - latest_->height() - 12));
+            latest_->raise();
+        }
+        latest_->setVisible(show);
+    }
+
+    QPushButton *latest_ = nullptr;
 };
 
 QPushButton *button(const QString &title, QWidget *parent, bool primary = false)
@@ -1902,7 +1947,7 @@ void Window::renderTranscript()
         return;
     }
     transcriptDeferred_ = false;
-    const bool atEnd = !same || range->maximum() - previousPosition <= 28;
+    const bool atEnd = !same || static_cast<Transcript *>(transcript_)->following();
     transcriptId_ = current_;
     transcriptAttachmentLinks_.clear();
     transcriptActivityLinks_.clear();

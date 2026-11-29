@@ -1632,6 +1632,79 @@ private slots:
         QVERIFY(reopened.thread(id)->draft.empty());
     }
 
+    void transcriptCanReturnToLiveOutputWithoutMovingHistory()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/story";
+        const auto other = root + "/other";
+        QVERIFY(QDir().mkdir(workspace) && QDir().mkdir(other));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        QString id;
+        {
+            Controller seed(profile, fixture);
+            const auto project = seed.openProject(workspace);
+            id = seed.newThread(project);
+            auto thread = *seed.thread(id);
+            for (int i = 0; i < 25; ++i) {
+                thread.messages.append({"user", QString("检查工作区中的第 %1 项工作").arg(i + 1), {}, {}});
+                thread.messages.append({"assistant", "已检查相关文件。没有修改工作区。", {}, {}});
+            }
+            profile.save(thread);
+        }
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        const auto preview = qEnvironmentVariable("ORBITE_HISTORY_SCREENSHOT");
+        if (!preview.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        auto *latest = window.findChild<QPushButton *>("transcriptLatest");
+        QVERIFY(transcript && latest);
+        auto *scroll = transcript->verticalScrollBar();
+        QTRY_VERIFY(scroll->maximum() > 200);
+        QCOMPARE(scroll->value(), scroll->maximum());
+        QVERIFY(!latest->isVisible());
+        const int reading = scroll->maximum() / 3;
+        scroll->setValue(reading);
+        QVERIFY(latest->isVisible());
+        QVERIFY(transcript->viewport()->rect().contains(latest->geometry()));
+
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+        QCOMPARE(scroll->value(), reading);
+        QVERIFY(latest->isVisible());
+        if (!preview.isEmpty())
+            QVERIFY(window.grab().save(preview));
+        QTest::mouseClick(latest, Qt::LeftButton);
+        QCOMPARE(scroll->value(), scroll->maximum());
+        QVERIFY(!latest->isVisible());
+
+        controller.setDraft(id, {"a follow-up on live output", {}});
+        controller.steer(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("收到补充"), 6000);
+        QCOMPARE(scroll->value(), scroll->maximum());
+        QVERIFY(!latest->isVisible());
+        controller.stop(id);
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+        scroll->setValue(0);
+        QVERIFY(latest->isVisible());
+        window.openPath(other);
+        QVERIFY(!latest->isVisible());
+        window.openPath(workspace);
+        QTRY_COMPARE(scroll->value(), scroll->maximum());
+        QVERIFY(!latest->isVisible());
+    }
+
     void transcriptToolLinkScopesActivityToOneReply()
     {
         QTemporaryDir temp;

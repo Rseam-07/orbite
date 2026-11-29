@@ -252,6 +252,9 @@ void applyTheme(const QString &choice)
         QPushButton[small="true"] { padding: 2px 7px; min-height: 18px; }
         QPushButton[staleAttachment="true"] { color: @approval@; border-color: @approval@; }
         #sendPrompt { border-radius: 9px; padding: 4px 9px; min-height: 20px; }
+        QPushButton#transcriptLatest { background: @raised@; border-color: @line@; border-radius: 11px; padding: 4px 10px; }
+        QPushButton#transcriptLatest:hover { background: @hover@; }
+        QPushButton#transcriptLatest:focus { border-color: @accent@; }
         #projectSearch, QLineEdit {
             background: @raised@; border: 1px solid @line@; border-radius: 7px;
             padding: 6px 8px; font-size: 12px;
