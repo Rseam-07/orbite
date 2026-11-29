@@ -24,6 +24,7 @@
 #include <QTextDocument>
 #include <QUrl>
 #include <algorithm>
+#include <limits>
 
 namespace orbite {
 namespace {
@@ -49,6 +50,50 @@ protected:
     }
 };
 
+QRegularExpressionMatch matchHunk(const QString &line)
+{
+    static const QRegularExpression pattern(R"(^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@(?: |$))");
+    return pattern.match(line);
+}
+
+int referenceLine(const QTextBlock &target)
+{
+    // Git coordinates on the new side do not advance for deletions.
+    auto header = target;
+    QRegularExpressionMatch match;
+    for (; header.isValid(); header = header.previous()) {
+        const auto text = header.text();
+        match = matchHunk(text);
+        if (match.hasMatch())
+            break;
+        if (text.startsWith("diff "))
+            return 0;
+    }
+    if (!header.isValid())
+        return 0;
+    bool startOk = false;
+    bool countOk = true;
+    const auto start = match.captured(1).toInt(&startOk);
+    auto remaining = match.capturedLength(2) ? match.captured(2).toInt(&countOk) : 1;
+    if (!startOk || !countOk || start <= 0 || remaining <= 0)
+        return 0;
+    qint64 line = start;
+    for (auto block = header.next(); block.isValid(); block = block.next()) {
+        const auto text = block.text();
+        if (!text.isEmpty() && (text[0] == '+' || text[0] == ' ')) {
+            if (!remaining-- || line > std::numeric_limits<int>::max())
+                return 0;
+            if (block == target || (target == header && text[0] == '+'))
+                return int(line);
+            ++line;
+        } else if (block == target || (!text.startsWith('-') && !text.startsWith("\\ "))) {
+            // Unknown rows, another hunk/header and deleted rows are file-level.
+            return 0;
+        }
+    }
+    return 0;
+}
+
 class HunkNavigation : public QWidget {
 public:
     HunkNavigation(QPlainTextEdit *patch, QWidget *parent)
@@ -68,7 +113,7 @@ public:
         connect(patch_, &QPlainTextEdit::textChanged, this, [this] {
             starts_.clear();
             for (auto line = patch_->document()->firstBlock(); line.isValid(); line = line.next()) {
-                if (line.text().startsWith("@@ -"))
+                if (matchHunk(line.text()).hasMatch())
                     starts_ << line.blockNumber();
             }
             setVisible(!starts_.isEmpty());
@@ -230,7 +275,9 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     workspaceLayout->addWidget(split, 1);
     workspaceLayout->addWidget(new HunkNavigation(patch_, workspace));
     auto *actions = new QHBoxLayout;
-    reference_ = new QPushButton("引用行", this);
+    reference_ = new QPushButton("引用到草稿", this);
+    reference_->setObjectName("insertReviewReference");
+    reference_->setToolTip("引用当前行；在差异块标题上引用第一处新增行，没有对应行时仅引用文件。");
     export_ = new QPushButton("导出补丁", this);
     apply_ = new QPushButton("应用到项目", this);
     apply_->setProperty("primary", true);
@@ -508,27 +555,7 @@ void ReviewPanel::findReference()
     const auto row = files_->currentRow();
     if (row < 0 || row >= review_.files.size())
         return;
-    static const QRegularExpression hunk(R"(^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@)");
-    int line = 0;
-    const auto target = patch_->textCursor().block();
-    for (auto block = patch_->document()->firstBlock(); block.isValid(); block = block.next()) {
-        const auto text = block.text();
-        const auto match = hunk.match(text);
-        if (match.hasMatch()) {
-            line = match.captured(1).toInt();
-        } else if (block == target) {
-            if (!text.startsWith('+') && !text.startsWith(' '))
-                line = 0;
-            break;
-        } else if (line > 0 && (text.startsWith(' ') || text.startsWith('+'))) {
-            ++line;
-        }
-        if (block == target) {
-            line = 0;
-            break;
-        }
-    }
-    emit reference(review_.files[row].path, line);
+    emit reference(review_.files[row].path, referenceLine(patch_->textCursor().block()));
 }
 
 void ReviewPanel::withScope(const std::function<void(const Scope &)> &ready)

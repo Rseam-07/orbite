@@ -243,9 +243,18 @@ private slots:
         };
         git({"init", "-q"});
         QVERIFY(change(false));
-        git({"add", "LINES.txt"});
+        const auto writeBytes = [&](const QString &name, const QByteArray &contents) {
+            QFile file(workspace + "/" + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                   file.write(contents) == contents.size();
+        };
+        QVERIFY(writeBytes("Z-DELETED.txt", "first\nobsolete\nlast\n"));
+        QVERIFY(writeBytes("Z-OPAQUE.bin", QByteArray("one\0", 4)));
+        git({"add", "."});
         git({"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test", "commit", "-qm", "base"});
         QVERIFY(change(true));
+        QVERIFY(writeBytes("Z-DELETED.txt", "first\nlast\n"));
+        QVERIFY(writeBytes("Z-OPAQUE.bin", QByteArray("two\0", 4)));
         Profile profile(root + "/profile");
         Controller controller(profile);
         controller.setSetting("reduceMotion", "true");
@@ -261,7 +270,9 @@ private slots:
         auto *counter = window.findChild<QLabel *>("hunkCounter");
         auto *previous = window.findChild<QPushButton *>("previousHunk");
         auto *next = window.findChild<QPushButton *>("nextHunk");
-        QVERIFY(composer && review && patch && counter && previous && next);
+        auto *reference = window.findChild<QPushButton *>("insertReviewReference");
+        auto *files = window.findChild<QListWidget *>("changedFiles");
+        QVERIFY(composer && review && patch && counter && previous && next && reference && files);
         composer->setPlainText("keep this draft");
         review->click();
         QTRY_VERIFY_WITH_TIMEOUT(counter->isVisible() && counter->text() == "差异块 0 / 2", 6000);
@@ -281,6 +292,42 @@ private slots:
         QVERIFY(!previous->isEnabled());
         QCOMPARE(patch->toPlainText(), originalPatch);
         QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
+        next->click();
+        QCOMPARE(counter->text(), "差异块 2 / 2");
+        reference->click();
+        QCOMPARE(composer->toPlainText(), "keep this draft\n请查看“LINES.txt:49”：");
+        QCOMPARE(patch->toPlainText(), originalPatch);
+
+        // Context lines do have new-file coordinates; deletions and binary metadata do not.
+        auto context = patch->textCursor();
+        QVERIFY(context.movePosition(QTextCursor::NextBlock));
+        QVERIFY(context.block().text().startsWith(' '));
+        patch->setTextCursor(context);
+        reference->click();
+        QVERIFY(composer->toPlainText().endsWith("请查看“LINES.txt:46”："));
+
+        const auto selectPath = [&](const QString &path) {
+            for (int i = 0; i < files->count(); ++i) {
+                if (files->item(i)->data(Qt::UserRole).toString() == path) {
+                    files->setCurrentRow(i);
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(selectPath("Z-DELETED.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(patch->toPlainText().contains("-obsolete"), 5000);
+        next->click();
+        QVERIFY(patch->textCursor().block().text().startsWith("@@ -"));
+        reference->click();
+        QVERIFY(composer->toPlainText().endsWith("请查看“Z-DELETED.txt”："));
+
+        QVERIFY(selectPath("Z-OPAQUE.bin"));
+        QTRY_VERIFY_WITH_TIMEOUT(patch->toPlainText().contains("Z-OPAQUE.bin"), 5000);
+        QVERIFY(!next->isVisible());
+        reference->click();
+        QVERIFY(composer->toPlainText().endsWith("请查看“Z-OPAQUE.bin”："));
+        QCOMPARE(controller.thread(id)->draft.text, composer->toPlainText());
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
