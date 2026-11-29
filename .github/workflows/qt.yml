@@ -59,7 +59,7 @@ jobs:
       - name: Set up the X11 test desktop
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils dbus-x11 thunar xfconf at-spi2-core python3-pyatspi libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libglvnd-dev
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils dbus-x11 thunar xfconf at-spi2-core python3-pyatspi fonts-noto-cjk libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libglvnd-dev
       - name: Configure, build, and test
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_BUILD_TYPE=Release
@@ -73,6 +73,24 @@ jobs:
             xvfb-run -a -s '-screen 0 1440x900x24' build/orbite_desktop_tests workbenchFlipPaintsBothDirectionsOnX11
           QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=2 QT_LOGGING_RULES=orbite.motion.debug=true ORBITE_VERIFY_X11_HIDPI_FLIP=1 \
             xvfb-run -a -s '-screen 0 3840x2400x24' build/orbite_desktop_tests workbenchFlipMeasuresHiDpiAndSidebarBudgetOnX11
+      - name: Capture the Qt workspace with the synthetic review fixture
+        run: |
+          mkdir workspace-previews
+          for theme in light dark; do
+            QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme.png" \
+              xvfb-run -a -s '-screen 0 1600x1000x24' build/orbite_desktop_tests projectToApprovalToDelivery
+            for suffix in '' -new-session -workbench; do
+              test -s "workspace-previews/orbite-$theme$suffix.png"
+            done
+          done
+      - name: Retain the workspace previews
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Qt-workspace-previews
+          retention-days: 7
+          if-no-files-found: error
+          path: workspace-previews/
       - name: Build and extract a portable Ubuntu package
         run: |
           work="$RUNNER_TEMP/orbite-linux-package"

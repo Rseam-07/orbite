@@ -165,6 +165,21 @@ private slots:
         const auto id = window.currentId();
         QVERIFY(!id.isEmpty());
         controller.setIsolated(id, true);
+        auto *header = window.findChild<QWidget *>("projectHeader");
+        auto *crumb = window.findChild<QLabel *>("workspaceCrumb");
+        auto *title = window.findChild<QLabel *>("threadTitle");
+        auto *start = window.findChild<QPushButton *>("workspaceNewSession");
+        auto *extensions = window.findChild<QPushButton *>("workspaceExtensions");
+        auto *context = window.findChild<QLabel *>("sessionWorkspaceContext");
+        QVERIFY(header && crumb && title && start && extensions && context);
+        QCOMPARE(crumb->text(), "Atlas");
+        QCOMPARE(crumb->parentWidget(), title->parentWidget());
+        QTRY_VERIFY(qAbs(crumb->geometry().center().y() - title->geometry().center().y()) <= 4);
+        QVERIFY(header->height() <= 55);
+        QCOMPARE(start->parentWidget(), extensions->parentWidget());
+        QVERIFY(start->geometry().top() < extensions->geometry().top());
+        QVERIFY(context->isVisible());
+        QCOMPARE(context->text(), "工作区 · Atlas");
         QVERIFY(captureView(window, "-new-session"));
         auto *input = window.findChild<QPlainTextEdit *>("composerEdit");
         QVERIFY(input);
@@ -236,7 +251,7 @@ private slots:
         const auto visibleTile = [&] {
             const auto rows = window.findChildren<QPushButton *>();
             return std::any_of(rows.begin(), rows.end(), [](const auto *row) {
-                return row->property("projectTile").toBool() && row->isVisible() && row->height() >= 60;
+                return row->property("workspaceRow").toBool() && row->isVisible() && row->height() >= 48;
             });
         };
         QTRY_VERIFY_WITH_TIMEOUT(visibleTile(), 3000);

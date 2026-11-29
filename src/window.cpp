@@ -537,11 +537,11 @@ Window::Window(Controller &controller)
     rail->setMinimumWidth(195);
     rail->setMaximumWidth(340);
     auto *side = new QVBoxLayout(rail);
-    side->setContentsMargins(12, 15, 12, 11);
-    side->setSpacing(6);
+    side->setContentsMargins(10, 12, 10, 10);
+    side->setSpacing(3);
     auto *brand = new QHBoxLayout;
     auto *mark = new QLabel(rail);
-    mark->setPixmap(QPixmap(":/assets/orbite-mark.png").scaled(25, 25, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    mark->setPixmap(QPixmap(":/assets/orbite-mark.png").scaled(20, 20, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     brand->addWidget(mark);
     brand->addWidget(label("Orbite", "brand", rail), 1);
     side->addLayout(brand);
@@ -550,14 +550,19 @@ Window::Window(Controller &controller)
     homeButton_->setObjectName("workbenchButton");
     homeButton_->setCheckable(true);
     auto *sideNew = button("新会话", rail);
-    for (auto *entry : {homeButton_, sideNew}) {
+    sideNew->setObjectName("workspaceNewSession");
+    auto *extensions = button("扩展", rail);
+    extensions->setObjectName("workspaceExtensions");
+    for (auto *entry : {homeButton_, sideNew, extensions}) {
         entry->setProperty("ghost", true);
         entry->setProperty("railNav", true);
     }
     setLineIcon(homeButton_, Icon::Home);
     setLineIcon(sideNew, Icon::Compose);
-    side->addWidget(homeButton_);
+    setLineIcon(extensions, Icon::Extension);
     side->addWidget(sideNew);
+    side->addWidget(homeButton_);
+    side->addWidget(extensions);
     search_ = new QLineEdit(rail);
     search_->setObjectName("projectSearch");
     search_->setPlaceholderText("搜索项目和会话");
@@ -565,7 +570,7 @@ Window::Window(Controller &controller)
     side->addWidget(search_);
     side->addSpacing(8);
     auto *projectRow = new QHBoxLayout;
-    projectRow->addWidget(label("项目", "railLabel", rail), 1);
+    projectRow->addWidget(label("工作区", "railLabel", rail), 1);
     auto *open = button("", rail);
     open->setProperty("ghost", true);
     open->setObjectName("openProject");
@@ -596,13 +601,10 @@ Window::Window(Controller &controller)
     side->addWidget(railRule);
     auto *railActions = new QHBoxLayout;
     auto *settings = button("设置", rail);
-    auto *extensions = button("扩展", rail);
     settings->setProperty("ghost", true);
-    extensions->setProperty("ghost", true);
+    settings->setProperty("railNav", true);
     setLineIcon(settings, Icon::Settings);
-    setLineIcon(extensions, Icon::Extension);
     railActions->addWidget(settings);
-    railActions->addWidget(extensions);
     side->addLayout(railActions);
 
     auto *conversation = new QWidget(splitter);
@@ -614,12 +616,13 @@ Window::Window(Controller &controller)
 
     auto *header = new QWidget(conversation);
     header->setObjectName("projectHeader");
-    auto *heading = new QVBoxLayout(header);
-    heading->setContentsMargins(21, 10, 18, 9);
-    heading->setSpacing(2);
-    auto *breadcrumbs = new QHBoxLayout;
-    projectLabel_ = new ElidedLabel("Orbite  /  工作台", header);
-    projectLabel_->setObjectName("caption");
+    auto *heading = new QHBoxLayout(header);
+    heading->setContentsMargins(12, 6, 12, 6);
+    heading->setSpacing(7);
+    projectLabel_ = new ElidedLabel("工作台", header);
+    projectLabel_->setObjectName("workspaceCrumb");
+    projectLabel_->setMaximumWidth(155);
+    projectLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     status_ = label("", "engineStatus", header);
     auto *sidebarButton = button("", header);
     sidebarButton->setObjectName("sidebarToggle");
@@ -629,28 +632,35 @@ Window::Window(Controller &controller)
     sidebarButton->setChecked(true);
     sidebarButton->setFixedWidth(32);
     setLineIcon(sidebarButton, Icon::Sidebar);
-    breadcrumbs->addWidget(sidebarButton);
-    breadcrumbs->addWidget(projectLabel_, 1);
-    breadcrumbs->addWidget(status_);
-    heading->addLayout(breadcrumbs);
-    auto *headingRow = new QHBoxLayout;
+    heading->addWidget(sidebarButton);
+    heading->addWidget(projectLabel_);
     title_ = new ElidedLabel("", header);
     title_->setObjectName("threadTitle");
-    newButton_ = button("新会话", header);
+    newButton_ = button("", header);
+    newButton_->setObjectName("headerNewSession");
     newButton_->setProperty("ghost", true);
+    newButton_->setProperty("small", true);
+    newButton_->setFixedWidth(32);
+    newButton_->setAccessibleName("新会话");
+    newButton_->setToolTip("新会话");
     setLineIcon(newButton_, Icon::Compose);
     moreButton_ = button("⋯", header);
     moreButton_->setProperty("ghost", true);
+    moreButton_->setProperty("small", true);
+    moreButton_->setFixedWidth(30);
     moreButton_->setAccessibleName("会话菜单");
+    moreButton_->setToolTip("会话菜单");
     reviewButton_ = button("审阅", header);
     reviewButton_->setCheckable(true);
     reviewButton_->setObjectName("reviewToggle");
+    reviewButton_->setProperty("ghost", true);
+    reviewButton_->setProperty("small", true);
     setLineIcon(reviewButton_, Icon::Review);
-    headingRow->addWidget(title_, 1);
-    headingRow->addWidget(newButton_);
-    headingRow->addWidget(reviewButton_);
-    headingRow->addWidget(moreButton_);
-    heading->addLayout(headingRow);
+    heading->addWidget(title_, 5);
+    heading->addWidget(status_);
+    heading->addWidget(newButton_);
+    heading->addWidget(reviewButton_);
+    heading->addWidget(moreButton_);
     main->addWidget(header);
 
     pages_ = new PageStack(conversation);
@@ -672,14 +682,13 @@ Window::Window(Controller &controller)
     welcome_ = new QWidget(lane);
     auto *welcomeLayout = new QVBoxLayout(welcome_);
     welcomeLayout->setContentsMargins(0, 0, 0, 13);
-    welcomeLayout->setSpacing(9);
+    welcomeLayout->setSpacing(5);
     welcomeLayout->addStretch();
-    auto *orbital = new QLabel(welcome_);
-    orbital->setPixmap(QPixmap(":/assets/orbite-mark.png").scaled(52, 52, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    welcomeLayout->addWidget(orbital, 0, Qt::AlignHCenter);
-    welcomeLayout->addWidget(label("从一个任务开始", "sessionWelcomeTitle", welcome_), 0, Qt::AlignHCenter);
-    welcomeLayout->addWidget(label("描述要做的事，或把项目资料拖进输入框。", "sessionWelcomeText", welcome_),
-                             0, Qt::AlignHCenter);
+    welcomeLayout->addWidget(label("新会话", "sessionWelcomeTitle", welcome_), 0, Qt::AlignHCenter);
+    workspaceContext_ = new ElidedLabel("", welcome_);
+    workspaceContext_->setObjectName("sessionWorkspaceContext");
+    workspaceContext_->setAlignment(Qt::AlignHCenter);
+    welcomeLayout->addWidget(workspaceContext_);
     workLayout->addWidget(welcome_, 3);
 
     transcript_ = new Transcript(work);
@@ -1342,11 +1351,12 @@ void Window::syncThread()
     const auto project = controller_.projects().value(project_);
     const auto name = projectName(project);
     const auto run = controller_.runtime(current_);
-    projectLabel_->setText(project_.isEmpty() ? "Orbite  /  工作台" :
-                           "Orbite  /  " + name + (thread && thread->isolated ? "  /  独立工作树" : ""));
+    projectLabel_->setText(project_.isEmpty() ? "工作台" : name);
+    workspaceContext_->setText(thread ? "工作区 · " + name : QString());
+    workspaceContext_->setToolTip(project.root);
     projectLabel_->setToolTip(project.root);
-    title_->setText(thread ? thread->title : QString());
-    title_->setToolTip(title_->text());
+    title_->setText(thread ? "›  " + thread->title : QString());
+    title_->setToolTip(thread ? thread->title : QString());
     const bool approvals = run.client && !run.client->permissions().isEmpty();
     const auto status = thread ? thread->archived ? QString("已归档") :
                         approvals ? QString("待审批") :
@@ -1354,6 +1364,7 @@ void Window::syncThread()
                         thread->interrupted ? QString("上轮未确认") :
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
     status_->setText(status.isEmpty() ? QString() : "•  " + status);
+    status_->setVisible(!status.isEmpty());
     status_->setToolTip(run.status);
     const auto state = approvals ? QString("approval") : run.busy() || run.phase == Phase::Ready ? QString("active") : QString();
     if (status_->property("state").toString() != state) {
@@ -1977,7 +1988,7 @@ void Window::showSettings()
         layout->addWidget(label("界面外观", "caption", &dialog));
         auto *appearance = new QComboBox(&dialog);
         appearance->addItem("跟随系统", "system");
-        appearance->addItem("浅色 · 暖纸", "light");
+        appearance->addItem("浅色", "light");
         appearance->addItem("深色 · 夜蓝", "dark");
         appearance->setCurrentIndex(qMax(0, appearance->findData(controller_.setting("theme"))));
         layout->addWidget(appearance);

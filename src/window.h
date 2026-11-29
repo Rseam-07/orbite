@@ -84,6 +84,7 @@ private:
     QStackedWidget *pages_ = nullptr;
     QTextBrowser *transcript_ = nullptr;
     QLabel *projectLabel_ = nullptr;
+    QLabel *workspaceContext_ = nullptr;
     QLabel *title_ = nullptr;
     QLabel *status_ = nullptr;
     Workbench *home_ = nullptr;

@@ -83,7 +83,6 @@ QPushButton *row(QWidget *table, QVBoxLayout *layout, const QString &title, int 
     cellLayout->setContentsMargins(0, 0, 0, 0);
     auto *button = new QPushButton(cell);
     button->setProperty("homeRow", true);
-    button->setProperty("projectTile", height == 62);
     button->setAccessibleName(title);
     button->setCursor(Qt::PointingHandCursor);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -141,24 +140,21 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
 
     auto *heading = new QHBoxLayout;
     heading->setSpacing(12);
-    auto *logo = new QLabel(content);
-    logo->setPixmap(QPixmap(":/assets/orbite-mark.png").scaled(42, 42, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    heading->addWidget(logo);
-    heading->addWidget(label("工作台", "homeTitle", content), 1);
+    heading->addWidget(label("工作区", "homeTitle", content), 1);
     auto *open = new QPushButton("打开项目", content);
     open->setCursor(Qt::PointingHandCursor);
     open->setProperty("primary", true);
     heading->addWidget(open);
     connect(open, &QPushButton::clicked, this, &Workbench::openProject);
     layout->addLayout(heading);
-    layout->addSpacing(19);
+    layout->addSpacing(8);
 
     projectTitle_ = label("项目", "sectionTitle", content);
     layout->addWidget(projectTitle_);
     projectTable_ = new QFrame(content);
     projectTable_->setObjectName("homeTable");
     projects_ = new QVBoxLayout(projectTable_);
-    projects_->setContentsMargins(5, 5, 5, 5);
+    projects_->setContentsMargins(0, 0, 0, 0);
     projects_->setSpacing(0);
     layout->addWidget(projectTable_);
 
@@ -168,7 +164,7 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     recentTable_ = new QFrame(content);
     recentTable_->setObjectName("homeTable");
     recent_ = new QVBoxLayout(recentTable_);
-    recent_->setContentsMargins(5, 5, 5, 5);
+    recent_->setContentsMargins(0, 0, 0, 0);
     recent_->setSpacing(0);
     layout->addWidget(recentTable_);
     layout->addStretch(1);
@@ -199,14 +195,14 @@ void Workbench::rebuild(const QString &project)
     if (project.isEmpty()) {
         for (const auto &item : ordered) {
             const auto name = projectName(item);
-            auto *button = row(projectTable_, projects_, name, 62);
+            auto *button = row(projectTable_, projects_, name, 52);
+            button->setProperty("workspaceRow", true);
             button->setToolTip(item.root);
             auto *layout = new QHBoxLayout(button);
             layout->setContentsMargins(10, 0, 9, 0);
             layout->setSpacing(11);
             auto *tile = iconLabel(Icon::Folder, button, 18);
-            tile->setObjectName("homeTile");
-            tile->setFixedSize(36, 36);
+            tile->setFixedSize(23, 30);
             layout->addWidget(tile);
             auto *details = new QVBoxLayout;
             details->setSpacing(2);
