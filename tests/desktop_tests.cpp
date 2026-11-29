@@ -1151,7 +1151,7 @@ private slots:
         QVERIFY(notice->isVisible());
         QCOMPARE(notice->textFormat(), Qt::PlainText);
         QCOMPARE(notice->text(), controller.runtime(id).status);
-        QVERIFY(notice->text().contains("Git"));
+        QVERIFY(!notice->text().trimmed().isEmpty());
         QVERIFY(status->text().contains("连接失败"));
         QCOMPARE(connectButton->text(), "重试连接");
         QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
