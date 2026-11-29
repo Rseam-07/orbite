@@ -26,6 +26,8 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSplitter>
+#include <QStatusBar>
+#include <QTextFragment>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTextBlock>
@@ -1069,6 +1071,57 @@ private slots:
         QVERIFY(controller.thread(id)->draft.empty());
         QVERIFY(QFileInfo::exists(left) && QFileInfo::exists(moved) && !QFileInfo::exists(right));
         controller.stopAll();
+
+        // Use a new controller to reload the on-disk record, then move the original again.
+        auto reloaded = profile.threads().value(id);
+        const auto sent = reloaded.messages.first();
+        QCOMPARE(sent.attachments, (QStringList{"source.txt", "source.txt"}));
+        QVERIFY(sent.attachmentBatch.startsWith(project + "/.orbit-attachments/turn-"));
+        QVERIFY(QFile::rename(moved, right));
+        {
+            QFile staged(sent.attachmentBatch + "/2/source.txt");
+            QVERIFY(staged.open(QIODevice::ReadOnly));
+            QCOMPARE(staged.readAll(), QByteArray("right-recovered"));
+        }
+        reloaded.messages.append({"user", "Imported note", {"old-file.txt"}, {}});
+        profile.save(reloaded);
+        Controller reopened(profile, fixture);
+        Window reopenedWindow(reopened);
+        reopenedWindow.show();
+        reopenedWindow.openPath(project);
+        QCOMPARE(reopenedWindow.currentId(), id);
+        auto *history = reopenedWindow.findChild<QTextBrowser *>("transcript");
+        QVERIFY(history);
+        QTRY_VERIFY(history->toPlainText().contains("查看本轮副本"));
+        QVERIFY(history->toPlainText().contains("old-file.txt"));
+        QSet<QUrl> links;
+        for (auto block = history->document()->begin(); block.isValid(); block = block.next()) {
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const auto fragment = it.fragment();
+                if (fragment.charFormat().anchorHref().startsWith("orbite:attachment-"))
+                    links.insert(QUrl(fragment.charFormat().anchorHref()));
+            }
+        }
+        QCOMPARE(links.size(), 1);
+        const auto link = *links.constBegin();
+        QVERIFY(link.isValid() && !link.isEmpty());
+        AttachmentSourceProbe probe;
+        QDesktopServices::setUrlHandler("file", &probe, "record");
+        const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        history->anchorClicked(QUrl("orbite:attachment-forged"));
+        QVERIFY(probe.opened.isEmpty());
+        history->anchorClicked(link);
+        QCOMPARE(probe.opened, (QList<QUrl>{QUrl::fromLocalFile(sent.attachmentBatch)}));
+        const auto foreign = root + "/.orbit-attachments/turn-123abc";
+        QVERIFY(QDir().mkpath(foreign));
+        QVERIFY(reopened.retainedAttachmentDirectory(id, foreign).isEmpty());
+
+        QVERIFY(QDir(sent.attachmentBatch).removeRecursively());
+        history->anchorClicked(link);
+        QCOMPARE(probe.opened.size(), 1);
+        QVERIFY(reopenedWindow.statusBar()->currentMessage().contains("副本目录已不可用"));
+        QVERIFY(QFileInfo::exists(right));
+        QVERIFY(reopened.thread(id)->draft.empty());
     }
 
     void droppedFolderCanBeReadFromTheIsolatedConversation()
@@ -1139,6 +1192,9 @@ private slots:
         QVERIFY(controller.thread(id)->draft.empty());
         QVERIFY(controller.runtime(id).scope.cwd != QFileInfo(workspace).canonicalFilePath());
         QVERIFY(!QFileInfo::exists(workspace + "/.orbit-attachments"));
+        const auto batch = profile.threads().value(id).messages.first().attachmentBatch;
+        QVERIFY(batch.startsWith(controller.runtime(id).scope.cwd + "/.orbit-attachments/turn-"));
+        QCOMPARE(controller.retainedAttachmentDirectory(id, batch), batch);
         QFile originalLeft(left);
         QFile originalRight(right);
         QVERIFY(originalLeft.open(QIODevice::ReadOnly) && originalRight.open(QIODevice::ReadOnly));

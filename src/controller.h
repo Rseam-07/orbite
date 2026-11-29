@@ -45,6 +45,7 @@ public:
     bool busy() const;
     bool applying() const { return !mutationTarget_.isEmpty(); }
     QString profileDirectory() const { return profile_.directory(); }
+    QString retainedAttachmentDirectory(const QString &id, const QString &batch) const;
     QString setting(const QString &key);
     void setSetting(const QString &key, const QString &value);
     QString executable();

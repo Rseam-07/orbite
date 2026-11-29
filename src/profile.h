@@ -25,6 +25,7 @@ struct Message {
     QString text;
     QStringList attachments;
     QJsonArray tools;
+    QString attachmentBatch;
 };
 
 struct Thread {

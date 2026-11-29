@@ -34,9 +34,12 @@ QJsonObject serialize(const Thread &thread)
 {
     QJsonArray messages;
     for (const auto &message : thread.messages) {
-        messages.append(QJsonObject{{"role", message.role}, {"text", message.text},
-                                    {"attachments", QJsonArray::fromStringList(message.attachments)},
-                                    {"tools", message.tools}});
+        QJsonObject row{{"role", message.role}, {"text", message.text},
+                        {"attachments", QJsonArray::fromStringList(message.attachments)},
+                        {"tools", message.tools}};
+        if (!message.attachmentBatch.isEmpty())
+            row.insert("attachmentBatch", message.attachmentBatch);
+        messages.append(row);
     }
     return {{"title", thread.title}, {"remote", thread.remote}, {"isolated", thread.isolated},
             {"pinned", thread.pinned}, {"archived", thread.archived}, {"useCua", thread.useCua},
@@ -67,7 +70,8 @@ Thread deserialize(const QString &id, const QString &project, const QJsonObject 
     for (const auto &value : data.value("messages").toArray()) {
         const auto row = value.toObject();
         thread.messages.append({row.value("role").toString(), row.value("text").toString(),
-                                stringList(row.value("attachments")), row.value("tools").toArray()});
+                                stringList(row.value("attachments")), row.value("tools").toArray(),
+                                row.value("attachmentBatch").toString()});
     }
     return thread;
 }

@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 
 namespace orbite {
 namespace {
@@ -488,6 +489,38 @@ void Controller::send(const QString &id, SendSource source)
         emit threadChanged(id);
 }
 
+QString Controller::retainedAttachmentDirectory(const QString &id, const QString &batch) const
+{
+    const auto *session = thread(id);
+    if (!session || batch.isEmpty())
+        return {};
+    static const QRegularExpression turnName(QStringLiteral("^turn-[A-Za-z0-9]{6}$"));
+    const QFileInfo turn(batch);
+    if (!turn.isAbsolute() || !turnName.match(turn.fileName()).hasMatch())
+        return {};
+    const auto container = turn.absolutePath();
+    const QFileInfo containerInfo(container);
+    if (containerInfo.fileName() != QStringLiteral(".orbit-attachments"))
+        return {};
+
+    // Persisted paths do not grant access to arbitrary directories. Recognize only the
+    // project's own staging tree or this session's worktree (including the legacy Mac location).
+    const auto cwd = containerInfo.absolutePath();
+    const auto project = projects_.value(session->project).root;
+    bool recognized = !project.isEmpty() && cwd == project;
+    if (!recognized && validId(id)) {
+        const auto storage = canonicalDirectory(profile_.directory());
+        recognized = !storage.isEmpty() && cwd == storage + "/worktrees/" + id + "/checkout";
+#ifdef Q_OS_MACOS
+        recognized = recognized || cwd == QDir::homePath() +
+            "/Library/Application Support/orbit-antigravity/worktrees/" + id + "/checkout";
+#endif
+    }
+    if (!recognized || turn.isSymLink() || containerInfo.isSymLink() || canonicalDirectory(batch) != batch)
+        return {};
+    return batch;
+}
+
 void Controller::beginSend(const QString &id)
 {
     auto &run = runtime_[id];
@@ -550,7 +583,7 @@ void Controller::beginSend(const QString &id)
         run.cancelStaging.reset();
         auto &thread = threads_[id];
         const bool queued = run.source == SendSource::Queue;
-        Message message{"user", outbound.text, {}, {}};
+        Message message{"user", outbound.text, {}, {}, result.value->batch.directory};
         for (const auto &file : result.value->batch.files)
             message.attachments << file.name;
         const auto oldTitle = thread.title;

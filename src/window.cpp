@@ -1091,6 +1091,15 @@ Window::Window(Controller &controller)
             transcriptLimit_ += 120;
             renderTranscript();
             transcript_->verticalScrollBar()->setValue(0);
+        } else if (transcriptId_ == current_) {
+            const auto batch = transcriptAttachmentLinks_.value(url.toString());
+            if (batch.isEmpty())
+                return;
+            const auto directory = controller_.retainedAttachmentDirectory(current_, batch);
+            if (directory.isEmpty())
+                info("此轮的附件副本目录已不可用，未打开原件。");
+            else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory)))
+                info("无法在文件管理器中打开附件副本目录。");
         }
     });
     connect(transcript_, &QTextBrowser::selectionChanged, this, [this] {
@@ -1485,6 +1494,7 @@ void Window::renderTranscript()
     transcriptDeferred_ = false;
     const bool atEnd = !same || range->maximum() - previousPosition <= 28;
     transcriptId_ = current_;
+    transcriptAttachmentLinks_.clear();
     if (!thread) {
         transcript_->clear();
         return;
@@ -1530,6 +1540,14 @@ void Window::renderTranscript()
                 inside.insertBlock(body, base);
                 inside.insertHtml(QString("<span style='color:%1; font-size:10pt'>附件  %2</span>")
                                       .arg(c.muted.name(), message.attachments.join(" · ").toHtmlEscaped()));
+                if (message.role == "user" && !message.attachmentBatch.isEmpty()) {
+                    // Only a link minted by this render can reach the desktop shell. Never
+                    // put a filesystem path in HTML or accept one from assistant Markdown.
+                    const auto link = "orbite:attachment-" + newId();
+                    transcriptAttachmentLinks_.insert(link, message.attachmentBatch);
+                    inside.insertHtml(QString(" &nbsp; <a href='%1' style='color:%2; font-size:10pt'>"
+                                              "查看本轮副本</a>").arg(link, c.accent.name()));
+                }
             }
             cursor.movePosition(QTextCursor::End);
             continue;
