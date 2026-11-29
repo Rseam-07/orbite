@@ -77,9 +77,9 @@ jobs:
         run: |
           mkdir workspace-previews
           for theme in light dark; do
-            QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme.png" \
-              xvfb-run -a -s '-screen 0 1600x1000x24' build/orbite_desktop_tests projectToApprovalToDelivery
+              build/orbite_desktop_tests projectToApprovalToDelivery
             for suffix in '' -new-session -workbench; do
               test -s "workspace-previews/orbite-$theme$suffix.png"
             done
