@@ -121,6 +121,8 @@ private:
     QPushButton *isolated_ = nullptr;
     QPushButton *add_ = nullptr;
     QPushButton *send_ = nullptr;
+    QLabel *composerHint_ = nullptr;
+    QString submitKeyLabel_;
     QPushButton *stop_ = nullptr;
     QPushButton *queue_ = nullptr;
     QPushButton *connect_ = nullptr;

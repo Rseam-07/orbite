@@ -12,6 +12,7 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
+#include <QKeySequence>
 #include <QLabel>
 #include <QListWidget>
 #include <QLineEdit>
@@ -1165,6 +1166,67 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void composerShortcutExplainsTheActualAction()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/composer";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *hint = window.findChild<QLabel *>("composerFootnote");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *queue = window.findChild<QPushButton *>("queueDraft");
+        QVERIFY(editor && hint && send && queue);
+        const auto submitKey = QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText);
+        controller.setDraft(id, {"activity wait", {}});
+        QCOMPARE(hint->text(), submitKey + "  发送");
+        QCOMPARE(send->toolTip(), hint->text());
+        send->click();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Running, 6000);
+
+        controller.setDraft(id, {"supplement the active task", {}});
+        QCOMPARE(hint->text(), submitKey + "  补充到当前轮");
+        QCOMPARE(send->accessibleDescription(), hint->text());
+        QVERIFY(send->isEnabled() && queue->isEnabled());
+
+        const auto path = root + "/fixture.txt";
+        QFile data(path);
+        QVERIFY(data.open(QIODevice::WriteOnly));
+        data.close();
+        controller.setDraft(id, {"next task with file", {path}});
+        QVERIFY(queue->isEnabled() && !send->isEnabled());
+        QCOMPARE(hint->text(), "用「排队」发到下一轮");
+        QVERIFY(send->toolTip().isEmpty());
+        editor->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
+        QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier);
+        QVERIFY(controller.thread(id)->queued.empty());
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{path});
+        QCOMPARE(controller.thread(id)->draft.text, "next task with file");
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        queue->click();
+        QCOMPARE(controller.thread(id)->queued.files, QStringList{path});
+        controller.setDraft(id, {"another unsent task", {path}});
+        QVERIFY(!queue->isEnabled() && !send->isEnabled());
+        QCOMPARE(hint->text(), "已有下一轮消息，当前草稿未发送");
+        controller.stop(id);
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+        QCOMPARE(hint->text(), submitKey + "  发送");
+    }
+
     void pendingSendAcrossSignIn_data()
     {
         QTest::addColumn<bool>("editText");
@@ -1202,12 +1264,15 @@ private slots:
         auto *send = window.findChild<QPushButton *>("sendPrompt");
         auto *connectButton = window.findChild<QPushButton *>("connectAntigravity");
         auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
-        QVERIFY(send && connectButton && editor);
+        auto *hint = window.findChild<QLabel *>("composerFootnote");
+        QVERIFY(send && connectButton && editor && hint);
         controller.setDraft(id, {"Original synthetic prompt", {path}});
         QVERIFY(send->isEnabled());
         QTest::mouseClick(send, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::NeedAuth, 5000);
         QCOMPARE(controller.runtime(id).source, SendSource::Composer);
+        QCOMPARE(hint->text(), "等待 Google 登录");
+        QVERIFY(!send->isEnabled() && send->toolTip().isEmpty());
         QVERIFY(editor->isEnabled());
         if (editText)
             editor->setPlainText("Revised synthetic prompt");

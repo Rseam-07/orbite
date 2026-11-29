@@ -1107,10 +1107,14 @@ Window::Window(Controller &controller)
     stop_->setFixedWidth(30);
     setLineIcon(stop_, Icon::Stop);
     queue_ = button("排队", composer_);
+    queue_->setObjectName("queueDraft");
+    queue_->setToolTip("排到下一轮；当前任务正常结束后运行。");
+    queue_->setAccessibleDescription(queue_->toolTip());
     send_ = button("", composer_, true);
     send_->setObjectName("sendPrompt");
     send_->setAccessibleName("发送消息");
-    send_->setToolTip("发送 · " + QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText));
+    const QKeySequence submitKey(Qt::CTRL | Qt::Key_Return);
+    submitKeyLabel_ = submitKey.toString(QKeySequence::NativeText);
     composerRow->addWidget(add_);
     composerRow->addWidget(isolated_);
     composerRow->addWidget(model_);
@@ -1124,11 +1128,10 @@ Window::Window(Controller &controller)
     composerRow->addWidget(send_);
     composerLayout->addLayout(composerRow);
     workLayout->addWidget(composer_);
-    auto *footnote = label(QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText) + " 发送",
-                           "composerFootnote", lane);
+    composerHint_ = label({}, "composerFootnote", lane);
     auto *composerNotes = new QHBoxLayout;
     composerNotes->addStretch();
-    composerNotes->addWidget(footnote);
+    composerNotes->addWidget(composerHint_);
     cuaMode_ = button("Computer Use · 已选", lane);
     cuaMode_->setObjectName("composerCuaMode");
     cuaMode_->setProperty("small", true);
@@ -1373,7 +1376,7 @@ Window::Window(Controller &controller)
     connect(queue_, &QPushButton::clicked, this, [this] { controller_.queueDraft(current_); });
     connect(runQueued_, &QPushButton::clicked, this, [this] { controller_.send(current_, SendSource::Queue); });
     connect(restoreQueued_, &QPushButton::clicked, this, [this] { action([this] { controller_.restoreQueue(current_); }); });
-    auto *submit = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), input_);
+    auto *submit = new QShortcut(submitKey, input_);
     connect(submit, &QShortcut::activated, send_, &QPushButton::click);
     connect(modelMenu_, &QMenu::aboutToShow, this, &Window::buildModelMenu);
     connect(effortMenu_, &QMenu::aboutToShow, this, &Window::buildEffortMenu);
@@ -1867,15 +1870,38 @@ void Window::syncThread()
     connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" : thread->remote.isEmpty() ? "连接" : "恢复会话");
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");
+    const bool canQueue = editable && running && !thread->draft.empty() &&
+                          thread->queued.empty() && !run.queueInFlight;
+    const bool canSteer = running && run.client && run.client->canSteer() &&
+                          thread->draft.files.isEmpty() && !thread->draft.text.trimmed().isEmpty();
+    const bool canSend = editable && !waiting && run.phase != Phase::NeedAuth &&
+                         !thread->draft.empty() && (!running || canSteer);
     queue_->setVisible(running);
-    queue_->setEnabled(!thread->draft.empty() && thread->queued.empty() && !run.queueInFlight);
+    queue_->setEnabled(canQueue);
     send_->setText(running ? "补充" : "");
-    send_->setAccessibleName(running ? "补充指令" : "发送消息");
+    send_->setAccessibleName(running ? "补充到当前轮" : "发送消息");
     send_->setIcon(lineIcon(Icon::Send, colors().text.lightness() > 160 ? QColor("#19243b") : QColor("#ffffff")));
     send_->setIconSize({17, 17});
-    send_->setEnabled(editable && !waiting && run.phase != Phase::NeedAuth && !thread->draft.empty() &&
-                      (!running || (run.client && run.client->canSteer() && thread->draft.files.isEmpty() &&
-                       !thread->draft.text.trimmed().isEmpty())));
+    send_->setEnabled(canSend);
+    QString hint;
+    if (!thread->archived) {
+        if (canSend)
+            hint = submitKeyLabel_ + (running ? "  补充到当前轮" : "  发送");
+        else if (canQueue)
+            hint = "用「排队」发到下一轮";
+        else if (run.phase == Phase::NeedAuth)
+            hint = "等待 Google 登录";
+        else if (run.phase == Phase::Connecting)
+            hint = "正在连接…";
+        else if (run.phase == Phase::Preparing)
+            hint = "正在准备任务…";
+        else if (running && !thread->draft.empty() && !thread->queued.empty())
+            hint = "已有下一轮消息，当前草稿未发送";
+    }
+    composerHint_->setText(hint);
+    send_->setToolTip(canSend ? hint : QString());
+    send_->setAccessibleDescription(canSend ? hint : QString());
+    input_->setAccessibleDescription(hint);
     const auto options = run.client ? run.client->options() : QList<Config>{};
     QString modelLabel = "模型";
     QString effortLabel;
