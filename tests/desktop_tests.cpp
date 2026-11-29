@@ -746,7 +746,7 @@ private slots:
         window.openPath(workspace);
         const auto id = window.currentId();
         auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
-        auto *files = editor ? editor->findChild<QCompleter *>("workspaceFileCompleter") : nullptr;
+        auto *files = window.findChild<QListWidget *>("workspaceFileChoices");
         auto *home = window.findChild<QPushButton *>("workbenchButton");
         QVERIFY(editor && files && home);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
@@ -755,15 +755,14 @@ private slots:
         auto cursor = editor->textCursor();
         cursor.setPosition(QString("先看 @资料").size());
         editor->setTextCursor(cursor);
-        QTRY_VERIFY_WITH_TIMEOUT(files->popup()->isVisible(), 3000);
-        QCOMPARE(files->completionModel()->rowCount(), 2);
-        const auto first = files->completionModel()->index(0, 0);
-        const auto second = files->completionModel()->index(1, 0);
-        QCOMPARE(first.data().toString(), "A 资料/资料.txt");
-        QCOMPARE(second.data().toString(), "B 资料/资料.txt");
-        QTest::keyClick(files->popup(), Qt::Key_Down);
-        QCOMPARE(files->popup()->currentIndex(), second);
-        QTest::keyClick(files->popup(), Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(files->isVisible(), 3000);
+        QCOMPARE(files->count(), 2);
+        QCOMPARE(files->item(0)->text(), "A 资料/资料.txt");
+        QCOMPARE(files->item(1)->text(), "B 资料/资料.txt");
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
+        QTest::keyClick(editor, Qt::Key_Down);
+        QCOMPARE(files->currentRow(), 1);
+        QTest::keyClick(editor, Qt::Key_Return);
         QTRY_COMPARE(editor->toPlainText(), "先看 `B 资料/资料.txt` 再总结。");
         QCOMPARE(controller.thread(id)->draft.text, editor->toPlainText());
         QVERIFY(controller.thread(id)->draft.files.isEmpty());
@@ -771,11 +770,11 @@ private slots:
 
         editor->setPlainText("@资料");
         editor->moveCursor(QTextCursor::End);
-        QTRY_VERIFY_WITH_TIMEOUT(files->popup()->isVisible(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(files->isVisible(), 3000);
         home->click();
         QVERIFY(window.currentId().isEmpty());
-        QVERIFY(!files->popup()->isVisible());
-        files->activated("B 资料/资料.txt");
+        QVERIFY(!files->isVisible());
+        files->itemClicked(files->item(1));
         QCOMPARE(controller.thread(id)->draft.text, "@资料");
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }

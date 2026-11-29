@@ -332,36 +332,25 @@ class ComposerEdit : public QPlainTextEdit {
 public:
     explicit ComposerEdit(QWidget *parent)
         : QPlainTextEdit(parent), commands_(new QStringListModel(this)), completer_(new QCompleter(commands_, this)),
-          files_(new QStringListModel(this)), fileCompleter_(new QCompleter(files_, this))
+          fileChoices_(new QListWidget(window()))
     {
         completer_->setWidget(this);
         completer_->setCaseSensitivity(Qt::CaseInsensitive);
         completer_->setMaxVisibleItems(7);
-        fileCompleter_->setObjectName("workspaceFileCompleter");
-        fileCompleter_->setWidget(this);
-        fileCompleter_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
-        fileCompleter_->setMaxVisibleItems(8);
-        fileCompleter_->popup()->setAccessibleName("工作区文件");
+        fileChoices_->setObjectName("workspaceFileChoices");
+        fileChoices_->setAccessibleName("工作区文件");
+        fileChoices_->setFocusPolicy(Qt::NoFocus);
+        fileChoices_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        fileChoices_->setTextElideMode(Qt::ElideMiddle);
+        fileChoices_->hide();
+        connect(this, &QObject::destroyed, fileChoices_, &QWidget::deleteLater);
         fileTimer_.setSingleShot(true);
         fileTimer_.setInterval(120);
         connect(&fileTimer_, &QTimer::timeout, this, &ComposerEdit::findFileSuggestions);
         connect(this, &QPlainTextEdit::textChanged, this, &ComposerEdit::updateSuggestions);
         connect(this, &QPlainTextEdit::textChanged, this, &ComposerEdit::scheduleFileSuggestions);
         connect(this, &QPlainTextEdit::cursorPositionChanged, this, &ComposerEdit::scheduleFileSuggestions);
-        connect(fileCompleter_, qOverload<const QString &>(&QCompleter::activated), this, [this](const QString &path) {
-            const auto mention = fileMention();
-            if (!mention || shownGeneration_ != fileGeneration_ || !files_->stringList().contains(path))
-                return;
-            auto cursor = textCursor();
-            cursor.setPosition(mention->start);
-            cursor.setPosition(mention->end, QTextCursor::KeepAnchor);
-            const bool trailingSpace = cursor.atEnd();
-            cancelFileSuggestions();
-            cursor.insertText("`" + path + "`" + (trailingSpace ? " " : ""));
-            setTextCursor(cursor);
-            // A popup can leave the editor without focus on some platform plugins.
-            setFocus(Qt::OtherFocusReason);
-        });
+        connect(fileChoices_, &QListWidget::itemClicked, this, &ComposerEdit::acceptFileChoice);
         // Listen to the document: switching threads restores drafts with the edit's signals blocked.
         connect(document(), &QTextDocument::contentsChanged, this, &ComposerEdit::scheduleHeight);
         setFixedHeight(73);
@@ -400,8 +389,10 @@ protected:
     void resizeEvent(QResizeEvent *event) override
     {
         QPlainTextEdit::resizeEvent(event);
-        if (event->size().width() != event->oldSize().width())
+        if (event->size().width() != event->oldSize().width()) {
+            cancelFileSuggestions();
             scheduleHeight();
+        }
     }
 
     void changeEvent(QEvent *event) override
@@ -414,9 +405,25 @@ protected:
     void keyPressEvent(QKeyEvent *event) override
     {
         const auto key = event->key();
-        if (key == Qt::Key_Escape && fileTimer_.isActive())
+        if (fileChoices_->isVisible() && event->modifiers() == Qt::NoModifier) {
+            if (key == Qt::Key_Escape) {
+                cancelFileSuggestions();
+                return;
+            }
+            if (key == Qt::Key_Up || key == Qt::Key_Down) {
+                const int next = fileChoices_->currentRow() + (key == Qt::Key_Up ? -1 : 1);
+                fileChoices_->setCurrentRow(qBound(0, next, fileChoices_->count() - 1));
+                fileChoices_->scrollToItem(fileChoices_->currentItem());
+                return;
+            }
+            if (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Tab) {
+                acceptFileChoice(fileChoices_->currentItem());
+                return;
+            }
+        }
+        if (key == Qt::Key_Escape)
             cancelFileSuggestions();
-        if ((completer_->popup()->isVisible() || fileCompleter_->popup()->isVisible()) &&
+        if (completer_->popup()->isVisible() &&
             (key == Qt::Key_Enter || key == Qt::Key_Return || key == Qt::Key_Escape ||
              key == Qt::Key_Tab || key == Qt::Key_Backtab)) {
             event->ignore();
@@ -435,8 +442,7 @@ protected:
     void focusOutEvent(QFocusEvent *event) override
     {
         QPlainTextEdit::focusOutEvent(event);
-        if (event->reason() != Qt::PopupFocusReason)
-            cancelFileSuggestions();
+        cancelFileSuggestions();
         if (focusChanged)
             focusChanged(false);
     }
@@ -532,7 +538,22 @@ private:
     {
         ++fileGeneration_;
         fileTimer_.stop();
-        fileCompleter_->popup()->hide();
+        fileChoices_->hide();
+    }
+
+    void acceptFileChoice(QListWidgetItem *item)
+    {
+        const auto mention = fileMention();
+        if (!item || !mention || !fileChoices_->isVisible() || shownGeneration_ != fileGeneration_)
+            return;
+        const auto path = item->text();
+        auto cursor = textCursor();
+        cursor.setPosition(mention->start);
+        cursor.setPosition(mention->end, QTextCursor::KeepAnchor);
+        const bool trailingSpace = cursor.atEnd();
+        cancelFileSuggestions();
+        cursor.insertText("`" + path + "`" + (trailingSpace ? " " : ""));
+        setTextCursor(cursor);
     }
 
     void scheduleFileSuggestions()
@@ -559,12 +580,19 @@ private:
             if (!result.value || result.value->isEmpty() || generation != fileGeneration_ ||
                 !hasFocus() || !isEnabled() || mention != fileMention())
                 return;
-            files_->setStringList(*result.value);
+            fileChoices_->clear();
+            fileChoices_->addItems(*result.value);
+            fileChoices_->setCurrentRow(0);
+            const auto bounds = fileChoices_->parentWidget()->rect();
+            const auto at = viewport()->mapTo(fileChoices_->parentWidget(), cursorRect().bottomLeft());
+            const int w = qMin(width(), 350);
+            const int h = qMin(7, fileChoices_->count()) * qMax(28, fileChoices_->sizeHintForRow(0)) + 6;
+            const int y = at.y() + h + 7 <= bounds.bottom() ? at.y() + 5 :
+                          qMax(bounds.top(), at.y() - cursorRect().height() - h - 5);
+            fileChoices_->setGeometry(qBound(0, at.x(), qMax(0, bounds.width() - w)), y, w, h);
             shownGeneration_ = generation;
-            auto area = cursorRect();
-            area.setWidth(qMin(width(), 360));
-            fileCompleter_->complete(area);
-            fileCompleter_->popup()->setCurrentIndex(fileCompleter_->completionModel()->index(0, 0));
+            fileChoices_->raise();
+            fileChoices_->show();
         });
     }
 
@@ -615,8 +643,7 @@ private:
 
     QStringListModel *commands_;
     QCompleter *completer_;
-    QStringListModel *files_;
-    QCompleter *fileCompleter_;
+    QListWidget *fileChoices_;
     QTimer fileTimer_;
     QString fileSession_;
     QString fileRoot_;

@@ -253,6 +253,11 @@ void applyTheme(const QString &choice)
         QTreeWidget::item:selected, QListWidget::item:selected { background: @selected@; color: @text@; }
         QTreeWidget::item:hover, QListWidget::item:hover { background: @hover@; }
         QTreeWidget::branch:selected { background: @selected@; }
+        QListWidget#workspaceFileChoices {
+            background: @raised@; border: 1px solid @line@; border-radius: 7px;
+        }
+        QListWidget#workspaceFileChoices::item { padding: 1px 8px; min-height: 25px; }
+        QListWidget#workspaceFileChoices::item:selected { background: @selected@; color: @text@; }
         #archiveFilter { color: @muted@; font-size: 11px; }
         QTabWidget::pane { border: 0; }
         QTabBar::tab {
