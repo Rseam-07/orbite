@@ -1947,6 +1947,67 @@ private slots:
         QVERIFY(reopened.thread(id)->draft.empty());
     }
 
+    void transcriptCopyUsesTheExactSelectedReplyAndRejectsStaleMenus()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto other = root + "/other";
+        QVERIFY(QDir().mkdir(other));
+        Profile profile(root + "/profile");
+        profile.save(Project{"project", root});
+        Thread thread;
+        thread.id = "reply-source";
+        thread.project = "project";
+        thread.title = "Copy fixture";
+        thread.draft.text = "unchanged draft";
+        const QString earlier = "早先回复 🐋\n\n```cpp\n  return 0;\n```\n\n[文档](https://example.test/docs)\n";
+        thread.messages.append({"user", "检查测试", {}, {}});
+        thread.messages.append({"assistant", earlier, {}, {}});
+        thread.messages.append({"user", "再检查一次", {}, {}});
+        thread.messages.append({"assistant", "不要复制这条较新的回复。", {}, {}});
+        profile.save(thread);
+        profile.setSetting("selected", thread.id);
+        profile.setSetting("reduceMotion", "true");
+        Controller controller(profile);
+        QStringList copied;
+        Window window(controller, [&](const QString &text) { copied.append(text); });
+        window.show();
+        auto *view = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(view);
+        QTRY_VERIFY(view->toPlainText().contains("早先回复"));
+        const auto actionAt = [&](const QString &phrase) -> QAction * {
+            const auto at = view->document()->find(phrase);
+            if (at.isNull())
+                return nullptr;
+            view->customContextMenuRequested(view->cursorRect(at).center());
+            const auto menus = view->findChildren<QMenu *>("transcriptContextMenu");
+            if (menus.isEmpty())
+                return nullptr;
+            return menus.last()->findChild<QAction *>("copyReplyMarkdown");
+        };
+
+        auto *action = actionAt("早先回复");
+        QVERIFY(action);
+        QCOMPARE(action->text(), "复制回复 Markdown");
+        action->trigger();
+        QCOMPARE(copied, QStringList{earlier});
+        auto *menu = qobject_cast<QMenu *>(action->parent());
+        QVERIFY(menu);
+        menu->hide();
+        QTRY_VERIFY(view->findChildren<QMenu *>("transcriptContextMenu").isEmpty());
+
+        action = actionAt("较新的回复");
+        QVERIFY(action);
+        window.openPath(other);
+        QVERIFY(window.currentId() != thread.id);
+        action->trigger();
+        QCOMPARE(copied, QStringList{earlier});
+        QCOMPARE(controller.thread(thread.id)->draft.text, thread.draft.text);
+        QCOMPARE(controller.thread(thread.id)->messages.size(), 4);
+        QVERIFY(!controller.busy());
+    }
+
     void transcriptTypographyKeepsCodeAndProseReadable()
     {
         QTemporaryDir temp;

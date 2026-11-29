@@ -10,6 +10,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCompleter>
 #include <QDesktopServices>
@@ -792,8 +793,8 @@ QString readableToolState(const QString &status)
 
 }
 
-Window::Window(Controller &controller)
-    : controller_(controller)
+Window::Window(Controller &controller, std::function<void(const QString &)> copyReply)
+    : controller_(controller), copyReply_(std::move(copyReply))
 {
     setWindowTitle("Orbite");
     setWindowIcon(QIcon(":/assets/orbite-mark.png"));
@@ -977,6 +978,8 @@ Window::Window(Controller &controller)
     transcript_->setObjectName("transcript");
     transcript_->setOpenLinks(false);
     transcript_->setOpenExternalLinks(false);
+    transcript_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(transcript_, &QTextBrowser::customContextMenuRequested, this, &Window::showTranscriptMenu);
     auto baseFont = QFontDatabase::systemFont(QFontDatabase::GeneralFont);
     baseFont.setPointSizeF(12.5);
     transcript_->document()->setDefaultFont(baseFont);
@@ -1708,6 +1711,7 @@ void Window::selectThread(const QString &id)
         }
     }
     if (id != current_) {
+        ++sessionViewSerial_;
         searchHistoryEnd_ = 0;
         static_cast<Transcript *>(transcript_)->setHistorical(false);
     }
@@ -2038,6 +2042,54 @@ void Window::returnToLatest()
     }
 }
 
+QString Window::copyableReply(const QString &id, qsizetype index) const
+{
+    const auto *thread = controller_.thread(id);
+    if (current_ != id || !thread || index < 0 || index >= thread->messages.size())
+        return {};
+    const auto run = controller_.runtime(id);
+    const auto &message = thread->messages[index];
+    if ((run.phase == Phase::Running && index == run.replyIndex) || message.role != "assistant")
+        return {};
+    return message.text;
+}
+
+void Window::showTranscriptMenu(const QPoint &position)
+{
+    auto *menu = transcript_->createStandardContextMenu();
+    if (menu->parentWidget() != transcript_)
+        menu->setParent(transcript_, menu->windowFlags());
+    menu->setObjectName("transcriptContextMenu");
+    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+    const auto at = transcript_->cursorForPosition(position);
+    const auto line = transcript_->cursorRect(at);
+    if (transcriptId_ == current_ && qAbs(line.center().y() - position.y()) <= line.height()) {
+        for (const auto &range : std::as_const(transcriptReplies_)) {
+            if (at.position() < range.begin || at.position() >= range.end)
+                continue;
+            const auto id = current_;
+            const auto index = range.index;
+            const auto text = copyableReply(id, index);
+            if (text.trimmed().isEmpty())
+                break;
+            auto *action = menu->addAction("复制回复 Markdown");
+            action->setObjectName("copyReplyMarkdown");
+            const auto serial = sessionViewSerial_;
+            connect(action, &QAction::triggered, this, [this, id, index, text, serial] {
+                // Reject a stale native menu even if the user returns to the same session.
+                if (serial != sessionViewSerial_ || copyableReply(id, index) != text)
+                    return;
+                if (copyReply_)
+                    copyReply_(text);
+                else
+                    QGuiApplication::clipboard()->setText(text);
+            });
+            break;
+        }
+    }
+    menu->popup(transcript_->viewport()->mapToGlobal(position));
+}
+
 void Window::scheduleTranscript()
 {
     if (!transcriptTimer_.isActive())
@@ -2074,6 +2126,7 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     transcriptId_ = current_;
     transcriptAttachmentLinks_.clear();
     transcriptActivityLinks_.clear();
+    transcriptReplies_.clear();
     if (!thread) {
         transcript_->clear();
         return;
@@ -2170,7 +2223,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         heading.setTopMargin(14);
         heading.setBottomMargin(4);
         cursor.insertBlock(heading, labelStyle);
-        markMessage(index, cursor.position());
+        const auto replyStart = cursor.position();
+        markMessage(index, replyStart);
         cursor.insertText(message.role == "assistant" ? "Antigravity" : "会话状态", labelStyle);
         QTextBlockFormat paragraph;
         paragraph.setBottomMargin(5);
@@ -2200,6 +2254,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         } else {
             cursor.insertText(message.text, base);
         }
+        if (message.role == "assistant" && !message.text.isEmpty())
+            transcriptReplies_.append({replyStart, cursor.position(), index});
         if (message.role == "assistant" && !message.tools.isEmpty()) {
             cursor.insertBlock(paragraph, base);
             const auto link = "orbite:activity-" + newId();

@@ -4,6 +4,7 @@
 
 #include <QMainWindow>
 #include <QTimer>
+#include <functional>
 #include <optional>
 
 class QAction;
@@ -31,7 +32,7 @@ class Workbench;
 class Window : public QMainWindow {
     Q_OBJECT
 public:
-    explicit Window(Controller &controller);
+    explicit Window(Controller &controller, std::function<void(const QString &)> copyReply = {});
     void openPath(const QString &path);
     QString currentId() const { return current_; }
 
@@ -47,6 +48,8 @@ private:
     void rebuildNavigation();
     bool revealSearchHit(const QString &id);
     void returnToLatest();
+    void showTranscriptMenu(const QPoint &position);
+    QString copyableReply(const QString &id, qsizetype index) const;
     void syncThread();
     void scheduleTranscript();
     void renderTranscript(bool prepend = false, qsizetype reveal = -1, bool forceLatest = false);
@@ -70,6 +73,14 @@ private:
     void action(const std::function<void()> &execute);
 
     Controller &controller_;
+    std::function<void(const QString &)> copyReply_;
+    struct ReplyRange {
+        int begin;
+        int end;
+        qsizetype index;
+    };
+    QList<ReplyRange> transcriptReplies_;
+    quint64 sessionViewSerial_ = 0;
     QString current_;
     QString project_;
     QString stageId_;
