@@ -18,10 +18,10 @@ bool isDark = false;
 Colors colors()
 {
     if (isDark)
-        return {"#ecedf2", "#a1a8ba", "#b4c5f2", "#2a3549", "#242a37",
-                "#a9d8b5", "#f1afac", "#bccef9"};
-    return {"#20242b", "#5d6470", "#345bb4", "#eaf0ff", "#eef2f9",
-            "#386748", "#a24743", "#345bb4"};
+        return {"#ecedf2", "#a1a8ba", "#b4c5f2", "#2a3549", "#202530",
+                "#a9d8b5", "#f1afac", "#bccef9", "#242a35"};
+    return {"#20242b", "#5d6470", "#345bb4", "#eaf0ff", "#f0f2f6",
+            "#386748", "#a24743", "#345bb4", "#eef1f5"};
 }
 
 QIcon lineIcon(Icon icon, QColor color)
@@ -169,6 +169,7 @@ void applyTheme(const QString &choice)
     palette.setColor(QPalette::Base, raised);
     palette.setColor(QPalette::AlternateBase, panel);
     palette.setColor(QPalette::Text, c.text);
+    palette.setColor(QPalette::Link, c.accent);
     palette.setColor(QPalette::Button, raised);
     palette.setColor(QPalette::ButtonText, c.text);
     palette.setColor(QPalette::Highlight, selected);

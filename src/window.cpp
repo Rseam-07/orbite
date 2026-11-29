@@ -2083,13 +2083,14 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     auto *document = transcript_->document();
     document->clear();
     QTextCursor cursor(document);
+    cursor.beginEditBlock();
     QTextCharFormat base;
     base.setForeground(c.text);
     base.setFontPointSize(12.4);
     QTextCharFormat labelStyle;
-    labelStyle.setForeground(c.accent);
+    labelStyle.setForeground(c.muted);
     labelStyle.setFontWeight(QFont::DemiBold);
-    labelStyle.setFontPointSize(10.5);
+    labelStyle.setFontPointSize(10.0);
     if (thread->messages.isEmpty()) {
         if (!thread->remote.isEmpty())
             cursor.insertHtml(QString("<span style='color:%1'>恢复会话以加载正文。</span>").arg(c.muted.name()));
@@ -2137,13 +2138,15 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             bubble.setWidth(QTextLength(QTextLength::PercentageLength, 100));
             bubble.setBackground(c.userMessage);
             bubble.setTopMargin(8);
-            bubble.setPadding(13);
+            bubble.setRightMargin(18);
+            bubble.setPadding(10);
             auto *frame = cursor.insertFrame(bubble);
             auto inside = frame->firstCursorPosition();
             markMessage(index, inside.position());
             inside.insertText(message.role == "steer" ? "你 · 补充" : "你", labelStyle);
             QTextBlockFormat body;
-            body.setTopMargin(5);
+            body.setTopMargin(3);
+            body.setLineHeight(116, QTextBlockFormat::ProportionalHeight);
             inside.insertBlock(body, base);
             inside.insertText(message.text, base);
             if (!message.attachments.isEmpty()) {
@@ -2164,17 +2167,36 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         }
 
         QTextBlockFormat heading;
-        heading.setTopMargin(13);
-        heading.setBottomMargin(5);
+        heading.setTopMargin(14);
+        heading.setBottomMargin(4);
         cursor.insertBlock(heading, labelStyle);
         markMessage(index, cursor.position());
         cursor.insertText(message.role == "assistant" ? "Antigravity" : "会话状态", labelStyle);
         QTextBlockFormat paragraph;
         paragraph.setBottomMargin(5);
+        paragraph.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
         cursor.insertBlock(paragraph, base);
         if (message.role == "assistant") {
             const QTextDocument::MarkdownFeatures features{QTextDocument::MarkdownDialectGitHub, QTextDocument::MarkdownNoHTML};
+            const auto firstReplyBlock = cursor.block();
             cursor.insertFragment(QTextDocumentFragment::fromMarkdown(message.text, features));
+            const auto endPosition = cursor.position();
+            for (auto block = firstReplyBlock; block.isValid() && block.position() <= endPosition;
+                 block = block.next()) {
+                auto format = block.blockFormat();
+                if (format.hasProperty(QTextFormat::BlockCodeLanguage)) {
+                    // Keep Qt's fixed-pitch Markdown styling and use a quiet
+                    // surface. Wrap visually without changing selectable text.
+                    format.setBackground(c.codeSurface);
+                    format.setNonBreakableLines(false);
+                    format.setLeftMargin(format.leftMargin() + 10);
+                    format.setLineHeight(118, QTextBlockFormat::ProportionalHeight);
+                } else {
+                    format.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
+                }
+                QTextCursor styleCursor(block);
+                styleCursor.setBlockFormat(format);
+            }
         } else {
             cursor.insertText(message.text, base);
         }
@@ -2196,6 +2218,7 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         cursor.insertBlock();
         cursor.insertHtml(QString("<span style='color:%1'>Antigravity 正在处理…</span>").arg(c.muted.name()));
     }
+    cursor.endEditBlock();
     if (revealPosition >= 0) {
         QTextCursor hit(document);
         hit.setPosition(revealPosition);

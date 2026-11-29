@@ -102,7 +102,10 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_ACTIVITY_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-activity.png" \
               build/orbite_desktop_tests transcriptToolLinkScopesActivityToOneReply
-            for suffix in '' -new-session -workbench -switcher -history -activity; do
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_TYPE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-transcript.png" \
+              build/orbite_desktop_tests transcriptTypographyKeepsCodeAndProseReadable
+            for suffix in '' -new-session -workbench -switcher -history -activity -transcript; do
               test -s "workspace-previews/orbite-$theme$suffix.png"
             done
           done

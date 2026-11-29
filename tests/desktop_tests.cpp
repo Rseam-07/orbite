@@ -1947,6 +1947,52 @@ private slots:
         QVERIFY(reopened.thread(id)->draft.empty());
     }
 
+    void transcriptTypographyKeepsCodeAndProseReadable()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        profile.save(Project{"project", root});
+        Thread thread;
+        thread.id = "typography";
+        thread.project = "project";
+        thread.title = "检查构建输出";
+        const QString code = "cmake --build build --target orbite_desktop_tests";
+        thread.messages.append({"user", "帮我核对 Qt 测试包的构建步骤，并告诉我从哪里看测试结果。", {}, {}});
+        thread.messages.append({"assistant",
+            "### 本地构建\n\n先构建测试目标，再运行桌面测试。以下命令不会修改项目源码。\n\n"
+            "```sh\n" + code + "\nctest --test-dir build --output-on-failure\n```\n\n"
+            "- 一般测试结果会显示在终端中。\n- 失败时，先看第一条错误。\n", {}, {}});
+        profile.save(thread);
+        profile.setSetting("selected", thread.id);
+        profile.setSetting("reduceMotion", "true");
+        const auto capture = qEnvironmentVariable("ORBITE_TYPE_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Controller controller(profile);
+        Window window(controller);
+        window.resize(1080, 760);
+        window.show();
+        auto *view = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(view);
+        QTRY_VERIFY(view->toPlainText().contains(code));
+        const auto codeHit = view->document()->find(code);
+        QVERIFY(!codeHit.isNull());
+        const auto format = codeHit.blockFormat();
+        QVERIFY(format.hasProperty(QTextFormat::BlockCodeLanguage));
+        QCOMPARE(format.background().color(), colors().codeSurface);
+        QVERIFY(!format.nonBreakableLines());
+        QCOMPARE(codeHit.selectedText(), code);
+        const auto prose = view->document()->find("先构建测试目标");
+        QVERIFY(!prose.isNull());
+        QCOMPARE(prose.blockFormat().lineHeight(), qreal(120));
+        QVERIFY(!prose.blockFormat().hasProperty(QTextFormat::BlockCodeLanguage));
+        QVERIFY(view->toPlainText().contains("失败时，先看第一条错误。"));
+        if (!capture.isEmpty())
+            QVERIFY(window.grab().save(capture));
+    }
+
     void transcriptCanReturnToLiveOutputWithoutMovingHistory()
     {
         QTemporaryDir temp;

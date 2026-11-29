@@ -18,6 +18,7 @@ struct Colors {
     QColor added;
     QColor removed;
     QColor running;
+    QColor codeSurface;
 };
 
 enum class Icon { Home, Compose, Plus, Folder, Review, Chevron, Settings, Extension, Send, Stop, Attachment, Clock, Refresh, Close, Branch, Chat, Sidebar, Search };
