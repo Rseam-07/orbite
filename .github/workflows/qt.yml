@@ -184,6 +184,19 @@ jobs:
             /usr/bin/python3 tests/native_file_drop_x11.py \
               "$RUNNER_TEMP/orbite-linux-package/extracted/Orbite" "$profile_root"
 
+      - name: Choose a file and folder in the packaged attachment picker
+        timeout-minutes: 2
+        run: |
+          profile_root="$(mktemp -d)"
+          trap 'rm -rf -- "$profile_root"' EXIT
+          env -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH \
+            HOME="$profile_root" QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+            XDG_CONFIG_HOME="$profile_root/config" XDG_DATA_HOME="$profile_root/data" \
+            XDG_CACHE_HOME="$profile_root/cache" XDG_STATE_HOME="$profile_root/state" \
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
+            /usr/bin/python3 -B tests/attachment_picker_x11.py \
+              "$RUNNER_TEMP/orbite-linux-package/extracted/Orbite" "$profile_root"
+
       - name: Retain the tested Ubuntu archive and corresponding sources
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
