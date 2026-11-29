@@ -359,6 +359,8 @@ public:
             cancelFileSuggestions();
             cursor.insertText("`" + path + "`" + (trailingSpace ? " " : ""));
             setTextCursor(cursor);
+            // A popup can leave the editor without focus on some platform plugins.
+            setFocus(Qt::OtherFocusReason);
         });
         // Listen to the document: switching threads restores drafts with the edit's signals blocked.
         connect(document(), &QTextDocument::contentsChanged, this, &ComposerEdit::scheduleHeight);
