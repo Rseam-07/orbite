@@ -73,6 +73,7 @@
 #include <QVariantAnimation>
 #include <QWidgetAction>
 #include <algorithm>
+#include <cmath>
 
 namespace orbite {
 namespace {
@@ -155,7 +156,7 @@ protected:
         projection.translate(-center.x(), -center.y());
         paint.setTransform(projection);
         paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        paint.drawPixmap(QPoint(0, 0), face);
+        paint.drawPixmap(QRectF(rect()), face, QRectF(face.rect()));
     }
 
 private:
@@ -174,7 +175,29 @@ public:
 
     // Include the header in the same surface. The header has different heights
     // on the workbench and in a conversation, but the surrounding pane is stable.
-    QPixmap captureSurface() const { return parentWidget()->grab(); }
+    QPixmap captureSurface() const
+    {
+        auto *surface = parentWidget();
+        const auto extent = surface->size();
+        const qreal logicalArea = extent.width() * qreal(extent.height());
+        const auto dpr = surface->devicePixelRatioF();
+        constexpr qreal snapshotPixels = 2100000;
+        if (logicalArea * dpr * dpr <= snapshotPixels)
+            return surface->grab();
+
+        // Only the moving face is lower resolution; the destination is still
+        // rendered live at native resolution. Do not allocate a native grab
+        // just to discard most of its pixels.
+        const qreal sampleDpr = std::sqrt(snapshotPixels / logicalArea);
+        QPixmap sample(qFloor(extent.width() * sampleDpr), qFloor(extent.height() * sampleDpr));
+        if (sample.isNull())
+            return {};
+        sample.setDevicePixelRatio(sampleDpr);
+        sample.fill(surface->palette().color(QPalette::Window));
+        surface->render(&sample);
+        qCDebug(pageMotionLog) << "bounded snapshot" << extent << sample.size() << sampleDpr;
+        return sample;
+    }
 
     bool wantsFlip(int index) const
     {
@@ -187,7 +210,8 @@ public:
                                    << window()->isMinimized() << extent << dpr << duration;
         return currentIndex() != index && isVisible() && !window()->isMinimized() &&
             extent.width() >= 240 && extent.height() >= 200 &&
-            extent.width() * qreal(extent.height()) * dpr * dpr <= 5000000 && duration > 0;
+            // Still limit the native-resolution compositing pass itself.
+            extent.width() * qreal(extent.height()) * dpr * dpr <= 7000000 && duration > 0;
     }
 
     void startFlip(QPixmap from, QPixmap to, bool forward)

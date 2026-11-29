@@ -626,7 +626,18 @@ private slots:
         sidebar->setChecked(false);
         QTRY_VERIFY(!rail->isVisible());
         QTRY_VERIFY(area() > pixelLimit);
-        roundtrip("wide with sidebar hidden", false, true);
+        // The wide surface is now eligible at reduced snapshot resolution.
+        // Allow the elapsed-time fallback on a busy runner; ordinary motion
+        // above still requires intermediate frames in both directions.
+        QVERIFY(area() < 7000000);
+        roundtrip("wide with sidebar hidden", false, false);
+        if (QTest::currentTestFailed())
+            return;
+
+        window.resize(1750, 1070);
+        QTRY_COMPARE(window.size(), QSize(1750, 1070));
+        QTRY_VERIFY(area() > 7000000);
+        roundtrip("oversize with sidebar hidden", false, true);
     }
 
     void reducedMotionKeepsWorkbenchNavigationImmediate()
