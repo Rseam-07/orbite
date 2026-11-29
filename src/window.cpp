@@ -1318,7 +1318,13 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     });
     connect(settings, &QPushButton::clicked, this, &Window::showSettings);
     connect(extensions, &QPushButton::clicked, this, &Window::showExtension);
-    connect(search_, &QLineEdit::textChanged, this, &Window::rebuildNavigation);
+    connect(search_, &QLineEdit::textChanged, this, [this] {
+        clearSearchHighlight();
+        rebuildNavigation();
+    });
+    auto *clearSearchMark = new QShortcut(QKeySequence(Qt::Key_Escape), transcript_);
+    clearSearchMark->setContext(Qt::WidgetShortcut);
+    connect(clearSearchMark, &QShortcut::activated, this, &Window::clearSearchHighlight);
     connect(search_, &QLineEdit::returnPressed, this, [this] {
         if (search_->text().trimmed().isEmpty())
             return;
@@ -1716,6 +1722,7 @@ void Window::selectThread(const QString &id)
     }
     if (id != current_) {
         ++sessionViewSerial_;
+        clearSearchHighlight();
         searchHistoryEnd_ = 0;
         static_cast<Transcript *>(transcript_)->setHistorical(false);
     }
@@ -2023,6 +2030,7 @@ bool Window::revealSearchHit(const QString &id)
         transcriptLimit_ = transcriptPageSize_;
         const auto size = thread->messages.size();
         const auto hit = i - 1;
+        searchHighlightIndex_ = hit;
         // Keep a complete normal tail when it already includes the result.
         // Otherwise take a bounded slice ending shortly after the hit.
         searchHistoryEnd_ = hit < size - transcriptPageSize_ ?
@@ -2035,8 +2043,15 @@ bool Window::revealSearchHit(const QString &id)
     return false;
 }
 
+void Window::clearSearchHighlight()
+{
+    searchHighlightIndex_ = -1;
+    transcript_->setExtraSelections({});
+}
+
 void Window::returnToLatest()
 {
+    clearSearchHighlight();
     transcript_->setFocus(Qt::OtherFocusReason);
     if (searchHistoryEnd_ > 0) {
         searchHistoryEnd_ = 0;
@@ -2167,8 +2182,13 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     }
     transcriptFirst_ = first;
     int anchorPosition = -1;
-    int revealPosition = -1;
-    int revealEnd = -1;
+    int matchStart = -1;
+    int matchEnd = -1;
+    const auto query = search_->text().trimmed();
+    const auto markedIndex = searchHighlightIndex_ >= first && searchHighlightIndex_ < end &&
+                             !query.isEmpty() &&
+                             thread->messages[searchHighlightIndex_].text.contains(query, Qt::CaseInsensitive)
+                                 ? searchHighlightIndex_ : -1;
     const auto markMessage = [&](qsizetype index, int position) {
         if (transcriptFirstMessage_ < 0) {
             transcriptFirstMessage_ = index;
@@ -2176,10 +2196,10 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         }
         if (index == anchorMessage)
             anchorPosition = position;
-        if (index == reveal)
-            revealPosition = position;
-        else if (revealPosition >= 0 && revealEnd < 0)
-            revealEnd = position;
+        if (index == markedIndex)
+            matchStart = position;
+        else if (matchStart >= 0 && matchEnd < 0)
+            matchEnd = position;
     };
     if (first > 0)
         cursor.insertHtml(QString("<a href='orbite:older' style='color:%1'>显示更早的消息</a>").arg(c.accent.name()));
@@ -2281,12 +2301,25 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         cursor.insertHtml(QString("<span style='color:%1'>Antigravity 正在处理…</span>").arg(c.muted.name()));
     }
     cursor.endEditBlock();
-    if (revealPosition >= 0) {
-        QTextCursor hit(document);
-        hit.setPosition(revealPosition);
-        const auto match = document->find(search_->text().trimmed(), hit);
-        if (!match.isNull() && (revealEnd < 0 || match.selectionEnd() <= revealEnd))
-            hit.setPosition(match.selectionStart());
+    QList<QTextEdit::ExtraSelection> marks;
+    QTextCursor hit(document);
+    if (matchStart >= 0) {
+        hit.setPosition(matchStart);
+        QTextEdit::ExtraSelection mark;
+        mark.cursor = document->find(query, hit);
+        if (mark.cursor.isNull() || (matchEnd >= 0 && mark.cursor.selectionEnd() > matchEnd)) {
+            // A match may appear only in raw Markdown (e.g. a link target).
+            // Mark the reply heading, never an unrelated match in another message.
+            mark.cursor = hit;
+            mark.cursor.select(QTextCursor::LineUnderCursor);
+        }
+        mark.format.setBackground(c.searchMatch);
+        mark.format.setForeground(c.text);
+        hit.setPosition(mark.cursor.selectionStart());
+        marks.append(mark);
+    }
+    transcript_->setExtraSelections(marks);
+    if (reveal >= 0 && matchStart >= 0) {
         transcript_->setTextCursor(hit);
         // Prefer context above the matched message, even if a search lands
         // outside the normally rendered tail.

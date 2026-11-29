@@ -48,6 +48,7 @@ private:
     void rebuildNavigation();
     bool revealSearchHit(const QString &id);
     void returnToLatest();
+    void clearSearchHighlight();
     void showTranscriptMenu(const QPoint &position);
     QString copyableReply(const QString &id, qsizetype index) const;
     void syncThread();
@@ -91,6 +92,7 @@ private:
     qsizetype transcriptLimit_ = transcriptPageSize_;
     qsizetype transcriptFirst_ = 0;
     qsizetype searchHistoryEnd_ = 0;
+    qsizetype searchHighlightIndex_ = -1;
     qsizetype transcriptFirstMessage_ = -1;
     int transcriptFirstPosition_ = 0;
     int sidebarWidth_ = 222;

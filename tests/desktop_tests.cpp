@@ -1058,6 +1058,9 @@ private slots:
         profile.save(other);
         profile.setSetting("selected", history.id);
         profile.setSetting("reduceMotion", "true");
+        const auto capture = qEnvironmentVariable("ORBITE_SEARCH_HIT_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Controller controller(profile);
         Window window(controller);
         window.show();
@@ -1076,10 +1079,22 @@ private slots:
         const auto hit = view->document()->find("历史消息 80");
         QVERIFY(!hit.isNull());
         QVERIFY(view->viewport()->rect().contains(view->cursorRect(hit).center()));
+        auto marks = view->extraSelections();
+        QCOMPARE(marks.size(), 1);
+        QCOMPARE(marks.first().cursor.selectedText(), phrase);
+        QVERIFY(marks.first().cursor.selectionStart() > hit.selectionEnd());
+        QVERIFY(!view->textCursor().hasSelection());
+        if (!capture.isEmpty())
+            QVERIFY(window.grab().save(capture));
         QVERIFY(!view->toPlainText().contains("这是最新消息"));
         QVERIFY(view->document()->find("历史消息 0").isNull());
         QVERIFY(!view->toPlainText().contains("历史消息 121"));
         QCOMPARE(controller.thread(history.id)->draft.text, history.draft.text);
+        view->anchorClicked(QUrl("orbite:older"));
+        QCOMPARE(view->extraSelections().size(), 1);
+        QTest::keyClick(view, Qt::Key_Escape);
+        QVERIFY(view->extraSelections().isEmpty());
+        QVERIFY(latest->isVisible());
         view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum());
         QVERIFY(latest->isVisible());
         QTest::mouseClick(latest, Qt::LeftButton);
@@ -1090,7 +1105,9 @@ private slots:
         search->setText(phrase);
         QTest::keyClick(search, Qt::Key_Return);
         QVERIFY(latest->isVisible());
+        QCOMPARE(view->extraSelections().size(), 1);
         search->setText("Other fixture");
+        QVERIFY(view->extraSelections().isEmpty());
         QTest::keyClick(search, Qt::Key_Return);
         QTRY_COMPARE(window.currentId(), other.id);
         QTRY_VERIFY(view->toPlainText().contains("另一条会话的消息"));
