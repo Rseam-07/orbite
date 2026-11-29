@@ -1080,6 +1080,9 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     addAction(addFolder);
     attachments->addSeparator();
     attachments->addAction("粘贴截图或文件", input_, &QPlainTextEdit::paste);
+    clearAttachments_ = attachments->addAction("移除全部附件", this, [this] { removeDraftAttachments(current_); });
+    clearAttachments_->setObjectName("clearDraftAttachments");
+    clearAttachments_->setEnabled(false);
     add_->setMenu(attachments);
     isolated_ = button("项目目录", composer_);
     isolated_->setCheckable(true);
@@ -1937,6 +1940,7 @@ void Window::syncThread()
         (lastPhase_ == Phase::Preparing && run.phase != Phase::Preparing))
         renderFiles(thread->draft);
     files_->setEnabled(editable);
+    clearAttachments_->setEnabled(editable && thread->draft.files.size() > 1);
     {
         const QSignalBlocker guard(isolated_);
         if (isolated_->isChecked() != thread->isolated) {
@@ -2609,25 +2613,46 @@ void Window::renderFiles(const Draft &draft)
         layout->addWidget(chip, index / 4, index % 4);
         ++index;
         connect(chip, &QPushButton::clicked, this, [this, id, path] {
-            const auto *thread = controller_.thread(id);
-            if (id != current_ || !thread || !input_->isEnabled())
-                return;
-            auto draft = thread->draft;
-            const auto removedAt = draft.files.indexOf(path);
-            if (removedAt < 0)
-                return;
-            draft.files.removeAt(removedAt);
-            removedAttachment_ = RemovedAttachment{id, path, removedAt, draft.files, thread->messages.size()};
-            const auto name = QFileInfo(path).fileName();
-            const auto shortName = undoAttachment_->fontMetrics().elidedText(name, Qt::ElideMiddle, 180);
-            undoAttachment_->setText(QStringLiteral("撤销移除 · %1").arg(shortName));
-            undoAttachment_->setAccessibleName(QStringLiteral("撤销移除附件：%1").arg(QDir::toNativeSeparators(path)));
-            undoAttachment_->setToolTip(QDir::toNativeSeparators(path));
-            controller_.setDraft(id, draft);
-            input_->setFocus(Qt::OtherFocusReason);
+            removeDraftAttachments(id, path);
         });
     }
     files_->setVisible(!draft.files.isEmpty());
+}
+
+void Window::removeDraftAttachments(const QString &id, const QString &path)
+{
+    const auto *thread = controller_.thread(id);
+    if (id != current_ || !thread || thread->archived || !input_->isEnabled())
+        return;
+    auto draft = thread->draft;
+    const auto original = draft.files;
+    QStringList removed;
+    if (path.isEmpty()) {
+        if (draft.files.size() < 2)
+            return;
+        removed = std::exchange(draft.files, {});
+    } else {
+        const auto index = draft.files.indexOf(path);
+        if (index < 0)
+            return;
+        draft.files.removeAt(index);
+        removed << path;
+    }
+    removedAttachment_ = RemovedAttachment{id, original, removed, draft.files, thread->messages.size()};
+    if (removed.size() == 1) {
+        const auto name = QFileInfo(path).fileName();
+        const auto shortName = undoAttachment_->fontMetrics().elidedText(name, Qt::ElideMiddle, 180);
+        undoAttachment_->setText(QStringLiteral("撤销移除 · %1").arg(shortName));
+        undoAttachment_->setAccessibleName(QStringLiteral("撤销移除附件：%1").arg(QDir::toNativeSeparators(path)));
+        undoAttachment_->setToolTip(QDir::toNativeSeparators(path));
+    } else {
+        const auto caption = QString("撤销移除 · %1 项附件").arg(removed.size());
+        undoAttachment_->setText(caption);
+        undoAttachment_->setAccessibleName(caption);
+        undoAttachment_->setToolTip("恢复这批附件到当前草稿，不改动原件。");
+    }
+    controller_.setDraft(id, draft);
+    input_->setFocus(Qt::OtherFocusReason);
 }
 
 void Window::restoreRemovedAttachment()
@@ -2642,11 +2667,12 @@ void Window::restoreRemovedAttachment()
         thread->draft.files != removed.remaining || thread->messages.size() != removed.messageCount)
         return;
     action([&] {
-        const auto file = describeAttachment(removed.path);
-        if (file.path != removed.path)
-            throw Failure("附件来源已变更，请重新选择。");
+        for (const auto &path : removed.removed) {
+            if (describeAttachment(path).path != path)
+                throw Failure("附件来源已变更，请重新选择。");
+        }
         auto draft = thread->draft;
-        draft.files.insert(removed.index, removed.path);
+        draft.files = removed.original;
         controller_.setDraft(current_, draft);
     });
     input_->setFocus(Qt::OtherFocusReason);

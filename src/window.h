@@ -61,6 +61,7 @@ private:
     void chooseAttachment(bool folder);
     void replaceAttachment(const QString &id, const QString &path, bool folder);
     void renderFiles(const Draft &draft);
+    void removeDraftAttachments(const QString &id, const QString &path = {});
     void restoreRemovedAttachment();
     void buildModelMenu();
     void buildEffortMenu();
@@ -106,8 +107,8 @@ private:
     QSet<QString> unavailableFiles_;
     struct RemovedAttachment {
         QString thread;
-        QString path;
-        qsizetype index;
+        QStringList original;
+        QStringList removed;
         QStringList remaining;
         qsizetype messageCount;
     };
@@ -141,6 +142,7 @@ private:
     QPointer<QFileDialog> attachmentPicker_;
     QHash<QString, QString> attachmentPickerLocations_;
     QPushButton *undoAttachment_ = nullptr;
+    QAction *clearAttachments_ = nullptr;
     QPushButton *isolated_ = nullptr;
     QPushButton *add_ = nullptr;
     QPushButton *send_ = nullptr;

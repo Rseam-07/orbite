@@ -1972,6 +1972,55 @@ private slots:
         QVERIFY(QFileInfo::exists(file) && QFileInfo(folder).isDir());
     }
 
+    void allDraftAttachmentsCanBeRemovedAndRestoredTogether()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/workspace";
+        const auto other = root + "/other";
+        const auto folder = root + "/资料";
+        QVERIFY(QDir().mkdir(workspace) && QDir().mkdir(other) && QDir().mkdir(folder));
+        const auto file = root + "/example.txt";
+        QFile sample(file);
+        QVERIFY(sample.open(QIODevice::WriteOnly));
+        QCOMPARE(sample.write("kept"), qint64(4));
+        sample.close();
+
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *clear = window.findChild<QAction *>("clearDraftAttachments");
+        auto *undo = window.findChild<QPushButton *>("undoAttachment");
+        QVERIFY(clear && undo && !clear->isEnabled());
+        controller.setDraft(id, {"文字保留", {folder, file}});
+        QVERIFY(clear->isEnabled());
+        clear->trigger();
+        QVERIFY(controller.thread(id)->draft.files.isEmpty());
+        QCOMPARE(controller.thread(id)->draft.text, "文字保留");
+        QVERIFY(!clear->isEnabled() && undo->isVisible());
+        QVERIFY(undo->text().contains("2 项"));
+        QVERIFY(QFileInfo::exists(file) && QDir(folder).exists());
+        controller.setDraft(id, {"后来编辑的文字", {}});
+        undo->click();
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{folder, file}));
+        QCOMPARE(controller.thread(id)->draft.text, "后来编辑的文字");
+        QVERIFY(!undo->isVisible());
+
+        clear->trigger();
+        QVERIFY(undo->isVisible());
+        window.openPath(other);
+        QVERIFY(!undo->isVisible());
+        window.openPath(workspace);
+        QVERIFY(!undo->isVisible());
+        QVERIFY(controller.thread(id)->draft.files.isEmpty());
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void sameNameAttachmentsCanBeDistinguishedAndRemovedIndependently()
     {
         QTemporaryDir temp;
