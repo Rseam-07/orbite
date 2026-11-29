@@ -527,6 +527,17 @@ void Controller::beginSend(const QString &id)
     auto &thread = threads_[id];
     if (!run.client || run.phase != Phase::Ready || run.source == SendSource::None)
         return;
+    // Connection or browser sign-in can finish long after Send was clicked.
+    // Never stage or dispatch the old snapshot if the user revised its source.
+    const auto &confirmedSource = run.source == SendSource::Queue ? thread.queued : thread.draft;
+    if (!sameDraft(confirmedSource, run.outbound)) {
+        resetPending(run);
+        run.autoRunQueued = false;
+        emit threadChanged(id);
+        emit navigationChanged();
+        emit statusMessage("连接期间草稿已更改，未发送。请确认内容后重新发送。");
+        return;
+    }
     const bool cuaBusy = thread.useCua && !driverCheckAllowed();
     if (conflicting(id, run.scope.cwd) || cuaBusy) {
         run.status = cuaBusy ? "桌面控制正在被另一项操作使用。" : "项目目录正由另一会话或交付操作使用。";

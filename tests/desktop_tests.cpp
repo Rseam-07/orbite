@@ -1072,6 +1072,83 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void pendingSendAcrossSignIn_data()
+    {
+        QTest::addColumn<bool>("editText");
+        QTest::addColumn<bool>("removeAttachment");
+        QTest::newRow("unchanged sends once") << false << false;
+        QTest::newRow("text edit needs new confirmation") << true << false;
+        QTest::newRow("attachment removal needs new confirmation") << false << true;
+        QTest::newRow("text and attachment edited") << true << true;
+    }
+
+    void pendingSendAcrossSignIn()
+    {
+        QFETCH(bool, editText);
+        QFETCH(bool, removeAttachment);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/auth";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto path = root + "/removed-or-confirmed.txt";
+        QFile sample(path);
+        QVERIFY(sample.open(QIODevice::WriteOnly));
+        QCOMPARE(sample.write("synthetic attachment"), qint64(20));
+        sample.close();
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *connectButton = window.findChild<QPushButton *>("connectAntigravity");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(send && connectButton && editor);
+        controller.setDraft(id, {"Original synthetic prompt", {path}});
+        QVERIFY(send->isEnabled());
+        QTest::mouseClick(send, Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::NeedAuth, 5000);
+        QCOMPARE(controller.runtime(id).source, SendSource::Composer);
+        QVERIFY(editor->isEnabled());
+        if (editText)
+            editor->setPlainText("Revised synthetic prompt");
+        const auto expected = editor->toPlainText();
+        if (removeAttachment)
+            controller.setDraft(id, {expected, {}});
+        const auto expectedFiles = removeAttachment ? QStringList{} : QStringList{path};
+        const bool changed = editText || removeAttachment;
+        QSignalSpy notices(&controller, &Controller::statusMessage);
+        QTest::mouseClick(connectButton, Qt::LeftButton);
+        if (changed) {
+            QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+            QCOMPARE(controller.runtime(id).source, SendSource::None);
+            QVERIFY(controller.thread(id)->messages.isEmpty());
+            QVERIFY(!QFileInfo::exists(workspace + "/.orbit-attachments"));
+            QCOMPARE(controller.thread(id)->draft.text, expected);
+            QCOMPARE(controller.thread(id)->draft.files, expectedFiles);
+            QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &notice) {
+                return notice.constFirst().toString().contains("请确认内容后重新发送");
+            }));
+            QVERIFY(send->isEnabled());
+            QTest::mouseClick(send, Qt::LeftButton);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(controller.thread(id)->messages.size(), 2, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        const auto &messages = controller.thread(id)->messages;
+        QCOMPARE(messages.first().role, "user");
+        QCOMPARE(messages.first().text, expected);
+        QCOMPARE(messages.first().attachments,
+                 removeAttachment ? QStringList{} : QStringList{"removed-or-confirmed.txt"});
+        QCOMPARE(messages.last().text, "完成。");
+        QVERIFY(controller.thread(id)->draft.empty());
+    }
+
     void composerAcceptsFileAndFolderDropsAsCopy()
     {
         QTemporaryDir temp;
