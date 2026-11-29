@@ -72,6 +72,7 @@ private:
     QString stageId_;
     QString transcriptId_;
     QMap<QString, QString> transcriptAttachmentLinks_;
+    QMap<QString, qsizetype> transcriptActivityLinks_;
     qsizetype transcriptLimit_ = 120;
     int sidebarWidth_ = 222;
     QString reviewId_;

@@ -23,7 +23,7 @@ public:
     void updateActivity();
     void updateActions();
     void updateTheme();
-    void showActivity();
+    void showActivity(qsizetype turn);
 
 signals:
     void reference(const QString &path, int line);
@@ -62,6 +62,9 @@ private:
     QListWidget *changes_ = nullptr;
     QPlainTextEdit *patch_ = nullptr;
     QPlainTextEdit *sessionDiff_ = nullptr;
+    qsizetype activityTurn_ = 0;
+    QLabel *activityScope_ = nullptr;
+    QPushButton *activityAll_ = nullptr;
     QPlainTextEdit *activity_ = nullptr;
     QPushButton *reference_ = nullptr;
     QPushButton *export_ = nullptr;

@@ -120,6 +120,7 @@ int main(int argc, char **argv)
     QString effort = "medium";
     QJsonValue running;
     bool wait = false;
+    bool waitActivity = false;
     for (std::string line; std::getline(std::cin, line);) {
         const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         const auto method = request.value("method").toString();
@@ -206,6 +207,24 @@ int main(int argc, char **argv)
             if (wait) {
                 say(session, "收到补充");
                 result(id, {{"stopReason", "end_turn"}});
+                if (waitActivity)
+                    update(session, {{"sessionUpdate", "tool_call_update"}, {"toolCallId", "later"},
+                                     {"status", "completed"}});
+            } else if (text == "activity first") {
+                update(session, {{"sessionUpdate", "tool_call"}, {"toolCallId", "earlier"},
+                                 {"title", "Earlier fixture tool"}, {"status", "completed"}});
+                say(session, "Earlier fixture answer");
+                result(id, {{"stopReason", "end_turn"}});
+            } else if (text == "activity wait") {
+                running = id;
+                wait = true;
+                waitActivity = true;
+                update(session, {{"sessionUpdate", "plan"},
+                                 {"entries", QJsonArray{QJsonObject{{"content", "Current session plan"},
+                                                                     {"status", "in_progress"}}}}});
+                update(session, {{"sessionUpdate", "tool_call"}, {"toolCallId", "later"},
+                                 {"title", "Later fixture tool"}, {"status", "in_progress"}});
+                say(session, "Later fixture answer");
             } else if (text.startsWith("wait")) {
                 running = id;
                 wait = true;
@@ -276,6 +295,7 @@ int main(int argc, char **argv)
             }
         } else if (method == "session/cancel") {
             wait = false;
+            waitActivity = false;
             if (!running.isNull() && !running.isUndefined())
                 result(running, {{"stopReason", "cancelled"}});
             running = {};

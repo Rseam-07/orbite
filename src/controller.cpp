@@ -363,6 +363,8 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
         auto &thread = threads_[id];
         auto &run = runtime_[id];
         thread.remote = remote;
+        // Do not replace a local transcript: its displayed assistant-turn
+        // ordinals remain valid across reconnects.
         if (thread.messages.isEmpty() && !history.isEmpty())
             thread.messages = history;
         run.status = "已连接";

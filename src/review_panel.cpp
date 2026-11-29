@@ -306,8 +306,25 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     sessionLayout->addWidget(sessionSplit, 1);
     tabs_->addTab(session, "会话变更");
 
-    activity_ = reader("activityText", tabs_);
-    tabs_->addTab(activity_, "计划与工具");
+    auto *activityPage = new QWidget(tabs_);
+    auto *activityLayout = new QVBoxLayout(activityPage);
+    activityLayout->setContentsMargins(0, 8, 0, 0);
+    auto *activityHeader = new QHBoxLayout;
+    activityScope_ = new QLabel("本会话", activityPage);
+    activityScope_->setObjectName("activityScope");
+    activityAll_ = new QPushButton("查看整个会话", activityPage);
+    activityAll_->setObjectName("activityShowAll");
+    activityAll_->setProperty("ghost", true);
+    activityAll_->setProperty("small", true);
+    activityAll_->hide();
+    activityHeader->addWidget(activityScope_);
+    activityHeader->addStretch();
+    activityHeader->addWidget(activityAll_);
+    activityLayout->addLayout(activityHeader);
+    activity_ = reader("activityText", activityPage);
+    activityLayout->addWidget(activity_, 1);
+    tabs_->addTab(activityPage, "计划与工具");
+    connect(activityAll_, &QPushButton::clicked, this, [this] { showActivity(0); });
     layout->addWidget(tabs_, 1);
 
     connect(refreshButton, &QPushButton::clicked, this, &ReviewPanel::refresh);
@@ -341,6 +358,7 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
 void ReviewPanel::bind(const QString &id)
 {
     id_ = id;
+    activityTurn_ = 0;
     review_ = {};
     ++refreshSequence_;
     ++fileSequence_;
@@ -488,21 +506,53 @@ void ReviewPanel::updateActivity()
     if (tabs_->currentIndex() != 2)
         return;
 
+    const auto appendTools = [](QStringList &lines, const QJsonArray &tools) {
+        for (const auto &entry : tools) {
+            const auto item = entry.toObject();
+            const auto state = item.value("status").toString();
+            const auto status = state == "completed" ? QString("完成") : state == "in_progress" ? QString("执行中") :
+                                state == "failed" ? QString("失败") : state == "pending" ? QString("等待") : state;
+            lines << item.value("title").toString() + (status.isEmpty() ? QString() : " · " + status);
+        }
+    };
+    const Message *focused = nullptr;
+    if (thread && activityTurn_ > 0) {
+        qsizetype turn = 0;
+        for (const auto &message : thread->messages) {
+            if (message.role == "assistant" && ++turn == activityTurn_) {
+                if (!message.tools.isEmpty())
+                    focused = &message;
+                break;
+            }
+        }
+    }
+    if (!focused)
+        activityTurn_ = 0;
+    activityScope_->setText(focused ? QString("第 %1 轮 · 工具操作").arg(activityTurn_) : "本会话");
+    activityAll_->setVisible(focused != nullptr);
     QStringList lines;
-    if (thread) {
+    if (focused) {
+        appendTools(lines, focused->tools);
+    } else if (thread) {
+        if (!thread->plan.isEmpty())
+            lines << "会话计划";
         for (const auto &entry : thread->plan) {
             const auto item = entry.toObject();
             const auto status = item.value("status").toString();
             const auto symbol = status == "completed" ? QString("✓") : status == "in_progress" ? QString("→") : QString("·");
             lines << symbol + "  " + item.value("content").toString();
         }
-        if (!lines.isEmpty())
-            lines << "";
+        qsizetype turn = 0;
         for (const auto &message : thread->messages) {
-            for (const auto &entry : message.tools) {
-                const auto item = entry.toObject();
-                lines << item.value("title").toString() + " · " + item.value("status").toString();
-            }
+            if (message.role != "assistant")
+                continue;
+            ++turn;
+            if (message.tools.isEmpty())
+                continue;
+            if (!lines.isEmpty())
+                lines << "";
+            lines << QString("第 %1 轮 · 工具操作").arg(turn);
+            appendTools(lines, message.tools);
         }
     }
     const auto next = lines.join('\n');
@@ -545,9 +595,13 @@ void ReviewPanel::updateTheme()
     highlighter_->rehighlight();
 }
 
-void ReviewPanel::showActivity()
+void ReviewPanel::showActivity(qsizetype turn)
 {
-    tabs_->setCurrentIndex(2);
+    activityTurn_ = turn;
+    if (tabs_->currentIndex() != 2)
+        tabs_->setCurrentIndex(2);
+    else
+        updateActivity();
 }
 
 void ReviewPanel::findReference()

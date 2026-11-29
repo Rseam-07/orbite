@@ -1632,6 +1632,82 @@ private slots:
         QVERIFY(reopened.thread(id)->draft.empty());
     }
 
+    void transcriptToolLinkScopesActivityToOneReply()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/source";
+        const auto other = root + "/other";
+        QVERIFY(QDir().mkdir(workspace) && QDir().mkdir(other));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        auto *activity = window.findChild<QPlainTextEdit *>("activityText");
+        auto *scope = window.findChild<QLabel *>("activityScope");
+        auto *showAll = window.findChild<QPushButton *>("activityShowAll");
+        QVERIFY(transcript && activity && scope && showAll);
+        const auto links = [&] {
+            QList<QUrl> found;
+            for (auto block = transcript->document()->begin(); block.isValid(); block = block.next()) {
+                for (auto it = block.begin(); !it.atEnd(); ++it) {
+                    const auto href = it.fragment().charFormat().anchorHref();
+                    if (href.startsWith("orbite:activity-") && !found.contains(QUrl(href)))
+                        found.append(QUrl(href));
+                }
+            }
+            return found;
+        };
+        controller.setDraft(id, {"activity first", {}});
+        controller.send(id);
+        QTRY_COMPARE_WITH_TIMEOUT(links().size(), 1, 6000);
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_COMPARE_WITH_TIMEOUT(links().size(), 2, 6000);
+        const auto initial = links();
+        QVERIFY(!activity->isVisible());
+        transcript->anchorClicked(QUrl("orbite:activity-forged"));
+        QVERIFY(!activity->isVisible());
+        transcript->anchorClicked(initial.first());
+        QVERIFY(activity->isVisible() && showAll->isVisible());
+        QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
+        QCOMPARE(activity->toPlainText(), "Earlier fixture tool · 完成");
+
+        controller.setDraft(id, {"steering text", {}});
+        controller.steer(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("steering text"), 6000);
+        QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
+        QCOMPARE(activity->toPlainText(), "Earlier fixture tool · 完成");
+        showAll->click();
+        QCOMPARE(scope->text(), "本会话");
+        QVERIFY(!showAll->isVisible());
+        QTRY_VERIFY(activity->toPlainText().contains("Later fixture tool · 完成"));
+        QVERIFY(activity->toPlainText().contains("会话计划"));
+        QVERIFY(activity->toPlainText().contains("Earlier fixture tool"));
+        transcript->anchorClicked(links().last());
+        QCOMPARE(scope->text(), "第 2 轮 · 工具操作");
+        QCOMPARE(activity->toPlainText(), "Later fixture tool · 完成");
+        controller.stop(id);
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+
+        window.openPath(other);
+        QVERIFY(window.currentId() != id);
+        QCOMPARE(scope->text(), "本会话");
+        QVERIFY(activity->toPlainText().isEmpty());
+        transcript->anchorClicked(initial.first());
+        QVERIFY(activity->toPlainText().isEmpty() && !showAll->isVisible());
+    }
+
     void droppedFolderCanBeReadFromTheIsolatedConversation()
     {
         QTemporaryDir temp;

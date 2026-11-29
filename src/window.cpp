@@ -1333,9 +1333,11 @@ Window::Window(Controller &controller)
     connect(modelMenu_, &QMenu::aboutToShow, this, &Window::buildModelMenu);
     connect(effortMenu_, &QMenu::aboutToShow, this, &Window::buildEffortMenu);
     connect(transcript_, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-        if (url == QUrl("orbite:activity")) {
-            displayReview(true);
-            review_->showActivity();
+        const auto turn = transcriptId_ == current_ ? transcriptActivityLinks_.value(url.toString()) : 0;
+        if (turn > 0) {
+            if (review_->isHidden())
+                displayReview(true);
+            review_->showActivity(turn);
         } else if (url == QUrl("orbite:older")) {
             transcriptLimit_ += 120;
             renderTranscript();
@@ -1903,6 +1905,7 @@ void Window::renderTranscript()
     const bool atEnd = !same || range->maximum() - previousPosition <= 28;
     transcriptId_ = current_;
     transcriptAttachmentLinks_.clear();
+    transcriptActivityLinks_.clear();
     if (!thread) {
         transcript_->clear();
         return;
@@ -1927,8 +1930,13 @@ void Window::renderTranscript()
     const auto first = qMax<qsizetype>(0, thread->messages.size() - transcriptLimit_);
     if (first > 0)
         cursor.insertHtml(QString("<a href='orbite:older' style='color:%1'>显示更早的消息</a>").arg(c.accent.name()));
+    // Steering inserts non-assistant rows before the live response.
+    qsizetype turn = std::count_if(thread->messages.cbegin(), thread->messages.cbegin() + first,
+                                   [](const Message &message) { return message.role == "assistant"; });
     for (auto index = first; index < thread->messages.size(); ++index) {
         const auto &message = thread->messages[index];
+        if (message.role == "assistant")
+            ++turn;
         if (message.role == "assistant" && message.text.isEmpty() && message.tools.isEmpty())
             continue;
         if (message.role == "user" || message.role == "steer") {
@@ -1975,10 +1983,12 @@ void Window::renderTranscript()
         } else {
             cursor.insertText(message.text, base);
         }
-        if (!message.tools.isEmpty()) {
+        if (message.role == "assistant" && !message.tools.isEmpty()) {
             cursor.insertBlock(paragraph, base);
-            cursor.insertHtml(QString("<a href='orbite:activity' style='color:%1; text-decoration:none; font-size:10pt'>"
-                                      "›  %2 项工具操作</a>").arg(c.muted.name()).arg(message.tools.size()));
+            const auto link = "orbite:activity-" + newId();
+            transcriptActivityLinks_.insert(link, turn);
+            cursor.insertHtml(QString("<a href='%1' style='color:%2; text-decoration:none; font-size:10pt'>"
+                                      "›  %3 项工具操作</a>").arg(link, c.muted.name()).arg(message.tools.size()));
         }
     }
     const auto run = controller_.runtime(current_);
