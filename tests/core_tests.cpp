@@ -225,7 +225,8 @@ private slots:
         }));
         QVERIFY(copied > 0 && copied < content.size());
         QCOMPARE(batchesDuringCopy, 2);
-        QCOMPARE(entries(), sentDirs);
+        // Windows may keep the removed name in a directory listing briefly.
+        QTRY_COMPARE_WITH_TIMEOUT(entries(), sentDirs, 2000);
 
         AttachmentBatch survivingResult;
         {
@@ -236,7 +237,7 @@ private slots:
         // A discarded async result might be the last owner; it was never committed.
         QVERIFY(QFileInfo::exists(survivingResult.files.first().path));
         survivingResult = {};
-        QCOMPARE(entries(), sentDirs);
+        QTRY_COMPARE_WITH_TIMEOUT(entries(), sentDirs, 2000);
 
         QFile input(original);
         QFile sent(sentPath + "/1/source.txt");
