@@ -2,6 +2,16 @@
 
 Use this for the first Qt release with macOS, Windows and Linux downloads. The existing macOS-only beta and its release notes are unchanged. A green PR build is not a public release.
 
+## Release rehearsal
+
+The Qt workflow gathers Windows, Ubuntu, and both macOS packages from the same
+successful run and verifies each package against its checksum. It also checks the
+corresponding Qt/ICU archives shipped by the CI jobs and emits a manifest that
+records the exact source and the verified downloads. This read-only job does not
+create a tag or make a GitHub Release. The manifest describes CI candidates, not
+accepted release assets; the final tagged build and clean-desktop review are
+still required.
+
 ## Candidate evidence
 
 - Build every asset from the same tagged source and record the exact Qt patch version, toolchain and target architecture per platform. Publish checksums of the actual downloads, not of intermediate CI archives.

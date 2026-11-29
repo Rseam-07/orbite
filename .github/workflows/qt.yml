@@ -307,3 +307,26 @@ jobs:
             ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.2-windows-x64.zip
             ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.2-windows-x64.zip.sha256
             ${{ runner.temp }}/Orbite Windows Packaging QA/qtbase-everywhere-src-6.8.3.tar.xz
+
+  release-rehearsal:
+    name: Verify all Qt release files together (no publish)
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Gather this run's four tested platform artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Orbite-0.8.0-beta.2-*
+          path: release-inputs
+      - name: Verify file sets and checksums
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/verify-release-assets.py release-inputs release-rehearsal --version 0.8.0-beta.2
+      - name: Retain the verification manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Qt-release-rehearsal-manifest
+          retention-days: 7
+          if-no-files-found: error
+          path: release-rehearsal/
