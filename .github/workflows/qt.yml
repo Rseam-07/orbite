@@ -237,8 +237,10 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
           $testExit = $LASTEXITCODE
           if ($testExit -ne 0) {
-            if (Test-Path -LiteralPath build/orbite-desktop-test.log) {
-              Get-Content -Encoding utf8 -LiteralPath build/orbite-desktop-test.log
+            foreach ($testLog in @('build/orbite-core-test.log', 'build/orbite-desktop-test.log', 'build/Testing/Temporary/LastTest.log')) {
+              if (Test-Path -LiteralPath $testLog) {
+                Get-Content -Encoding utf8 -LiteralPath $testLog
+              }
             }
             exit $testExit
           }
