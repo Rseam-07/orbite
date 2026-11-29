@@ -46,7 +46,7 @@ private:
     void rebuildNavigation();
     void syncThread();
     void scheduleTranscript();
-    void renderTranscript();
+    void renderTranscript(bool prepend = false);
     void paintApprovals(const Runtime &run);
     void appendFiles(const QStringList &paths, const QImage &image);
     void chooseAttachment(bool folder);
@@ -73,7 +73,11 @@ private:
     QString transcriptId_;
     QMap<QString, QString> transcriptAttachmentLinks_;
     QMap<QString, qsizetype> transcriptActivityLinks_;
-    qsizetype transcriptLimit_ = 120;
+    static constexpr qsizetype transcriptPageSize_ = 120;
+    qsizetype transcriptLimit_ = transcriptPageSize_;
+    qsizetype transcriptFirst_ = 0;
+    qsizetype transcriptFirstMessage_ = -1;
+    int transcriptFirstPosition_ = 0;
     int sidebarWidth_ = 222;
     QString reviewId_;
     bool transcriptDeferred_ = false;

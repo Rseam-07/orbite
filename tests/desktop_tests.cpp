@@ -1705,6 +1705,75 @@ private slots:
         QVERIFY(!latest->isVisible());
     }
 
+    void longTranscriptKeepsTheSameMessageWhenLoadingEarlierHistory()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/long-history";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        QString id;
+        {
+            Controller seed(profile, fixture);
+            const auto project = seed.openProject(workspace);
+            id = seed.newThread(project);
+            auto thread = *seed.thread(id);
+            for (int i = 1; i <= 70; ++i) {
+                thread.messages.append({"user", QString("Historical marker [%1]").arg(i), {}, {}});
+                thread.messages.append({"assistant", "A completed check.", {}, {}});
+            }
+            profile.save(thread);
+        }
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        auto *latest = window.findChild<QPushButton *>("transcriptLatest");
+        QVERIFY(transcript && latest);
+        auto *scroll = transcript->verticalScrollBar();
+        QTRY_VERIFY(transcript->toPlainText().contains("显示更早的消息"));
+        scroll->setValue(0);
+        const auto marker = QString("Historical marker [11]");
+        const auto yFor = [&](const QString &text) {
+            const auto found = transcript->document()->find(text);
+            return found.isNull() ? -99999 : transcript->cursorRect(found).top();
+        };
+        const int before = yFor(marker);
+        QVERIFY(before >= 0 && before < transcript->viewport()->height());
+        QVERIFY(yFor("Historical marker [10]") < 0);
+
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+        QCOMPARE(yFor(marker), before);
+        QVERIFY(latest->isVisible());
+
+        transcript->anchorClicked(QUrl("orbite:older"));
+        QVERIFY(!transcript->toPlainText().contains("显示更早的消息"));
+        QVERIFY(transcript->toPlainText().contains("Historical marker [1]"));
+        QVERIFY(scroll->value() > 0);
+        // Real message geometry, not just the scrollbar value, is the anchor.
+        QVERIFY(qAbs(yFor(marker) - before) <= 4);
+        QVERIFY(latest->isVisible());
+        QTest::mouseClick(latest, Qt::LeftButton);
+        QCOMPARE(scroll->value(), scroll->maximum());
+        QVERIFY(!latest->isVisible());
+        controller.setDraft(id, {"follow the newest output", {}});
+        controller.steer(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("收到补充"), 6000);
+        QCOMPARE(scroll->value(), scroll->maximum());
+        controller.stop(id);
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+    }
+
     void transcriptToolLinkScopesActivityToOneReply()
     {
         QTemporaryDir temp;

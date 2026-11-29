@@ -1264,7 +1264,7 @@ Window::Window(Controller &controller)
 
     transcriptTimer_.setSingleShot(true);
     transcriptTimer_.setInterval(64);
-    connect(&transcriptTimer_, &QTimer::timeout, this, &Window::renderTranscript);
+    connect(&transcriptTimer_, &QTimer::timeout, this, [this] { renderTranscript(); });
     connect(open, &QPushButton::clicked, this, &Window::chooseProject);
     connect(homeButton_, &QPushButton::clicked, this, &Window::showHome);
     connect(sideNew, &QPushButton::clicked, this, &Window::createSession);
@@ -1383,10 +1383,8 @@ Window::Window(Controller &controller)
             if (review_->isHidden())
                 displayReview(true);
             review_->showActivity(turn);
-        } else if (url == QUrl("orbite:older")) {
-            transcriptLimit_ += 120;
-            renderTranscript();
-            transcript_->verticalScrollBar()->setValue(0);
+        } else if (url == QUrl("orbite:older") && transcriptId_ == current_ && transcriptFirst_ > 0) {
+            renderTranscript(true);
         } else if (transcriptId_ == current_) {
             const auto batch = transcriptAttachmentLinks_.value(url.toString());
             if (batch.isEmpty())
@@ -1834,7 +1832,7 @@ void Window::syncThread()
     const bool changed = stageId_ != current_;
     stageId_ = current_;
     if (changed)
-        transcriptLimit_ = 120;
+        transcriptLimit_ = transcriptPageSize_;
     if (input_->toPlainText() != thread->draft.text) {
         const QSignalBlocker guard(input_);
         input_->setPlainText(thread->draft.text);
@@ -1934,20 +1932,31 @@ void Window::scheduleTranscript()
         transcriptTimer_.start();
 }
 
-void Window::renderTranscript()
+void Window::renderTranscript(bool prepend)
 {
     const auto *thread = controller_.thread(current_);
     const auto range = transcript_->verticalScrollBar();
     const int previousPosition = range->value();
     const bool same = current_ == transcriptId_;
-    if (same && transcript_->textCursor().hasSelection()) {
+    if (!prepend && same && transcript_->textCursor().hasSelection()) {
         transcriptDeferred_ = true;
         if (review_->isVisible())
             review_->updateActivity();
         return;
     }
     transcriptDeferred_ = false;
-    const bool atEnd = !same || static_cast<Transcript *>(transcript_)->following();
+    const bool atEnd = !same || (!prepend && static_cast<Transcript *>(transcript_)->following());
+    const auto previousFirst = transcriptFirst_;
+    const auto anchorMessage = same && prepend ? transcriptFirstMessage_ : -1;
+    int anchorY = 0;
+    if (anchorMessage >= 0) {
+        QTextCursor anchor(transcript_->document());
+        anchor.setPosition(transcriptFirstPosition_);
+        anchorY = transcript_->cursorRect(anchor).top();
+    }
+    transcriptFirst_ = 0;
+    transcriptFirstMessage_ = -1;
+    transcriptFirstPosition_ = 0;
     transcriptId_ = current_;
     transcriptAttachmentLinks_.clear();
     transcriptActivityLinks_.clear();
@@ -1972,7 +1981,25 @@ void Window::renderTranscript()
             cursor.insertHtml(QString("<span style='color:%1'>恢复会话以加载正文。</span>").arg(c.muted.name()));
     }
 
-    const auto first = qMax<qsizetype>(0, thread->messages.size() - transcriptLimit_);
+    auto first = qMax<qsizetype>(0, thread->messages.size() - transcriptLimit_);
+    if (same && prepend) {
+        first = qMax<qsizetype>(0, previousFirst - transcriptPageSize_);
+        transcriptLimit_ = qMax(transcriptLimit_, thread->messages.size() - first);
+    } else if (same && !atEnd) {
+        // Retain the loaded prefix while reading. Appended turns must not
+        // evict a message above the viewport and change what a pixel offset means.
+        first = qMin(first, previousFirst);
+    }
+    transcriptFirst_ = first;
+    int anchorPosition = -1;
+    const auto markMessage = [&](qsizetype index, int position) {
+        if (transcriptFirstMessage_ < 0) {
+            transcriptFirstMessage_ = index;
+            transcriptFirstPosition_ = position;
+        }
+        if (index == anchorMessage)
+            anchorPosition = position;
+    };
     if (first > 0)
         cursor.insertHtml(QString("<a href='orbite:older' style='color:%1'>显示更早的消息</a>").arg(c.accent.name()));
     // Steering inserts non-assistant rows before the live response.
@@ -1992,6 +2019,7 @@ void Window::renderTranscript()
             bubble.setPadding(13);
             auto *frame = cursor.insertFrame(bubble);
             auto inside = frame->firstCursorPosition();
+            markMessage(index, inside.position());
             inside.insertText(message.role == "steer" ? "你 · 补充" : "你", labelStyle);
             QTextBlockFormat body;
             body.setTopMargin(5);
@@ -2018,6 +2046,7 @@ void Window::renderTranscript()
         heading.setTopMargin(13);
         heading.setBottomMargin(5);
         cursor.insertBlock(heading, labelStyle);
+        markMessage(index, cursor.position());
         cursor.insertText(message.role == "assistant" ? "Antigravity" : "会话状态", labelStyle);
         QTextBlockFormat paragraph;
         paragraph.setBottomMargin(5);
@@ -2046,7 +2075,14 @@ void Window::renderTranscript()
         cursor.insertBlock();
         cursor.insertHtml(QString("<span style='color:%1'>Antigravity 正在处理…</span>").arg(c.muted.name()));
     }
-    range->setValue(atEnd ? range->maximum() : previousPosition);
+    if (anchorPosition >= 0) {
+        QTextCursor anchor(document);
+        anchor.setPosition(anchorPosition);
+        const int newY = transcript_->cursorRect(anchor).top();
+        range->setValue(range->value() + newY - anchorY);
+    } else {
+        range->setValue(atEnd ? range->maximum() : previousPosition);
+    }
     if (review_->isVisible())
         review_->updateActivity();
 }
