@@ -48,6 +48,7 @@ private:
     void paintApprovals(const Runtime &run);
     void appendFiles(const QStringList &paths, const QImage &image);
     void chooseAttachment(bool folder);
+    void replaceAttachment(const QString &id, const QString &path, bool folder);
     void renderFiles(const Draft &draft);
     void buildModelMenu();
     void buildEffortMenu();

@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QUrl>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -237,6 +238,26 @@ int main(int argc, char **argv)
                     continue;
                 }
                 say(session, QString::fromUtf8(first.read(64)) + " | " + QString::fromUtf8(second.read(64)));
+                result(id, {{"stopReason", "end_turn"}});
+            } else if (text.startsWith("Read recovered fixture attachments")) {
+                const auto stage = QDir(cwd).canonicalPath() + "/.orbit-attachments/";
+                QStringList values;
+                for (qsizetype i = 1; i < blocks.size(); ++i) {
+                    const auto block = blocks.at(i).toObject();
+                    const QUrl uri(block.value("uri").toString());
+                    const auto path = QFileInfo(uri.toLocalFile()).canonicalFilePath();
+                    QFile file(path);
+                    if (block.value("type") != "resource_link" || !uri.isLocalFile() ||
+                        !path.startsWith(stage) || !file.open(QIODevice::ReadOnly))
+                        break;
+                    values << QString::fromUtf8(file.read(64));
+                }
+                if (blocks.size() != 3 || values.size() != 2) {
+                    write({{"id", id}, {"error", QJsonObject{{"code", -32602},
+                           {"message", "Expected two readable staged resource links"}}}});
+                    continue;
+                }
+                say(session, values.join(" | "));
                 result(id, {{"stopReason", "end_turn"}});
             } else if (text.startsWith("为 Atlas")) {
                 running = id;

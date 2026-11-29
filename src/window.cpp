@@ -1302,10 +1302,10 @@ void Window::syncThread()
     composer_->setAcceptDrops(editable);
     input_->setEnabled(editable);
     add_->setEnabled(editable);
-    if (displayedFiles_ != thread->draft.files || changed)
+    if (displayedFiles_ != thread->draft.files || changed ||
+        (lastPhase_ == Phase::Preparing && run.phase != Phase::Preparing))
         renderFiles(thread->draft);
-    if (files_->isVisible())
-        files_->setEnabled(editable);
+    files_->setEnabled(editable);
     {
         const QSignalBlocker guard(isolated_);
         if (isolated_->isChecked() != thread->isolated) {
@@ -1562,6 +1562,45 @@ void Window::chooseAttachment(bool folder)
     }
 }
 
+void Window::replaceAttachment(const QString &id, const QString &path, bool folder)
+{
+    const auto *thread = controller_.thread(id);
+    if (id != current_ || !thread || !input_->isEnabled() || !thread->draft.files.contains(path))
+        return;
+    const auto parent = QFileInfo(path).absolutePath();
+    const auto start = QFileInfo(parent).isDir() ? parent : controller_.projects().value(project_).root;
+    auto *picker = new QFileDialog(this, folder ? "替换为文件夹" : "替换为文件", start);
+    picker->setObjectName("replaceAttachmentPicker");
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    picker->setFileMode(folder ? QFileDialog::Directory : QFileDialog::ExistingFile);
+    picker->setOption(QFileDialog::ShowDirsOnly, folder);
+    connect(picker, &QFileDialog::accepted, this, [this, picker, id, path, folder] {
+        const auto *thread = controller_.thread(id);
+        if (id != current_ || !thread || !input_->isEnabled() || !thread->draft.files.contains(path))
+            return;
+        const auto selection = picker->selectedFiles();
+        if (selection.size() != 1)
+            return;
+        action([&] {
+            const auto replacement = describeAttachment(selection.first());
+            if (replacement.directory != folder)
+                throw Failure("请选择与所用菜单项一致的文件或文件夹。");
+            auto draft = thread->draft;
+            const auto index = draft.files.indexOf(path);
+            if (replacement.path != path && draft.files.contains(replacement.path))
+                throw Failure("草稿已包含这个来源。");
+            if (replacement.path == path) {
+                renderFiles(draft);
+            } else {
+                draft.files[index] = replacement.path;
+                controller_.setDraft(id, draft);
+            }
+            input_->setFocus(Qt::OtherFocusReason);
+        });
+    });
+    picker->open();
+}
+
 void Window::renderFiles(const Draft &draft)
 {
     displayedFiles_ = draft.files;
@@ -1583,7 +1622,9 @@ void Window::renderFiles(const Draft &draft)
         const auto key = name.toCaseFolded();
         const auto paths = groups.value(key);
         const bool ambiguous = paths.size() > 1;
-        const auto kind = info.isDir() ? QStringLiteral("文件夹") : QStringLiteral("文件");
+        const bool stale = info.isSymLink() || (!info.isDir() && !info.isFile());
+        const auto kind = stale ? QStringLiteral("失效附件") :
+                          info.isDir() ? QStringLiteral("文件夹") : QStringLiteral("文件");
         auto *chip = button({}, files_);
         chip->setObjectName("stagedAttachment");
         if (ambiguous) {
@@ -1610,13 +1651,17 @@ void Window::renderFiles(const Draft &draft)
         } else {
             chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 72) + " ×");
         }
+        if (stale)
+            chip->setText("失效 · " + chip->text());
         chip->setProperty("small", true);
+        chip->setProperty("staleAttachment", stale);
         setLineIcon(chip, info.isDir() ? Icon::Folder : Icon::Attachment);
         chip->setIconSize({13, 13});
         const auto source = QDir::toNativeSeparators(path);
-        chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, ambiguous ? source : name));
+        chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, ambiguous || stale ? source : name));
         chip->setToolTip(QStringLiteral("%1：%2\n点击从草稿移除，不删除原件；右键可打开来源目录。")
-                             .arg(kind, source));
+                             .arg(kind, source) +
+                         (stale ? QStringLiteral("\n此来源已移动或不可用，可从右键菜单替换。") : QString()));
         chip->setContextMenuPolicy(Qt::CustomContextMenu);
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
@@ -1634,6 +1679,12 @@ void Window::renderFiles(const Draft &draft)
                 this->info("无法打开附件的来源目录。");
         });
         reveal->setObjectName("openAttachmentSource");
+        auto *replaceFile = sourceMenu->addAction("替换为文件…", this,
+                                                  [this, id, path] { replaceAttachment(id, path, false); });
+        replaceFile->setObjectName("replaceAttachmentFile");
+        sourceMenu->addAction("替换为文件夹…", this, [this, id, path] { replaceAttachment(id, path, true); })
+            ->setObjectName("replaceAttachmentFolder");
+        sourceMenu->addSeparator();
         sourceMenu->addAction("从草稿移除", chip, &QPushButton::click);
         connect(chip, &QWidget::customContextMenuRequested, this,
                 [chip, sourceMenu](const QPoint &point) { sourceMenu->popup(chip->mapToGlobal(point)); });

@@ -18,6 +18,7 @@
 #include <QMimeData>
 #include <QTabWidget>
 #include <QFile>
+#include <QFileDialog>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -794,6 +795,90 @@ private slots:
         QCOMPARE(remaining.size(), 1);
         QVERIFY(!remaining[0]->text().contains(" · "));
         QCOMPARE(remaining[0]->accessibleName(), "移除文件：README.txt");
+    }
+
+    void movedAttachmentCanBeReplacedWithoutLosingTheDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/project";
+        const auto left = root + "/资料一/source.txt";
+        const auto right = root + "/资料二/source.txt";
+        const auto moved = root + "/移动后/source.txt";
+        QVERIFY(QDir().mkpath(project));
+        QVERIFY(QDir().mkpath(QFileInfo(moved).absolutePath()));
+        for (const auto &entry : QList<QPair<QString, QByteArray>>{
+                 {left, "left-original"}, {right, "right-recovered"}}) {
+            QVERIFY(QDir().mkpath(QFileInfo(entry.first).absolutePath()));
+            QFile file(entry.first);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(entry.second), qint64(entry.second.size()));
+        }
+        Profile profile(root + "/profile");
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(project);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        const QString prompt = "Read recovered fixture attachments";
+        controller.setDraft(id, {prompt, {left, right}});
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        QVERIFY(frame && send && send->isEnabled());
+        QVERIFY(QFile::rename(right, moved));
+        QSignalSpy notices(&controller, &Controller::statusMessage);
+        QTest::mouseClick(send, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
+            return args.value(0).toString().contains("无法添加此附件");
+        }), 6000);
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
+        QCOMPARE(controller.thread(id)->draft.text, prompt);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(QDir(project + "/.orbit-attachments").entryList({"turn-*"}, QDir::Dirs).isEmpty());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        const auto chips = frame->findChildren<QPushButton *>("stagedAttachment");
+        QCOMPARE(chips.size(), 2);
+        QVERIFY(!chips[0]->property("staleAttachment").toBool());
+        QVERIFY(chips[1]->property("staleAttachment").toBool());
+        QVERIFY(chips[1]->accessibleName().contains(QDir::toNativeSeparators(right)));
+        auto *chooseFile = chips[1]->findChild<QAction *>("replaceAttachmentFile");
+        auto *chooseFolder = chips[1]->findChild<QAction *>("replaceAttachmentFolder");
+        QVERIFY(chooseFile && chooseFolder);
+        chooseFolder->trigger();
+        auto *picker = window.findChild<QFileDialog *>("replaceAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->fileMode(), QFileDialog::Directory);
+        picker->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
+
+        chooseFile->trigger();
+        picker = window.findChild<QFileDialog *>("replaceAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->fileMode(), QFileDialog::ExistingFile);
+        picker->selectFile(moved);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QTRY_COMPARE(controller.thread(id)->draft.files,
+                     (QStringList{left, QFileInfo(moved).canonicalFilePath()}));
+        QCOMPARE(controller.thread(id)->draft.text, prompt);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(send->isEnabled());
+        QTest::mouseClick(send, Qt::LeftButton);
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(transcript);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("left-original | right-recovered"), 9000);
+        QVERIFY(controller.thread(id)->draft.empty());
+        QVERIFY(QFileInfo::exists(left) && QFileInfo::exists(moved) && !QFileInfo::exists(right));
+        controller.stopAll();
     }
 
     void droppedFolderCanBeReadFromTheIsolatedConversation()
