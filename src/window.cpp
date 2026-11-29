@@ -975,6 +975,13 @@ Window::Window(Controller &controller)
     fileGrid->setContentsMargins(3, 0, 3, 0);
     fileGrid->setSpacing(4);
     composerLayout->addWidget(files_);
+    undoAttachment_ = button("撤销移除附件", composer_);
+    undoAttachment_->setObjectName("undoAttachmentRemoval");
+    undoAttachment_->setProperty("ghost", true);
+    undoAttachment_->setProperty("small", true);
+    undoAttachment_->hide();
+    composerLayout->addWidget(undoAttachment_, 0, Qt::AlignLeft);
+    connect(undoAttachment_, &QPushButton::clicked, this, &Window::restoreRemovedAttachment);
     auto *edit = new ComposerEdit(composer_);
     edit->setObjectName("composerEdit");
     edit->setAccessibleName("消息输入");
@@ -1756,6 +1763,13 @@ void Window::syncThread()
     moreButton_->setVisible(thread || !project_.isEmpty());
     homeButton_->setChecked(current_.isEmpty() && project_.isEmpty());
 
+    if (removedAttachment_ &&
+        (!thread || current_ != removedAttachment_->thread || thread->archived ||
+         run.phase == Phase::Preparing || thread->draft.files != removedAttachment_->remaining ||
+         thread->messages.size() != removedAttachment_->messageCount))
+        removedAttachment_.reset();
+    undoAttachment_->setVisible(removedAttachment_.has_value());
+
     if (!thread) {
         static_cast<ComposerEdit *>(input_)->setWorkspace({}, {});
         pages_->setCurrentIndex(0);
@@ -2190,17 +2204,47 @@ void Window::renderFiles(const Draft &draft)
         layout->addWidget(chip, index / 4, index % 4);
         ++index;
         connect(chip, &QPushButton::clicked, this, [this, id, path] {
-            if (id != current_)
+            const auto *thread = controller_.thread(id);
+            if (id != current_ || !thread || !input_->isEnabled())
                 return;
-            if (const auto *thread = controller_.thread(id)) {
-                auto draft = thread->draft;
-                draft.files.removeAll(path);
-                controller_.setDraft(id, draft);
-                input_->setFocus(Qt::OtherFocusReason);
-            }
+            auto draft = thread->draft;
+            const auto removedAt = draft.files.indexOf(path);
+            if (removedAt < 0)
+                return;
+            draft.files.removeAt(removedAt);
+            removedAttachment_ = RemovedAttachment{id, path, removedAt, draft.files, thread->messages.size()};
+            const auto name = QFileInfo(path).fileName();
+            const auto shortName = undoAttachment_->fontMetrics().elidedText(name, Qt::ElideMiddle, 180);
+            undoAttachment_->setText(QStringLiteral("撤销移除 · %1").arg(shortName));
+            undoAttachment_->setAccessibleName(QStringLiteral("撤销移除附件：%1").arg(QDir::toNativeSeparators(path)));
+            undoAttachment_->setToolTip(QDir::toNativeSeparators(path));
+            controller_.setDraft(id, draft);
+            input_->setFocus(Qt::OtherFocusReason);
         });
     }
     files_->setVisible(!draft.files.isEmpty());
+}
+
+void Window::restoreRemovedAttachment()
+{
+    if (!removedAttachment_ || !undoAttachment_->isVisible() || !input_->isEnabled())
+        return;
+    const auto removed = *removedAttachment_;
+    removedAttachment_.reset();
+    undoAttachment_->hide();
+    const auto *thread = controller_.thread(current_);
+    if (!thread || current_ != removed.thread || thread->archived ||
+        thread->draft.files != removed.remaining || thread->messages.size() != removed.messageCount)
+        return;
+    action([&] {
+        const auto file = describeAttachment(removed.path);
+        if (file.path != removed.path)
+            throw Failure("附件来源已变更，请重新选择。");
+        auto draft = thread->draft;
+        draft.files.insert(removed.index, removed.path);
+        controller_.setDraft(current_, draft);
+    });
+    input_->setFocus(Qt::OtherFocusReason);
 }
 
 void Window::buildModelMenu()

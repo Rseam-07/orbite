@@ -4,6 +4,7 @@
 
 #include <QMainWindow>
 #include <QTimer>
+#include <optional>
 
 class QAction;
 class QCheckBox;
@@ -51,6 +52,7 @@ private:
     void chooseAttachment(bool folder);
     void replaceAttachment(const QString &id, const QString &path, bool folder);
     void renderFiles(const Draft &draft);
+    void restoreRemovedAttachment();
     void buildModelMenu();
     void buildEffortMenu();
     void buildCommandMenu();
@@ -77,6 +79,14 @@ private:
     Phase lastPhase_ = Phase::Offline;
     QTimer transcriptTimer_;
     QStringList displayedFiles_;
+    struct RemovedAttachment {
+        QString thread;
+        QString path;
+        qsizetype index;
+        QStringList remaining;
+        qsizetype messageCount;
+    };
+    std::optional<RemovedAttachment> removedAttachment_;
     QStringList permissionKeys_;
     QMap<QString, Permission> shownPermissions_;
     QTreeWidget *nav_ = nullptr;
@@ -99,6 +109,7 @@ private:
     QFrame *composer_ = nullptr;
     QPlainTextEdit *input_ = nullptr;
     QWidget *files_ = nullptr;
+    QPushButton *undoAttachment_ = nullptr;
     QPushButton *isolated_ = nullptr;
     QPushButton *add_ = nullptr;
     QPushButton *send_ = nullptr;

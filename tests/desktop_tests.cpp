@@ -1361,6 +1361,78 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
+    void removedAttachmentCanBeRestoredOnlyToItsUnsentDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/source";
+        const auto other = root + "/other";
+        QVERIFY(QDir().mkdir(workspace) && QDir().mkdir(other));
+        const auto file = workspace + "/first.txt";
+        const auto folder = workspace + "/second";
+        QVERIFY(QDir().mkdir(folder));
+        QFile data(file);
+        QVERIFY(data.open(QIODevice::WriteOnly));
+        QCOMPARE(data.write("fixture"), 7);
+        data.close();
+        const QStringList selected{QFileInfo(file).canonicalFilePath(), QFileInfo(folder).canonicalFilePath()};
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *undo = window.findChild<QPushButton *>("undoAttachmentRemoval");
+        QVERIFY(editor && undo);
+        auto visibleChip = [&](const QString &name) -> QPushButton * {
+            for (auto *chip : window.findChildren<QPushButton *>("stagedAttachment")) {
+                if (chip->isVisible() && chip->accessibleName().contains(name))
+                    return chip;
+            }
+            return nullptr;
+        };
+        controller.setDraft(id, {"initial draft", selected});
+        auto *first = visibleChip("first.txt");
+        QVERIFY(first);
+        first->click();
+        QVERIFY(undo->isVisible());
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{selected.last()});
+        editor->setPlainText("edited after removal");
+        undo->click();
+        QVERIFY(!undo->isVisible());
+        QCOMPARE(controller.thread(id)->draft.files, selected);
+        QCOMPARE(controller.thread(id)->draft.text, "edited after removal");
+
+        controller.setDraft(id, {"edited after removal", {selected.first()}});
+        first = visibleChip("first.txt");
+        QVERIFY(first);
+        first->click();
+        QVERIFY(undo->isVisible() && controller.thread(id)->draft.files.isEmpty());
+        undo->click();
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{selected.first()});
+
+        first = visibleChip("first.txt");
+        QVERIFY(first);
+        first->click();
+        QVERIFY(undo->isVisible());
+        controller.setDraft(id, {"edited after removal", {selected.last()}});
+        QVERIFY(!undo->isVisible());
+        auto *second = visibleChip("second");
+        QVERIFY(second);
+        second->click();
+        QVERIFY(undo->isVisible());
+        window.openPath(other);
+        QVERIFY(!undo->isVisible());
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        QVERIFY(!undo->isVisible());
+        QVERIFY(controller.thread(id)->draft.files.isEmpty());
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(QFileInfo::exists(file) && QFileInfo(folder).isDir());
+    }
+
     void sameNameAttachmentsCanBeDistinguishedAndRemovedIndependently()
     {
         QTemporaryDir temp;
