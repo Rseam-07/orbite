@@ -40,6 +40,7 @@ private:
     void chooseProject();
     void createSession();
     void showHome();
+    void switchSession();
     void selectThread(const QString &id);
     void rebuildNavigation();
     void syncThread();

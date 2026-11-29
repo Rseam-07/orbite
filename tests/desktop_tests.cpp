@@ -32,6 +32,7 @@
 #include <QTextBrowser>
 #include <QTextBlock>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QtTest>
 #include <algorithm>
@@ -638,6 +639,78 @@ private slots:
         QTRY_COMPARE(window.size(), QSize(1750, 1070));
         QTRY_VERIFY(area() > 7000000);
         roundtrip("oversize with sidebar hidden", false, true);
+    }
+
+    void quickSessionSwitchFiltersProjectsAndPreservesDrafts()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QDir root(temp.path());
+        QVERIFY(root.mkdir("alpha"));
+        QVERIFY(root.mkdir("beta"));
+        Profile profile(root.filePath("profile"));
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        auto *action = window.findChild<QAction *>("quickSwitchSession");
+        auto *sidebar = window.findChild<QAction *>("showProjectSidebar");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(action && sidebar && editor);
+        window.openPath(root.filePath("alpha"));
+        const auto alpha = window.currentId();
+        controller.rename(alpha, "设计评审");
+        editor->setPlainText("alpha draft");
+        window.openPath(root.filePath("beta"));
+        const auto beta = window.currentId();
+        controller.rename(beta, "设计评审");
+        editor->setPlainText("beta draft");
+        const auto archive = controller.newThread(controller.thread(beta)->project);
+        controller.rename(archive, "归档内容");
+        controller.setArchived(archive, true);
+        sidebar->setChecked(false);
+
+        auto nextDialog = [&](const auto &interact) {
+            bool seen = false;
+            QTimer::singleShot(0, &window, [&] {
+                auto *dialog = window.findChild<QDialog *>("sessionSwitcher");
+                if (!dialog)
+                    return;
+                auto *query = dialog->findChild<QLineEdit *>("sessionSwitchQuery");
+                auto *results = dialog->findChild<QTreeWidget *>("sessionSwitchResults");
+                // Ensure a failed assertion in the interaction cannot leave
+                // the test nested in the modal event loop.
+                const auto rejectOnFailure = qScopeGuard([&] {
+                    if (dialog->isVisible())
+                        dialog->reject();
+                });
+                QVERIFY(query && results);
+                seen = true;
+                interact(query, results);
+            });
+            action->trigger();
+            QVERIFY(seen);
+        };
+        nextDialog([](QLineEdit *query, QTreeWidget *results) {
+            QCOMPARE(results->topLevelItemCount(), 2);
+            query->setText("归档内容");
+            QCOMPARE(results->topLevelItemCount(), 0);
+            QTest::keyClick(query, Qt::Key_Return);
+            QVERIFY(query->isVisible());
+            QTest::keyClick(query, Qt::Key_Escape);
+        });
+        QCOMPARE(window.currentId(), beta);
+        QCOMPARE(editor->toPlainText(), "beta draft");
+
+        nextDialog([](QLineEdit *query, QTreeWidget *results) {
+            query->setText("ALPHA 设计");
+            QCOMPARE(results->topLevelItemCount(), 1);
+            QCOMPARE(results->currentItem()->text(1), "alpha");
+            QTest::keyClick(query, Qt::Key_Return);
+        });
+        QCOMPARE(window.currentId(), alpha);
+        QCOMPARE(editor->toPlainText(), "alpha draft");
+        QCOMPARE(controller.thread(beta)->draft.text, "beta draft");
+        QVERIFY(!sidebar->isChecked());
     }
 
     void reducedMotionKeepsWorkbenchNavigationImmediate()

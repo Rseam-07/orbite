@@ -1151,6 +1151,9 @@ Window::Window(Controller &controller)
             }
         }
     });
+    auto *switchSessionAction = viewMenu->addAction(
+        "快速切换会话…", QKeySequence(Qt::CTRL | Qt::Key_P), this, &Window::switchSession);
+    switchSessionAction->setObjectName("quickSwitchSession");
     viewMenu->addAction("搜索会话", QKeySequence(Qt::CTRL | Qt::Key_K), this, [this, showSidebar] {
         showSidebar->setChecked(true);
         search_->setFocus(Qt::ShortcutFocusReason);
@@ -1447,6 +1450,116 @@ void Window::showHome()
     project_.clear();
     selectThread({});
     rebuildNavigation();
+}
+
+void Window::switchSession()
+{
+    struct Entry {
+        QString id;
+        QString title;
+        QString workspace;
+        QString path;
+        QDateTime updated;
+    };
+    QList<Entry> entries;
+    for (const auto &thread : controller_.threads()) {
+        if (thread.archived)
+            continue;
+        const auto project = controller_.projects().value(thread.project);
+        if (!project.root.isEmpty())
+            entries.append({thread.id, thread.title, projectName(project), project.root, thread.updated});
+    }
+    std::sort(entries.begin(), entries.end(), [this](const Entry &a, const Entry &b) {
+        // Offer another recent session first; the current one is still searchable.
+        if ((a.id == current_) != (b.id == current_))
+            return b.id == current_;
+        return a.updated != b.updated ? a.updated > b.updated : a.id < b.id;
+    });
+
+    QDialog dialog(this);
+    dialog.setObjectName("sessionSwitcher");
+    dialog.setWindowTitle("快速切换会话");
+    dialog.resize(568, 348);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(18, 18, 18, 14);
+    layout->setSpacing(10);
+    auto *query = new QLineEdit(&dialog);
+    query->setObjectName("sessionSwitchQuery");
+    query->setAccessibleName("按会话名称或工作区搜索");
+    query->setPlaceholderText("搜索会话名称或工作区…");
+    layout->addWidget(query);
+
+    auto *results = new QTreeWidget(&dialog);
+    results->setObjectName("sessionSwitchResults");
+    results->setAccessibleName("匹配的会话");
+    results->setHeaderLabels({"会话", "工作区"});
+    results->setHeaderHidden(true);
+    results->setRootIsDecorated(false);
+    results->setUniformRowHeights(true);
+    results->header()->setStretchLastSection(false);
+    results->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    results->header()->setSectionResizeMode(1, QHeaderView::Interactive);
+    results->setColumnWidth(1, 145);
+    layout->addWidget(results, 1);
+    auto *hint = label({}, "caption", &dialog);
+    layout->addWidget(hint);
+    constexpr int maxRows = 80;
+    const auto refresh = [&] {
+        results->clear();
+        const auto tokens = query->text().simplified().split(' ', Qt::SkipEmptyParts);
+        int matches = 0;
+        for (const auto &entry : entries) {
+            const bool matched = std::all_of(tokens.cbegin(), tokens.cend(), [&](const QString &token) {
+                return entry.title.contains(token, Qt::CaseInsensitive) ||
+                       entry.path.contains(token, Qt::CaseInsensitive);
+            });
+            if (!matched)
+                continue;
+            if (++matches > maxRows)
+                break;
+            auto *row = new QTreeWidgetItem(results, {entry.title, entry.workspace});
+            row->setData(0, Qt::UserRole, entry.id);
+            row->setToolTip(0, entry.title);
+            row->setToolTip(1, entry.path);
+        }
+        results->setCurrentItem(results->topLevelItem(0));
+        hint->setText(matches == 0 ? (entries.isEmpty() ? "暂无可切换的会话" : "没有匹配的会话") :
+                      matches > maxRows ? "仅显示最近 80 条匹配，请缩小搜索范围" :
+                      "↑ ↓ 选择   ·   Enter 打开   ·   Esc 取消");
+    };
+    const auto openSelected = [&] {
+        if (results->currentItem())
+            dialog.accept();
+    };
+    connect(query, &QLineEdit::textChanged, &dialog, refresh);
+    connect(query, &QLineEdit::returnPressed, &dialog, openSelected);
+    connect(results, &QTreeWidget::itemActivated, &dialog, openSelected);
+    for (const auto key : {Qt::Key_Up, Qt::Key_Down}) {
+        auto *move = new QShortcut(QKeySequence(key), query);
+        move->setContext(Qt::WidgetShortcut);
+        connect(move, &QShortcut::activated, &dialog, [results, key] {
+            const int count = results->topLevelItemCount();
+            if (!count)
+                return;
+            const int row = results->indexOfTopLevelItem(results->currentItem());
+            const int next = qBound(0, row + (key == Qt::Key_Up ? -1 : 1), count - 1);
+            results->setCurrentItem(results->topLevelItem(next));
+            results->scrollToItem(results->currentItem());
+        });
+    }
+    refresh();
+    query->setFocus();
+    if (dialog.exec() != QDialog::Accepted || !results->currentItem())
+        return;
+    const auto id = results->currentItem()->data(0, Qt::UserRole).toString();
+    const auto *selected = controller_.thread(id);
+    if (!selected || selected->archived)
+        return;
+    archiveFilter_->setChecked(false);
+    selectThread(id);
+    rebuildNavigation();
+    if (input_->isEnabled())
+        input_->setFocus(Qt::ShortcutFocusReason);
 }
 
 void Window::selectThread(const QString &id)
