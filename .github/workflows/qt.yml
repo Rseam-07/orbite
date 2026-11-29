@@ -195,6 +195,43 @@ jobs:
           exit 1
           BASH
 
+      - name: Verify the shipped Ubuntu archive in clean 24.04 userspace
+        timeout-minutes: 7
+        run: |
+          work="$RUNNER_TEMP/orbite-linux-package"
+          clean="$(mktemp -d)"
+          trap 'rm -rf -- "$clean"' EXIT
+          mkdir -m 755 "$clean/input" "$clean/context"
+          install -m 644 "$work/"*.tar.gz "$work/"*.tar.gz.sha256 tests/ubuntu-runtime-smoke.sh "$clean/input/"
+          # Read the actual packaged instructions; neither Qt SDK nor desktop
+          # test tools may provide undocumented runtime dependencies.
+          roots="$(awk '/^  sudo apt install / {active=1; sub(/^  sudo apt install /,"")}
+                        active {more=sub(/\\$/,""); printf "%s ",$0; if (!more) exit}' \
+                   "$work/extracted/README-FIRST.txt" | xargs)"
+          test -n "$roots"
+          [[ "$roots" =~ ^[a-z0-9+.-]+(\ [a-z0-9+.-]+)*$ ]]
+          cat > "$clean/context/Dockerfile" <<'DOCKER'
+          # Canonical Ubuntu 24.04 Noble Docker Official Image, linux/amd64.
+          FROM ubuntu@sha256:9a04f13b3f80ef056361e30868593b1cfd2279fe19e4081cb93a90bf56819d6a AS runtime
+          ARG RUNTIME_ROOTS
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $RUNTIME_ROOTS \
+              && rm -rf /var/lib/apt/lists/*
+          FROM runtime AS desktop
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              xvfb xauth xdotool x11-utils openbox sqlite3 && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          expected="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          for target in runtime desktop; do
+            docker build --quiet --platform linux/amd64 --target "$target" \
+              --build-arg "RUNTIME_ROOTS=$roots" -t "orbite-qa-$target" "$clean/context"
+            probe=loader
+            if [[ "$target" == desktop ]]; then probe=desktop; fi
+            docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+              --read-only --tmpfs /tmp:rw,exec,mode=1777 \
+              --mount "type=bind,source=$clean/input,target=/input,readonly" \
+              "orbite-qa-$target" bash /input/ubuntu-runtime-smoke.sh "$probe" "$expected"
+          done
+
       - name: Drag a file and folder from the native file manager
         timeout-minutes: 2
         run: |
