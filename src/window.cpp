@@ -1446,6 +1446,10 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
             [this] { controller_.decide(current_, approvalChoice_->currentData().toString(), false); });
 
     connect(&controller_, &Controller::navigationChanged, this, &Window::rebuildNavigation);
+    connect(&controller_, &Controller::autosaveStateChanged, this, [this](const QString &id) {
+        if (id == current_)
+            syncThread();
+    }, Qt::QueuedConnection);
     connect(&controller_, &Controller::threadChanged, this, [this](const QString &id) {
         if (id == current_)
             syncThread();
@@ -1942,10 +1946,12 @@ void Window::syncThread()
         else if (running && !thread->draft.empty() && !thread->queued.empty())
             hint = "已有下一轮消息，当前草稿未发送";
     }
-    composerHint_->setText(hint);
+    const auto footer = !thread->archived && controller_.autosaveFailed(current_) ?
+                            QString("草稿尚未保存，检查磁盘后继续编辑可重试") : hint;
+    composerHint_->setText(footer);
     send_->setToolTip(canSend ? hint : QString());
     send_->setAccessibleDescription(canSend ? hint : QString());
-    input_->setAccessibleDescription(hint);
+    input_->setAccessibleDescription(footer);
     const auto options = run.client ? run.client->options() : QList<Config>{};
     QString modelLabel = "模型";
     QString effortLabel;

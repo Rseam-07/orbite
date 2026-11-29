@@ -63,6 +63,7 @@ public:
     void queueDraft(const QString &id);
     void restoreQueue(const QString &id);
     void flush();
+    bool autosaveFailed(const QString &id) const { return failedAutosaves_.contains(id); }
 
     void connectThread(const QString &id);
     void authenticate(const QString &id);
@@ -87,6 +88,7 @@ signals:
     void navigationChanged();
     void threadChanged(const QString &id);
     void transcriptChanged(const QString &id);
+    void autosaveStateChanged(const QString &id);
     void statusMessage(const QString &message);
     void remoteSessions(const QString &project, const QList<RemoteThread> &sessions);
     void remoteAuthentication(bool available);
@@ -103,7 +105,8 @@ private:
     void endTurn(const QString &id, const QString &reason, const QString &error);
     void resetPending(Runtime &run);
     void saveLater(const QString &id);
-    bool saveNow(const QString &id);
+    bool saveNow(const QString &id, bool reportError = true);
+    void flushAutosave();
     bool conflicting(const QString &id, const QString &path) const;
 
     Profile &profile_;
@@ -112,6 +115,8 @@ private:
     QMap<QString, Thread> threads_;
     QHash<QString, Runtime> runtime_;
     QSet<QString> dirty_;
+    QSet<QString> failedAutosaves_;
+    int autosaveRetries_ = 0;
     QTimer saveTimer_;
     QPointer<AcpClient> historyClient_;
     QString mutationTarget_;

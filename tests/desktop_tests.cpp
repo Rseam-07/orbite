@@ -27,6 +27,9 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSplitter>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QStatusBar>
 #include <QTextFragment>
 #include <QTemporaryDir>
@@ -35,6 +38,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QUrl>
+#include <QUuid>
 #include <QtTest>
 #include <algorithm>
 
@@ -1304,6 +1308,61 @@ private slots:
 #endif
         QCOMPARE(controller.thread(id)->draft.text, QString("Keep the terminal sign-in draft"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
+    void autosaveRetriesTransientFailureAndStopsAfterItsBudget()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/editor";
+        QVERIFY(QDir().mkdir(workspace));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *hint = window.findChild<QLabel *>("composerFootnote");
+        QVERIFY(hint);
+        QVERIFY(!id.isEmpty());
+        const QString name = "autosave-fixture-" + QUuid::createUuid().toString();
+        const auto remove = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+        QSqlQuery sql(db);
+        const auto block = "CREATE TRIGGER test_autosave BEFORE UPDATE ON threads "
+                           "BEGIN SELECT RAISE(FAIL, 'fixture rejects write'); END";
+        QVERIFY2(sql.exec(block), qPrintable(sql.lastError().text()));
+        const QString recovered = "最新草稿 🐋";
+        controller.setDraft(id, {recovered, {}});
+        QTest::qWait(440);
+        QVERIFY(profile.threads().value(id).draft.empty());
+        QVERIFY(!controller.autosaveFailed(id));
+        QVERIFY2(sql.exec("DROP TRIGGER test_autosave"), qPrintable(sql.lastError().text()));
+        QTRY_COMPARE_WITH_TIMEOUT(profile.threads().value(id).draft.text, recovered, 5500);
+        QVERIFY(!controller.autosaveFailed(id));
+
+        QVERIFY2(sql.exec(block), qPrintable(sql.lastError().text()));
+        auto notifications = QSignalSpy(&controller, &Controller::autosaveStateChanged);
+        auto globalErrors = QSignalSpy(&controller, &Controller::statusMessage);
+        controller.setDraft(id, {"retained after persistent failure", {}});
+        QTRY_VERIFY_WITH_TIMEOUT(controller.autosaveFailed(id), 5500);
+        QTRY_VERIFY(hint->text().contains("尚未保存"));
+        QCOMPARE(notifications.count(), 1);
+        QVERIFY(globalErrors.isEmpty());
+        QVERIFY2(sql.exec("DROP TRIGGER test_autosave"), qPrintable(sql.lastError().text()));
+        QTest::qWait(700);
+        QCOMPARE(profile.threads().value(id).draft.text, recovered);
+        QCOMPARE(controller.thread(id)->draft.text, "retained after persistent failure");
+
+        controller.setDraft(id, {"edited after storage recovered", {}});
+        QTRY_COMPARE(profile.threads().value(id).draft.text, "edited after storage recovered");
+        QTRY_VERIFY(!hint->text().contains("尚未保存"));
+        QCOMPARE(notifications.count(), 2);
+        QCOMPARE(controller.thread(id)->messages.size(), 0);
     }
 
     void stoppingDisablesFollowupsEvenIfTheEngineCompletesNormally()

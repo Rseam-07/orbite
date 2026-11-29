@@ -57,8 +57,7 @@ Controller::Controller(Profile &profile, QString executableOverride, QObject *pa
       projects_(profile.projects()), threads_(profile.threads())
 {
     saveTimer_.setSingleShot(true);
-    saveTimer_.setInterval(350);
-    connect(&saveTimer_, &QTimer::timeout, this, &Controller::flush);
+    connect(&saveTimer_, &QTimer::timeout, this, &Controller::flushAutosave);
 }
 
 Controller::~Controller()
@@ -236,26 +235,57 @@ void Controller::restoreQueue(const QString &id)
 void Controller::saveLater(const QString &id)
 {
     dirty_.insert(id);
-    if (!saveTimer_.isActive())
-        saveTimer_.start();
+    if (!shuttingDown_ && !saveTimer_.isActive()) {
+        autosaveRetries_ = 0;
+        saveTimer_.start(350);
+    }
 }
 
-bool Controller::saveNow(const QString &id)
+bool Controller::saveNow(const QString &id, bool reportError)
 {
     try {
         profile_.save(threads_.value(id));
         dirty_.remove(id);
+        if (failedAutosaves_.remove(id))
+            emit autosaveStateChanged(id);
         return true;
     } catch (const Failure &error) {
         dirty_.insert(id);
-        emit statusMessage(error.text);
+        if (reportError)
+            emit statusMessage(error.text);
         return false;
+    }
+}
+
+void Controller::flushAutosave()
+{
+    if (shuttingDown_)
+        return;
+    const auto changed = dirty_;
+    for (const auto &id : changed)
+        saveNow(id, false);
+    if (dirty_.isEmpty()) {
+        autosaveRetries_ = 0;
+        return;
+    }
+    // Retry the current dirty state, not a snapshot of any earlier revision.
+    if (autosaveRetries_ < 2) {
+        saveTimer_.start(600 * (1 + autosaveRetries_++));
+        return;
+    }
+    const auto failed = dirty_;
+    for (const auto &id : failed) {
+        if (!failedAutosaves_.contains(id)) {
+            failedAutosaves_.insert(id);
+            emit autosaveStateChanged(id);
+        }
     }
 }
 
 void Controller::flush()
 {
     saveTimer_.stop();
+    autosaveRetries_ = 0;
     const auto changed = dirty_;
     for (const auto &id : changed)
         saveNow(id);
