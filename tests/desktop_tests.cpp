@@ -1438,12 +1438,19 @@ private slots:
         QVERIFY(QFile::copy(fixture, program));
         Profile profile(root + "/profile");
         Controller controller(profile, program);
-        Window window(controller);
+        controller.setSetting("reduceMotion", "true");
+        QStringList copied;
+        Window window(controller, [&](const QString &text) { copied.append(text); });
+        window.resize(850, 610);
         window.show();
         auto *connectButton = window.findChild<QPushButton *>("connectAntigravity");
         auto *help = window.findChild<QPushButton *>("terminalLoginHelp");
         auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
-        QVERIFY(connectButton && help && editor);
+        auto *notice = window.findChild<QLabel *>("connectionNotice");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *review = window.findChild<QPushButton *>("reviewToggle");
+        auto *panel = window.findChild<QWidget *>("reviewPanel");
+        QVERIFY(connectButton && help && editor && notice && send && review && panel);
 
         window.openPath(root + "/auth");
         auto id = window.currentId();
@@ -1464,7 +1471,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(help->isVisible(), 5000);
         QCOMPARE(controller.runtime(id).phase, Phase::Offline);
         QVERIFY(controller.runtime(id).recovery == ConnectionRecovery::TerminalLogin);
-        QCOMPARE(connectButton->text(), "连接");
+        QCOMPARE(connectButton->text(), "重新连接");
+        review->click();
+        QTRY_VERIFY(panel->isVisible());
+        QTRY_VERIFY(notice->isVisible() && notice->width() > 0);
+        QTRY_VERIFY(help->geometry().top() > send->geometry().bottom() &&
+                    connectButton->geometry().top() > send->geometry().bottom());
+        QVERIFY(!help->geometry().intersects(connectButton->geometry()));
 #ifdef Q_OS_WIN
         QCOMPARE(controller.runtime(id).terminalLogin,
                  QString("& '%1\\Test CLI''s ‘‘path’’.exe' acp --login").arg(QDir::toNativeSeparators(root)));
@@ -1472,6 +1485,30 @@ private slots:
         QCOMPARE(controller.runtime(id).terminalLogin,
                  QString("'%1/Test CLI'\\''s ‘path’' acp --login").arg(root));
 #endif
+        bool copiedExactCommand = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("terminalLoginDialog");
+            if (!dialog)
+                return;
+            auto *command = dialog->findChild<QPlainTextEdit *>("terminalLoginCommand");
+            auto *copy = dialog->findChild<QPushButton *>("copyTerminalLogin");
+            if (command && command->isReadOnly() && copy && copied.isEmpty()) {
+                copy->click();
+                copiedExactCommand = command->toPlainText() == controller.runtime(id).terminalLogin &&
+                    copied == QStringList{controller.runtime(id).terminalLogin};
+            }
+            dialog->reject();
+        });
+        help->click();
+        QVERIFY(copiedExactCommand);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Keep the terminal sign-in draft"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        connectButton->click();
+        QTRY_VERIFY(!help->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(help->isVisible(), 5000);
+        QCOMPARE(connectButton->text(), "重新连接");
         QCOMPARE(controller.thread(id)->draft.text, QString("Keep the terminal sign-in draft"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }

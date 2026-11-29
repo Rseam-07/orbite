@@ -33,7 +33,7 @@ class Workbench;
 class Window : public QMainWindow {
     Q_OBJECT
 public:
-    explicit Window(Controller &controller, std::function<void(const QString &)> copyReply = {});
+    explicit Window(Controller &controller, std::function<void(const QString &)> copyText = {});
     void openPath(const QString &path);
     QString currentId() const { return current_; }
 
@@ -77,7 +77,7 @@ private:
     void action(const std::function<void()> &execute);
 
     Controller &controller_;
-    std::function<void(const QString &)> copyReply_;
+    std::function<void(const QString &)> copyText_;
     struct ReplyRange {
         int begin;
         int end;

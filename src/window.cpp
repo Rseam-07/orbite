@@ -796,8 +796,8 @@ QString readableToolState(const QString &status)
 
 }
 
-Window::Window(Controller &controller, std::function<void(const QString &)> copyReply)
-    : controller_(controller), copyReply_(std::move(copyReply))
+Window::Window(Controller &controller, std::function<void(const QString &)> copyText)
+    : controller_(controller), copyText_(std::move(copyText))
 {
     setWindowTitle("Orbite");
     setWindowIcon(QIcon(":/assets/orbite-mark.png"));
@@ -1143,7 +1143,6 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     composerRow->addWidget(effort_);
     composerRow->addWidget(commands_);
     composerRow->addStretch();
-    composerRow->addWidget(loginHelp_);
     composerRow->addWidget(connect_);
     composerRow->addWidget(queue_);
     composerRow->addWidget(stop_);
@@ -1157,6 +1156,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     auto *connectionRow = new QHBoxLayout;
     connectionActions_ = connectionRow;
     connectionRow->addWidget(connectionNotice_, 1);
+    connectionRow->addWidget(loginHelp_, 0, Qt::AlignVCenter);
     connectionSettings_ = button("设置 CLI 路径…", composer_);
     connectionSettings_->setObjectName("connectionSettings");
     connectionSettings_->setProperty("small", true);
@@ -1409,12 +1409,33 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
 #else
         const QString shell = "终端";
 #endif
-        QMessageBox dialog(QMessageBox::Information, "在终端登录 Antigravity",
-                           QStringLiteral("请在 %1 中运行：\n\n%2\n\n完成 Google 登录后，回到 Orbite 点击「连接」。此操作不会发送草稿。")
-                               .arg(shell, command),
-                           QMessageBox::Close, this);
-        dialog.setTextFormat(Qt::PlainText);
-        dialog.setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        QDialog dialog(this);
+        dialog.setObjectName("terminalLoginDialog");
+        dialog.setWindowTitle("在终端登录 Antigravity");
+        dialog.resize(500, 180);
+        auto *layout = new QVBoxLayout(&dialog);
+        auto *instructions = label(QStringLiteral("在 %1 中运行下方命令。完成 Google 登录后，回到 Orbite 点击「重新连接」。草稿不会自动发送。").arg(shell),
+                                   "status", &dialog);
+        instructions->setWordWrap(true);
+        layout->addWidget(instructions);
+        auto *commandView = new QPlainTextEdit(command, &dialog);
+        commandView->setObjectName("terminalLoginCommand");
+        commandView->setAccessibleName("登录命令");
+        commandView->setReadOnly(true);
+        commandView->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        layout->addWidget(commandView);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+        auto *copy = buttons->addButton("复制登录命令", QDialogButtonBox::ActionRole);
+        copy->setObjectName("copyTerminalLogin");
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        connect(copy, &QPushButton::clicked, &dialog, [this, command, copy] {
+            if (copyText_)
+                copyText_(command);
+            else
+                QGuiApplication::clipboard()->setText(command);
+            copy->setText("已复制");
+        });
+        layout->addWidget(buttons);
         dialog.exec();
     });
     connect(send_, &QPushButton::clicked, this, [this] {
@@ -1863,7 +1884,7 @@ void Window::syncThread()
                              recoveryVisible ? QString("未能连接。草稿已保留，可以重试。") : QString();
     connectionNotice_->setText(explanation);
     connectionNotice_->setVisible(recoveryVisible);
-    connectionSettings_->setVisible(recoveryVisible && missingCli);
+    connectionSettings_->setVisible(recoveryVisible && (missingCli || (terminal && run.terminalLogin.isEmpty())));
     // Recovery is a separate action from sending the draft. Keep Retry
     // next to its explanation so it cannot crowd the main action row.
     if (recoveryVisible && composerActions_->indexOf(connect_) >= 0) {
@@ -1954,8 +1975,9 @@ void Window::syncThread()
     const bool running = run.phase == Phase::Running;
     const bool waiting = run.phase == Phase::Connecting || run.phase == Phase::Preparing;
     connect_->setVisible(!thread->archived && (run.phase == Phase::Offline || run.phase == Phase::NeedAuth));
-    loginHelp_->setVisible(!thread->archived && run.phase == Phase::Offline && !run.terminalLogin.isEmpty());
-    connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" : failed ? "重试连接" :
+    loginHelp_->setVisible(recoveryVisible && terminal && run.phase == Phase::Offline && !run.terminalLogin.isEmpty());
+    connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" :
+                      terminal ? "重新连接" : failed ? "重试连接" :
                       thread->remote.isEmpty() ? "连接" : "恢复会话");
     connect_->setMinimumWidth(connect_->sizeHint().width() + 4);
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
@@ -2137,8 +2159,8 @@ void Window::showTranscriptMenu(const QPoint &position)
                 // Reject a stale native menu even if the user returns to the same session.
                 if (serial != sessionViewSerial_ || copyableReply(id, index) != text)
                     return;
-                if (copyReply_)
-                    copyReply_(text);
+                if (copyText_)
+                    copyText_(text);
                 else
                     QGuiApplication::clipboard()->setText(text);
             });
