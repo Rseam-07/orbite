@@ -2152,18 +2152,47 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
 
 void Window::chooseAttachment(bool folder)
 {
-    if (!add_->isVisible() || !input_->isEnabled())
+    const auto *thread = controller_.thread(current_);
+    if (!thread || !add_->isVisible() || !input_->isEnabled())
         return;
-    const auto root = controller_.projects().value(project_).root;
-    if (folder) {
-        const auto path = QFileDialog::getExistingDirectory(this, "添加文件夹", root);
-        if (!path.isEmpty())
-            appendFiles({path}, {});
-    } else {
-        const auto paths = QFileDialog::getOpenFileNames(this, "添加文件", root);
-        if (!paths.isEmpty())
-            appendFiles(paths, {});
+    if (attachmentPicker_ && attachmentPicker_->isVisible()) {
+        attachmentPicker_->raise();
+        attachmentPicker_->activateWindow();
+        return;
     }
+    const auto id = thread->id;
+    const auto project = thread->project;
+    auto start = attachmentPickerLocations_.value(project);
+    if (start.isEmpty() || !QFileInfo(start).isDir())
+        start = controller_.projects().value(project).root;
+    auto *picker = new QFileDialog(this, folder ? "添加文件夹" : "添加文件", start);
+    attachmentPicker_ = picker;
+    picker->setObjectName("addAttachmentPicker");
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    picker->setFileMode(folder ? QFileDialog::Directory : QFileDialog::ExistingFiles);
+    picker->setOption(QFileDialog::ShowDirsOnly, folder);
+    connect(picker, &QFileDialog::accepted, this, [this, picker, id, project] {
+        // Native pickers can reply after navigation or a draft becoming
+        // read-only. Never attach their selection to a different draft.
+        const auto *target = controller_.thread(id);
+        if (current_ != id || !target || !input_->isEnabled())
+            return;
+        const auto paths = picker->selectedFiles();
+        appendFiles(paths, {});
+        target = controller_.thread(id);
+        if (!target)
+            return;
+        for (const auto &path : paths) {
+            const QFileInfo source(path);
+            const auto canonical = source.canonicalFilePath();
+            if (!canonical.isEmpty() && target->draft.files.contains(canonical)) {
+                // Keep only an in-memory hint, isolated per workspace.
+                attachmentPickerLocations_.insert(project, QFileInfo(canonical).absolutePath());
+                break;
+            }
+        }
+    });
+    picker->open();
 }
 
 void Window::replaceAttachment(const QString &id, const QString &path, bool folder)

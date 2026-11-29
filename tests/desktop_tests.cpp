@@ -1361,6 +1361,66 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
+    void attachmentPickerRemembersOnlyItsWorkspaceAndCannotRetarget()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/workspace";
+        const auto other = root + "/other";
+        const auto sources = root + "/selected files";
+        QVERIFY(QDir().mkdir(workspace) && QDir().mkdir(other) && QDir().mkdir(sources));
+        const auto file = sources + "/source.txt";
+        QFile data(file);
+        QVERIFY(data.open(QIODevice::WriteOnly));
+        QCOMPARE(data.write("fixture"), 7);
+        data.close();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"first draft", {}});
+        auto *choose = window.findChild<QAction *>("chooseAttachmentFiles");
+        QVERIFY(choose);
+        choose->trigger();
+        auto *picker = window.findChild<QFileDialog *>("addAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->directory().canonicalPath(), workspace);
+        picker->setDirectory(sources);
+        picker->selectFile(file);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{QFileInfo(file).canonicalFilePath()});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        choose->trigger();
+        picker = window.findChild<QFileDialog *>("addAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->directory().canonicalPath(), sources);
+        // Simulate queued UI navigation while a chooser is outstanding.
+        window.openPath(other);
+        const auto second = window.currentId();
+        QVERIFY(second != id);
+        controller.setDraft(second, {"second draft", {}});
+        picker->selectFile(file);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QVERIFY(controller.thread(second)->draft.files.isEmpty());
+        QCOMPARE(controller.thread(second)->draft.text, "second draft");
+        QCOMPARE(controller.thread(id)->draft.text, "first draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        choose->trigger();
+        picker = window.findChild<QFileDialog *>("addAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->directory().canonicalPath(), other);
+        picker->reject();
+        QVERIFY(controller.thread(second)->messages.isEmpty());
+        QVERIFY(QFileInfo::exists(file));
+    }
+
     void removedAttachmentCanBeRestoredOnlyToItsUnsentDraft()
     {
         QTemporaryDir temp;

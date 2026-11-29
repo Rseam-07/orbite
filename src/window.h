@@ -9,6 +9,7 @@
 class QAction;
 class QCheckBox;
 class QComboBox;
+class QFileDialog;
 class QFrame;
 class QImage;
 class QLabel;
@@ -114,6 +115,8 @@ private:
     QFrame *composer_ = nullptr;
     QPlainTextEdit *input_ = nullptr;
     QWidget *files_ = nullptr;
+    QPointer<QFileDialog> attachmentPicker_;
+    QHash<QString, QString> attachmentPickerLocations_;
     QPushButton *undoAttachment_ = nullptr;
     QPushButton *isolated_ = nullptr;
     QPushButton *add_ = nullptr;
