@@ -987,7 +987,8 @@ private slots:
         auto *search = window.findChild<QLineEdit *>("projectSearch");
         auto *rail = window.findChild<QWidget *>("rail");
         auto *toggle = window.findChild<QPushButton *>("sidebarToggle");
-        QVERIFY(editor && search && rail && toggle);
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(editor && search && rail && toggle && transcript);
         QCOMPARE(window.currentId(), first.id);
         QCOMPARE(toggle->accessibleName(), "隐藏项目侧栏");
         toggle->click();
@@ -1008,11 +1009,90 @@ private slots:
         search->setText("鲸鱼线索 🐋");
         QTest::keyClick(search, Qt::Key_Return);
         QTRY_COMPARE(window.currentId(), second.id);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(transcript));
+        search->setFocus();
+        search->setText("Original session");
+        QTest::keyClick(search, Qt::Key_Return);
+        QTRY_COMPARE(window.currentId(), first.id);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
-        QCOMPARE(editor->toPlainText(), second.draft.text);
+        QCOMPARE(editor->toPlainText(), first.draft.text);
+        QCOMPARE(controller.thread(second.id)->draft.text, second.draft.text);
         QCOMPARE(controller.thread(first.id)->draft.text, first.draft.text);
         QCOMPARE(controller.thread(first.id)->messages.size(), 1);
         QCOMPARE(controller.thread(second.id)->messages.size(), 1);
+        QVERIFY(!controller.busy());
+    }
+
+    void sidebarSearchRevealsTheNewestOldHitWithoutLoadingTheLiveTail()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        profile.save(Project{"project", root});
+        Thread history;
+        history.id = "history";
+        history.project = "project";
+        history.title = "History fixture";
+        history.draft.text = "keep this draft";
+        const QString phrase = "鲸鱼线索 🐋";
+        for (int i = 0; i < 240; ++i) {
+            auto body = QString("历史消息 %1").arg(i);
+            if (i == 41 || i == 80)
+                body += "，" + phrase;
+            if (i == 239)
+                body = "这是最新消息";
+            history.messages.append(Message{"user", body, {}, {}});
+        }
+        profile.save(history);
+        Thread other;
+        other.id = "other";
+        other.project = "project";
+        other.title = "Other fixture";
+        other.draft.text = "independent draft";
+        other.messages.append(Message{"assistant", "另一条会话的消息", {}, {}});
+        profile.save(other);
+        profile.setSetting("selected", history.id);
+        profile.setSetting("reduceMotion", "true");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        auto *search = window.findChild<QLineEdit *>("projectSearch");
+        auto *view = window.findChild<QTextBrowser *>("transcript");
+        auto *latest = window.findChild<QPushButton *>("transcriptLatest");
+        QVERIFY(search && view && latest);
+        QTRY_VERIFY(view->toPlainText().contains("这是最新消息"));
+        QVERIFY(!view->toPlainText().contains(phrase));
+
+        search->setFocus();
+        search->setText(phrase);
+        QTest::keyClick(search, Qt::Key_Return);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(view));
+        const auto hit = view->document()->find("历史消息 80");
+        QVERIFY(!hit.isNull());
+        QVERIFY(view->viewport()->rect().contains(view->cursorRect(hit).center()));
+        QVERIFY(!view->toPlainText().contains("这是最新消息"));
+        QVERIFY(view->document()->find("历史消息 0").isNull());
+        QVERIFY(!view->toPlainText().contains("历史消息 121"));
+        QCOMPARE(controller.thread(history.id)->draft.text, history.draft.text);
+        view->verticalScrollBar()->setValue(view->verticalScrollBar()->maximum());
+        QVERIFY(latest->isVisible());
+        QTest::mouseClick(latest, Qt::LeftButton);
+        QTRY_VERIFY(view->toPlainText().contains("这是最新消息"));
+        QVERIFY(!view->toPlainText().contains(phrase));
+        QVERIFY(!latest->isVisible());
+
+        search->setText(phrase);
+        QTest::keyClick(search, Qt::Key_Return);
+        QVERIFY(latest->isVisible());
+        search->setText("Other fixture");
+        QTest::keyClick(search, Qt::Key_Return);
+        QTRY_COMPARE(window.currentId(), other.id);
+        QTRY_VERIFY(view->toPlainText().contains("另一条会话的消息"));
+        QVERIFY(!view->toPlainText().contains(phrase));
+        QVERIFY(!latest->isVisible());
+        QCOMPARE(controller.thread(other.id)->draft.text, other.draft.text);
         QVERIFY(!controller.busy());
     }
 

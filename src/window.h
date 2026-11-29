@@ -45,9 +45,11 @@ private:
     void switchSession();
     void selectThread(const QString &id);
     void rebuildNavigation();
+    bool revealSearchHit(const QString &id);
+    void returnToLatest();
     void syncThread();
     void scheduleTranscript();
-    void renderTranscript(bool prepend = false);
+    void renderTranscript(bool prepend = false, qsizetype reveal = -1, bool forceLatest = false);
     void paintApprovals(const Runtime &run);
     void appendFiles(const QStringList &paths, const QImage &image);
     void chooseAttachment(bool folder);
@@ -77,6 +79,7 @@ private:
     static constexpr qsizetype transcriptPageSize_ = 120;
     qsizetype transcriptLimit_ = transcriptPageSize_;
     qsizetype transcriptFirst_ = 0;
+    qsizetype searchHistoryEnd_ = 0;
     qsizetype transcriptFirstMessage_ = -1;
     int transcriptFirstPosition_ = 0;
     int sidebarWidth_ = 222;

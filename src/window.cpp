@@ -692,16 +692,20 @@ public:
         auto *scroll = verticalScrollBar();
         connect(scroll, &QScrollBar::valueChanged, this, &Transcript::positionLatest);
         connect(scroll, &QScrollBar::rangeChanged, this, &Transcript::positionLatest);
-        connect(latest_, &QPushButton::clicked, this, [this, scroll] {
-            setFocus(Qt::OtherFocusReason);
-            scroll->setValue(scroll->maximum());
-        });
+    }
+
+    QPushButton *latestButton() const { return latest_; }
+
+    void setHistorical(bool historical)
+    {
+        historical_ = historical;
+        positionLatest();
     }
 
     bool following() const
     {
         const auto *scroll = verticalScrollBar();
-        return scroll->maximum() - scroll->value() <= followDistance;
+        return !historical_ && scroll->maximum() - scroll->value() <= followDistance;
     }
 
 protected:
@@ -729,6 +733,7 @@ private:
     }
 
     QPushButton *latest_ = nullptr;
+    bool historical_ = false;
 };
 
 QPushButton *button(const QString &title, QWidget *parent, bool primary = false)
@@ -1328,7 +1333,10 @@ Window::Window(Controller &controller)
             info("没有匹配的会话。");
             return;
         }
+        const auto id = match->data(0, Qt::UserRole + 1).toString();
         nav_->setCurrentItem(match);
+        if (revealSearchHit(id))
+            return;
         if (input_->isVisible() && input_->isEnabled())
             input_->setFocus(Qt::ShortcutFocusReason);
         else
@@ -1340,6 +1348,10 @@ Window::Window(Controller &controller)
             project_ = item->data(0, Qt::UserRole).toString();
             selectThread(item->data(0, Qt::UserRole + 1).toString());
         }
+    });
+    connect(nav_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item, int) {
+        if (item)
+            revealSearchHit(item->data(0, Qt::UserRole + 1).toString());
     });
     connect(nav_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint &point) {
         auto *item = nav_->itemAt(point);
@@ -1409,6 +1421,8 @@ Window::Window(Controller &controller)
                 info("无法在文件管理器中打开附件副本目录。");
         }
     });
+    connect(static_cast<Transcript *>(transcript_)->latestButton(), &QPushButton::clicked,
+            this, &Window::returnToLatest);
     connect(transcript_, &QTextBrowser::selectionChanged, this, [this] {
         if (!transcript_->textCursor().hasSelection() && transcriptDeferred_) {
             transcriptDeferred_ = false;
@@ -1693,6 +1707,10 @@ void Window::selectThread(const QString &id)
             qCDebug(pageMotionLog) << "source grab ms" << sourceMs << previous.size();
         }
     }
+    if (id != current_) {
+        searchHistoryEnd_ = 0;
+        static_cast<Transcript *>(transcript_)->setHistorical(false);
+    }
     current_ = id;
     if (const auto *thread = controller_.thread(id))
         project_ = thread->project;
@@ -1972,26 +1990,74 @@ void Window::syncThread()
         scheduleTranscript();
 }
 
+bool Window::revealSearchHit(const QString &id)
+{
+    const auto query = search_->text().trimmed();
+    const auto *thread = controller_.thread(id);
+    if (query.isEmpty() || id != current_ || !thread)
+        return false;
+    const auto root = controller_.projects().value(thread->project).root;
+    if (root.contains(query, Qt::CaseInsensitive) || thread->title.contains(query, Qt::CaseInsensitive)) {
+        if (searchHistoryEnd_ > 0) {
+            searchHistoryEnd_ = 0;
+            transcriptLimit_ = transcriptPageSize_;
+            renderTranscript(false, -1, true);
+        }
+        return false;
+    }
+    for (auto i = thread->messages.size(); i > 0; --i) {
+        if (!thread->messages[i - 1].text.contains(query, Qt::CaseInsensitive))
+            continue;
+        transcriptLimit_ = transcriptPageSize_;
+        const auto size = thread->messages.size();
+        const auto hit = i - 1;
+        // Keep a complete normal tail when it already includes the result.
+        // Otherwise take a bounded slice ending shortly after the hit.
+        searchHistoryEnd_ = hit < size - transcriptPageSize_ ?
+                                qMin(size, i + transcriptPageSize_ / 3) : 0;
+        transcriptTimer_.stop();
+        renderTranscript(false, hit);
+        transcript_->setFocus(Qt::ShortcutFocusReason);
+        return true;
+    }
+    return false;
+}
+
+void Window::returnToLatest()
+{
+    transcript_->setFocus(Qt::OtherFocusReason);
+    if (searchHistoryEnd_ > 0) {
+        searchHistoryEnd_ = 0;
+        transcriptLimit_ = transcriptPageSize_;
+        renderTranscript(false, -1, true);
+    } else {
+        auto *range = transcript_->verticalScrollBar();
+        range->setValue(range->maximum());
+    }
+}
+
 void Window::scheduleTranscript()
 {
     if (!transcriptTimer_.isActive())
         transcriptTimer_.start();
 }
 
-void Window::renderTranscript(bool prepend)
+void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
 {
     const auto *thread = controller_.thread(current_);
     const auto range = transcript_->verticalScrollBar();
     const int previousPosition = range->value();
     const bool same = current_ == transcriptId_;
-    if (!prepend && same && transcript_->textCursor().hasSelection()) {
+    if (!prepend && reveal < 0 && !forceLatest && same && transcript_->textCursor().hasSelection()) {
         transcriptDeferred_ = true;
         if (review_->isVisible())
             review_->updateActivity();
         return;
     }
     transcriptDeferred_ = false;
-    const bool atEnd = !same || (!prepend && static_cast<Transcript *>(transcript_)->following());
+    auto *view = static_cast<Transcript *>(transcript_);
+    view->setHistorical(searchHistoryEnd_ > 0);
+    const bool atEnd = forceLatest || !same || (!prepend && view->following());
     const auto previousFirst = transcriptFirst_;
     const auto anchorMessage = same && prepend ? transcriptFirstMessage_ : -1;
     int anchorY = 0;
@@ -2027,17 +2093,20 @@ void Window::renderTranscript(bool prepend)
             cursor.insertHtml(QString("<span style='color:%1'>恢复会话以加载正文。</span>").arg(c.muted.name()));
     }
 
-    auto first = qMax<qsizetype>(0, thread->messages.size() - transcriptLimit_);
+    const auto end = searchHistoryEnd_ > 0 ? qMin(searchHistoryEnd_, thread->messages.size()) : thread->messages.size();
+    auto first = qMax<qsizetype>(0, end - transcriptLimit_);
     if (same && prepend) {
         first = qMax<qsizetype>(0, previousFirst - transcriptPageSize_);
-        transcriptLimit_ = qMax(transcriptLimit_, thread->messages.size() - first);
-    } else if (same && !atEnd) {
+        transcriptLimit_ = qMax(transcriptLimit_, end - first);
+    } else if (same && !atEnd && reveal < 0) {
         // Retain the loaded prefix while reading. Appended turns must not
         // evict a message above the viewport and change what a pixel offset means.
         first = qMin(first, previousFirst);
     }
     transcriptFirst_ = first;
     int anchorPosition = -1;
+    int revealPosition = -1;
+    int revealEnd = -1;
     const auto markMessage = [&](qsizetype index, int position) {
         if (transcriptFirstMessage_ < 0) {
             transcriptFirstMessage_ = index;
@@ -2045,13 +2114,17 @@ void Window::renderTranscript(bool prepend)
         }
         if (index == anchorMessage)
             anchorPosition = position;
+        if (index == reveal)
+            revealPosition = position;
+        else if (revealPosition >= 0 && revealEnd < 0)
+            revealEnd = position;
     };
     if (first > 0)
         cursor.insertHtml(QString("<a href='orbite:older' style='color:%1'>显示更早的消息</a>").arg(c.accent.name()));
     // Steering inserts non-assistant rows before the live response.
     qsizetype turn = std::count_if(thread->messages.cbegin(), thread->messages.cbegin() + first,
                                    [](const Message &message) { return message.role == "assistant"; });
-    for (auto index = first; index < thread->messages.size(); ++index) {
+    for (auto index = first; index < end; ++index) {
         const auto &message = thread->messages[index];
         if (message.role == "assistant")
             ++turn;
@@ -2112,16 +2185,26 @@ void Window::renderTranscript(bool prepend)
         }
     }
     const auto run = controller_.runtime(current_);
-    if (thread->interrupted && run.phase != Phase::Running) {
+    if (searchHistoryEnd_ == 0 && thread->interrupted && run.phase != Phase::Running) {
         cursor.insertBlock();
         cursor.insertHtml(QString("<span style='color:%1'>上轮运行中断。请在审阅中核对工作区改动。</span>").arg(c.muted.name()));
-    } else if (run.phase == Phase::Running && !thread->messages.isEmpty() &&
+    } else if (searchHistoryEnd_ == 0 && run.phase == Phase::Running && !thread->messages.isEmpty() &&
                thread->messages.last().role == "assistant" && thread->messages.last().text.isEmpty() &&
                thread->messages.last().tools.isEmpty()) {
         cursor.insertBlock();
         cursor.insertHtml(QString("<span style='color:%1'>Antigravity 正在处理…</span>").arg(c.muted.name()));
     }
-    if (anchorPosition >= 0) {
+    if (revealPosition >= 0) {
+        QTextCursor hit(document);
+        hit.setPosition(revealPosition);
+        const auto match = document->find(search_->text().trimmed(), hit);
+        if (!match.isNull() && (revealEnd < 0 || match.selectionEnd() <= revealEnd))
+            hit.setPosition(match.selectionStart());
+        transcript_->setTextCursor(hit);
+        // Prefer context above the matched message, even if a search lands
+        // outside the normally rendered tail.
+        range->setValue(range->value() + transcript_->cursorRect(hit).top() - 44);
+    } else if (anchorPosition >= 0) {
         QTextCursor anchor(document);
         anchor.setPosition(anchorPosition);
         const int newY = transcript_->cursorRect(anchor).top();
