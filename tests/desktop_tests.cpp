@@ -1114,6 +1114,64 @@ private slots:
         QVERIFY(!profile.threads().value(id).useCua);
     }
 
+    void failedConnectionStaysWithItsDraftAndClearsOnRetry()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/broken-scope";
+        const auto other = root + "/other";
+        QVERIFY(QDir().mkdir(workspace) && QDir().mkdir(other));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *notice = window.findChild<QLabel *>("connectionNotice");
+        auto *status = window.findChild<QLabel *>("engineStatus");
+        auto *connectButton = window.findChild<QPushButton *>("connectAntigravity");
+        QVERIFY(notice && status && connectButton);
+        controller.setDraft(id, {"keep this draft", {}});
+        controller.setIsolated(id, true); // Non-Git directory fails the async scope check.
+        QSignalSpy notices(&controller, &Controller::statusMessage);
+        connectButton->click();
+        QCOMPARE(controller.runtime(id).phase, Phase::Connecting);
+        window.openPath(other);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).recovery == ConnectionRecovery::Failed, 5000);
+        QVERIFY(!notice->isVisible() && notice->text().isEmpty());
+        QVERIFY(notices.isEmpty());
+
+        window.openPath(workspace);
+        QVERIFY(notice->isVisible());
+        QCOMPARE(notice->textFormat(), Qt::PlainText);
+        QCOMPARE(notice->text(), controller.runtime(id).status);
+        QVERIFY(notice->text().contains("Git"));
+        QVERIFY(status->text().contains("连接失败"));
+        QCOMPARE(connectButton->text(), "重试连接");
+        QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
+
+        controller.setIsolated(id, false);
+        connectButton->click();
+        QVERIFY(!notice->isVisible());
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Offline, 5000);
+        QVERIFY(controller.runtime(id).recovery == ConnectionRecovery::None);
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(connectButton->text(), "连接");
+
+        connectButton->click();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        QVERIFY(!notice->isVisible());
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
+    }
+
     void connectRoutesGoogleAndTerminalSignInWithoutSendingDraft()
     {
         QTemporaryDir temp;
@@ -1155,6 +1213,8 @@ private slots:
         QTest::mouseClick(connectButton, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(help->isVisible(), 5000);
         QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(controller.runtime(id).recovery == ConnectionRecovery::TerminalLogin);
+        QCOMPARE(connectButton->text(), "连接");
 #ifdef Q_OS_WIN
         QCOMPARE(controller.runtime(id).terminalLogin,
                  QString("& '%1\\Test CLI''s ‘‘path’’.exe' acp --login").arg(QDir::toNativeSeparators(root)));

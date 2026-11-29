@@ -219,7 +219,8 @@ void applyTheme(const QString &choice)
         #queueCard { background: @soft@; border: 1px solid @line@; border-radius: 9px; }
         #status, #engineStatus { color: @muted@; font-size: 11px; }
         #engineStatus[state="active"] { color: @accent@; }
-        #engineStatus[state="approval"] { color: @approval@; }
+        #engineStatus[state="approval"], #connectionNotice { color: @approval@; }
+        #connectionNotice { font-size: 11px; padding: 2px 4px; }
         #transcript { border: 0; background: @bg@; }
         #gitPatch, #sessionDiff, #activityText, #permissionBody {
             background: @raised@; border: 1px solid @line@; border-radius: 8px; padding: 6px;

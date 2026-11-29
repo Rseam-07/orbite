@@ -12,6 +12,7 @@ namespace orbite {
 
 enum class Phase { Offline, Connecting, NeedAuth, Ready, Preparing, Running };
 enum class SendSource { None, Composer, Queue };
+enum class ConnectionRecovery { None, Failed, TerminalLogin };
 
 struct Runtime {
     QPointer<AcpClient> client;
@@ -20,6 +21,7 @@ struct Runtime {
     QString status;
     bool authAvailable = false;
     QString terminalLogin;
+    ConnectionRecovery recovery = ConnectionRecovery::None;
     bool cancelPending = false;
     std::shared_ptr<std::atomic_bool> cancelStaging;
     bool autoRunQueued = false;
@@ -94,7 +96,8 @@ private:
     QString projectRoot(const QString &project);
     void attachClient(const QString &id, const Scope &scope, const QString &program, const DriverTarget &driver);
     void beginSend(const QString &id);
-    void abortConnection(const QString &id, const QString &error, const QString &terminalLogin = {});
+    void abortConnection(const QString &id, const QString &error,
+                         ConnectionRecovery recovery = ConnectionRecovery::Failed, const QString &terminalLogin = {});
     void disconnected(const QString &id, const QString &error);
     void closeClient(const QString &id);
     void endTurn(const QString &id, const QString &reason, const QString &error);

@@ -763,6 +763,10 @@ QString sessionSuffix(const Thread &thread, const Runtime &run)
         return "待登录";
     if (run.phase == Phase::Preparing || run.phase == Phase::Connecting)
         return "准备中";
+    if (run.recovery == ConnectionRecovery::Failed)
+        return "连接失败";
+    if (run.recovery == ConnectionRecovery::TerminalLogin)
+        return "需终端登录";
     if (thread.interrupted)
         return "已中断";
     return {};
@@ -1127,6 +1131,12 @@ Window::Window(Controller &controller)
     composerRow->addWidget(stop_);
     composerRow->addWidget(send_);
     composerLayout->addLayout(composerRow);
+    connectionNotice_ = label({}, "connectionNotice", composer_);
+    connectionNotice_->setWordWrap(true);
+    connectionNotice_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    connectionNotice_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    connectionNotice_->hide();
+    composerLayout->addWidget(connectionNotice_);
     workLayout->addWidget(composer_);
     composerHint_ = label({}, "composerFootnote", lane);
     auto *composerNotes = new QHBoxLayout;
@@ -1792,15 +1802,24 @@ void Window::syncThread()
     title_->setText(thread ? "›  " + thread->title : QString());
     title_->setToolTip(thread ? thread->title : QString());
     const bool approvals = run.client && !run.client->permissions().isEmpty();
+    const bool failed = run.recovery == ConnectionRecovery::Failed;
+    const bool terminal = run.recovery == ConnectionRecovery::TerminalLogin;
+    const bool recoveryVisible = thread && !thread->archived && (failed || terminal);
+    const auto explanation = recoveryVisible && !run.status.isEmpty() ? run.status :
+                             recoveryVisible ? QString("未能连接。草稿已保留，可以重试。") : QString();
+    connectionNotice_->setText(explanation);
+    connectionNotice_->setVisible(recoveryVisible);
     const auto status = thread ? thread->archived ? QString("已归档") :
                         approvals ? QString("待审批") :
                         run.busy() || run.phase == Phase::NeedAuth ? run.status :
+                        failed ? QString("连接失败") : terminal ? QString("需终端登录") :
                         thread->interrupted ? QString("上轮未确认") :
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
     status_->setText(status.isEmpty() ? QString() : "•  " + status);
     status_->setVisible(!status.isEmpty());
     status_->setToolTip(run.status);
-    const auto state = approvals ? QString("approval") : run.busy() || run.phase == Phase::Ready ? QString("active") : QString();
+    const auto state = approvals || recoveryVisible ? QString("approval") :
+                       run.busy() || run.phase == Phase::Ready ? QString("active") : QString();
     if (status_->property("state").toString() != state) {
         status_->setProperty("state", state);
         status_->style()->unpolish(status_);
@@ -1867,7 +1886,8 @@ void Window::syncThread()
     const bool waiting = run.phase == Phase::Connecting || run.phase == Phase::Preparing;
     connect_->setVisible(!thread->archived && (run.phase == Phase::Offline || run.phase == Phase::NeedAuth));
     loginHelp_->setVisible(!thread->archived && run.phase == Phase::Offline && !run.terminalLogin.isEmpty());
-    connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" : thread->remote.isEmpty() ? "连接" : "恢复会话");
+    connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" : failed ? "重试连接" :
+                      thread->remote.isEmpty() ? "连接" : "恢复会话");
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");
     const bool canQueue = editable && running && !thread->draft.empty() &&

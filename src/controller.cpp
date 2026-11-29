@@ -309,10 +309,12 @@ void Controller::connectThread(const QString &id)
             throw Failure("找不到此会话启用的 Cua Driver。");
         auto &run = runtime_[id];
         run.phase = Phase::Connecting;
+        run.recovery = ConnectionRecovery::None;
         run.terminalLogin.clear();
         run.status = thread.useCua ? "正在检查 Computer Use 桌面服务…" :
                      thread.isolated ? "正在准备独立工作树…" : "正在连接 Antigravity…";
         run.cancelPending = false;
+        emit navigationChanged();
         emit threadChanged(id);
         runJob(this, [root, directory = profile_.directory(), id, isolated = thread.isolated, extension] {
             const auto target = extension.isEmpty() ? DriverTarget{} : resolveDriverTarget(extension);
@@ -321,7 +323,7 @@ void Controller::connectThread(const QString &id)
             if (shuttingDown_ || runtime_.value(id).phase != Phase::Connecting)
                 return;
             if (runtime_[id].cancelPending) {
-                abortConnection(id, "已取消连接。");
+                abortConnection(id, "已取消连接。", ConnectionRecovery::None);
             } else if (!result.value) {
                 abortConnection(id, result.error);
             } else {
@@ -352,7 +354,7 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
             const auto command = terminalLoginCommand(program);
             abortConnection(id, command.isEmpty()
                 ? "此 CLI 需要在终端登录，但其路径含不可显示字符。请在设置中选择常规路径。草稿已保留。"
-                : "此 CLI 需要在终端登录。草稿已保留。", command);
+                : "此 CLI 需要在终端登录。草稿已保留。", ConnectionRecovery::TerminalLogin, command);
             return;
         }
         run.status = "等待 Google 登录";
@@ -686,7 +688,7 @@ void Controller::stop(const QString &id)
         run.status = "正在取消准备…";
         emit threadChanged(id);
     } else if (run.phase == Phase::Connecting || run.phase == Phase::NeedAuth) {
-        abortConnection(id, "连接已取消，草稿已保留。");
+        abortConnection(id, "连接已取消，草稿已保留。", ConnectionRecovery::None);
     }
 }
 
@@ -717,27 +719,32 @@ void Controller::resetPending(Runtime &run)
     run.authAvailable = false;
 }
 
-void Controller::abortConnection(const QString &id, const QString &error, const QString &terminalLogin)
+void Controller::abortConnection(const QString &id, const QString &error,
+                                 ConnectionRecovery recovery, const QString &terminalLogin)
 {
     closeClient(id);
-    runtime_[id].status = error;
-    runtime_[id].terminalLogin = terminalLogin;
+    auto &run = runtime_[id];
+    run.status = error;
+    run.terminalLogin = terminalLogin;
+    run.recovery = recovery;
+    // Recovery belongs to this session; never replace another pane's help
+    // with an unscoped toast from a background connection.
     emit navigationChanged();
     emit threadChanged(id);
-    emit statusMessage(error);
 }
 
 void Controller::disconnected(const QString &id, const QString &error)
 {
     auto &run = runtime_[id];
-    const bool running = run.phase == Phase::Running;
-    closeClient(id);
-    run.status = running ? "连接中断，本轮结果未确认。" : error;
-    if (running) {
-        threads_[id].interrupted = true;
-        saveNow(id);
-        emit transcriptChanged(id);
+    if (run.phase != Phase::Running) {
+        abortConnection(id, error);
+        return;
     }
+    closeClient(id);
+    run.status = "连接中断，本轮结果未确认。";
+    threads_[id].interrupted = true;
+    saveNow(id);
+    emit transcriptChanged(id);
     emit navigationChanged();
     emit threadChanged(id);
     emit statusMessage(error);
@@ -758,6 +765,7 @@ void Controller::closeClient(const QString &id)
     run.phase = Phase::Offline;
     run.status.clear();
     run.terminalLogin.clear();
+    run.recovery = ConnectionRecovery::None;
     run.replyIndex = -1;
     run.steering.clear();
     run.autoRunQueued = false;
