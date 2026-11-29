@@ -20,7 +20,10 @@
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QUrl>
+#include <algorithm>
 
 namespace orbite {
 namespace {
@@ -44,6 +47,86 @@ protected:
         style.setForeground(foreground);
         setFormat(0, line.size(), style);
     }
+};
+
+class HunkNavigation : public QWidget {
+public:
+    HunkNavigation(QPlainTextEdit *patch, QWidget *parent)
+        : QWidget(parent), patch_(patch)
+    {
+        auto *row = new QHBoxLayout(this);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        counter_ = new QLabel(this);
+        counter_->setObjectName("hunkCounter");
+        counter_->setProperty("muted", true);
+        row->addWidget(counter_, 1);
+        previous_ = button("↑", "上一个差异块", "previousHunk", Qt::Key_Up);
+        next_ = button("↓", "下一个差异块", "nextHunk", Qt::Key_Down);
+        row->addWidget(previous_);
+        row->addWidget(next_);
+        connect(patch_, &QPlainTextEdit::textChanged, this, [this] {
+            starts_.clear();
+            for (auto line = patch_->document()->firstBlock(); line.isValid(); line = line.next()) {
+                if (line.text().startsWith("@@ -"))
+                    starts_ << line.blockNumber();
+            }
+            setVisible(!starts_.isEmpty());
+            updatePosition();
+        });
+        connect(patch_, &QPlainTextEdit::cursorPositionChanged, this, &HunkNavigation::updatePosition);
+        hide();
+    }
+
+private:
+    QPushButton *button(const QString &glyph, const QString &name, const QString &object, Qt::Key key)
+    {
+        auto *control = new QPushButton(glyph, this);
+        control->setObjectName(object);
+        control->setAccessibleName(name);
+        control->setProperty("ghost", true);
+        control->setProperty("small", true);
+        const QKeySequence chord(Qt::ALT | key);
+        control->setToolTip(name + " · " + chord.toString(QKeySequence::NativeText));
+        auto *shortcut = new QShortcut(chord, patch_);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, control, &QPushButton::click);
+        connect(control, &QPushButton::clicked, this, [this, key] {
+            const int current = patch_->textCursor().blockNumber();
+            const auto first = starts_.cbegin();
+            const auto last = starts_.cend();
+            auto target = key == Qt::Key_Up ? std::lower_bound(first, last, current) :
+                                                std::upper_bound(first, last, current);
+            if (key == Qt::Key_Up) {
+                if (target == first)
+                    return;
+                --target;
+            } else if (target == last) {
+                return;
+            }
+            patch_->setTextCursor(QTextCursor(patch_->document()->findBlockByNumber(*target)));
+            patch_->centerCursor();
+            patch_->setFocus(Qt::ShortcutFocusReason);
+        });
+        return control;
+    }
+
+    void updatePosition()
+    {
+        const int current = patch_->textCursor().blockNumber();
+        const auto first = starts_.cbegin();
+        const auto last = starts_.cend();
+        const auto after = std::upper_bound(first, last, current);
+        counter_->setText(QString("差异块 %1 / %2").arg(after - first).arg(starts_.size()));
+        previous_->setEnabled(first != std::lower_bound(first, last, current));
+        next_->setEnabled(after != last);
+    }
+
+    QPlainTextEdit *patch_;
+    QList<int> starts_;
+    QLabel *counter_ = nullptr;
+    QPushButton *previous_ = nullptr;
+    QPushButton *next_ = nullptr;
 };
 
 QPlainTextEdit *reader(const QString &name, QWidget *parent)
@@ -145,6 +228,7 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     split->setChildrenCollapsible(false);
     split->setSizes({112, 420});
     workspaceLayout->addWidget(split, 1);
+    workspaceLayout->addWidget(new HunkNavigation(patch_, workspace));
     auto *actions = new QHBoxLayout;
     reference_ = new QPushButton("引用行", this);
     export_ = new QPushButton("导出补丁", this);

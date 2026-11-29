@@ -27,6 +27,7 @@
 #include <QSplitter>
 #include <QTemporaryDir>
 #include <QTextBrowser>
+#include <QTextBlock>
 #include <QToolButton>
 #include <QUrl>
 #include <QtTest>
@@ -216,6 +217,71 @@ private slots:
         QVERIFY(QFileInfo::exists(workspace + "/review-notes.txt"));
         window.close();
         QVERIFY(profile.threads().value(id).messages.last().text.contains("已写入"));
+    }
+
+    void navigatesRealGitHunksWithoutEditingThePatchOrDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/Hunk QA";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto git = [&](const QStringList &args) {
+            const auto result = runCommand(findTool("git"), args, workspace, 10000, 1024 * 1024);
+            if (result.code)
+                throw Failure(QString::fromUtf8(result.error));
+        };
+        const auto change = [&](bool edited) {
+            QFile file(workspace + "/LINES.txt");
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return false;
+            for (int i = 0; i < 60; ++i)
+                file.write((edited && (i == 4 || i == 48)) ?
+                    "replacement " + QByteArray::number(i) + "\n" :
+                    "line " + QByteArray::number(i) + "\n");
+            return file.flush();
+        };
+        git({"init", "-q"});
+        QVERIFY(change(false));
+        git({"add", "LINES.txt"});
+        git({"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test", "commit", "-qm", "base"});
+        QVERIFY(change(true));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *composer = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *review = window.findChild<QPushButton *>("reviewToggle");
+        auto *patch = window.findChild<QPlainTextEdit *>("gitPatch");
+        auto *counter = window.findChild<QLabel *>("hunkCounter");
+        auto *previous = window.findChild<QPushButton *>("previousHunk");
+        auto *next = window.findChild<QPushButton *>("nextHunk");
+        QVERIFY(composer && review && patch && counter && previous && next);
+        composer->setPlainText("keep this draft");
+        review->click();
+        QTRY_VERIFY_WITH_TIMEOUT(counter->isVisible() && counter->text() == "差异块 0 / 2", 6000);
+        const auto originalPatch = patch->toPlainText();
+        QVERIFY(!previous->isEnabled() && next->isEnabled());
+        next->click();
+        QCOMPARE(counter->text(), "差异块 1 / 2");
+        QVERIFY(patch->textCursor().block().text().startsWith("@@ -"));
+        const int first = patch->textCursor().blockNumber();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(patch));
+        QTest::keyClick(patch, Qt::Key_Down, Qt::AltModifier);
+        QTRY_COMPARE(counter->text(), "差异块 2 / 2");
+        QVERIFY(patch->textCursor().blockNumber() > first);
+        QVERIFY(!next->isEnabled() && previous->isEnabled());
+        QTest::keyClick(patch, Qt::Key_Up, Qt::AltModifier);
+        QTRY_COMPARE(patch->textCursor().blockNumber(), first);
+        QVERIFY(!previous->isEnabled());
+        QCOMPARE(patch->toPlainText(), originalPatch);
+        QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
     void queueAndDirectoryLockSurviveInterruption()
