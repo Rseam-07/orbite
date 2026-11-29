@@ -27,14 +27,14 @@ def picker_field(title):
     return None
 
 
-def open_picker(action, title):
-    click_named("添加附件")
-    click_named(action)
+def open_picker(shortcut, title):
+    run("xdotool", "windowfocus", "--sync", wait_for("Orbite", lambda: window_id("^Orbite$")))
+    run("xdotool", "key", "--clearmodifiers", shortcut)
     return wait_for(f"visible {title} picker window", lambda: window_id(f"^{title}$"))
 
 
-def choose(action, title, local_path):
-    dialog = open_picker(action, title)
+def choose(shortcut, title, local_path):
+    dialog = open_picker(shortcut, title)
     field = wait_for(f"filename field in {title}", lambda: picker_field(title))
     box = field.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
     if box.width < 10 or box.height < 10:
@@ -83,13 +83,13 @@ def main(package, root):
             run("xdotool", "type", "--clearmodifiers", draft_text)
             wait_for("an unsent typed draft", lambda: persisted([]))
 
-            choose("选择文件…", "添加文件", attachment)
+            choose("ctrl+shift+a", "添加文件", attachment)
             wait_for("the exact selected file in the local draft", lambda: persisted([attachment]))
-            choose("选择文件夹…", "添加文件夹", directory)
+            choose("ctrl+shift+o", "添加文件夹", directory)
             expected = [attachment, directory]
             wait_for("both exact selected paths in the local draft", lambda: persisted(expected))
 
-            dialog = open_picker("选择文件…", "添加文件")
+            dialog = open_picker("ctrl+shift+a", "添加文件")
             run("xdotool", "windowfocus", "--sync", dialog)
             run("xdotool", "key", "--clearmodifiers", "Escape")
             wait_for("cancelled picker to close", lambda: not window_id("^添加文件$"))

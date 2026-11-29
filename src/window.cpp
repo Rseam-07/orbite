@@ -765,6 +765,12 @@ Window::Window(Controller &controller)
     addFiles->setObjectName("chooseAttachmentFiles");
     auto *addFolder = attachments->addAction("选择文件夹…", this, [this] { chooseAttachment(true); });
     addFolder->setObjectName("chooseAttachmentFolder");
+    addFiles->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A));
+    addFolder->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    addFiles->setShortcutVisibleInContextMenu(true);
+    addFolder->setShortcutVisibleInContextMenu(true);
+    addAction(addFiles);
+    addAction(addFolder);
     attachments->addSeparator();
     attachments->addAction("粘贴截图或文件", input_, &QPlainTextEdit::paste);
     add_->setMenu(attachments);
@@ -1600,6 +1606,8 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
 
 void Window::chooseAttachment(bool folder)
 {
+    if (!add_->isVisible() || !input_->isEnabled())
+        return;
     const auto root = controller_.projects().value(project_).root;
     if (folder) {
         const auto path = QFileDialog::getExistingDirectory(this, "添加文件夹", root);
