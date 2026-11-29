@@ -1059,6 +1059,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     input_ = edit;
     composerLayout->addWidget(input_);
     auto *composerRow = new QHBoxLayout;
+    composerActions_ = composerRow;
     composerRow->setSpacing(5);
     add_ = button("附件", composer_);
     add_->setObjectName("addAttachments");
@@ -1150,6 +1151,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connectionNotice_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     connectionNotice_->hide();
     auto *connectionRow = new QHBoxLayout;
+    connectionActions_ = connectionRow;
     connectionRow->addWidget(connectionNotice_, 1);
     connectionSettings_ = button("设置 CLI 路径…", composer_);
     connectionSettings_->setObjectName("connectionSettings");
@@ -1858,6 +1860,15 @@ void Window::syncThread()
     connectionNotice_->setText(explanation);
     connectionNotice_->setVisible(recoveryVisible);
     connectionSettings_->setVisible(recoveryVisible && missingCli);
+    // Recovery is a separate action from sending the draft. Keep Retry
+    // next to its explanation so it cannot crowd the main action row.
+    if (recoveryVisible && composerActions_->indexOf(connect_) >= 0) {
+        composerActions_->removeWidget(connect_);
+        connectionActions_->insertWidget(1, connect_, 0, Qt::AlignVCenter);
+    } else if (!recoveryVisible && connectionActions_->indexOf(connect_) >= 0) {
+        connectionActions_->removeWidget(connect_);
+        composerActions_->insertWidget(composerActions_->indexOf(queue_), connect_);
+    }
     const auto status = thread ? thread->archived ? QString("已归档") :
                         approvals ? QString("待审批") :
                         run.busy() || run.phase == Phase::NeedAuth ? run.status :

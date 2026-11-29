@@ -12,6 +12,7 @@ class QCheckBox;
 class QComboBox;
 class QFileDialog;
 class QFrame;
+class QHBoxLayout;
 class QImage;
 class QLabel;
 class QLineEdit;
@@ -124,6 +125,8 @@ private:
     QLabel *status_ = nullptr;
     QLabel *connectionNotice_ = nullptr;
     QPushButton *connectionSettings_ = nullptr;
+    QHBoxLayout *composerActions_ = nullptr;
+    QHBoxLayout *connectionActions_ = nullptr;
     Workbench *home_ = nullptr;
     QWidget *welcomeLead_ = nullptr;
     QWidget *welcome_ = nullptr;

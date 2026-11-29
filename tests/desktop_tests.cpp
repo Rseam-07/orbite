@@ -1367,7 +1367,8 @@ private slots:
         auto *send = window.findChild<QPushButton *>("sendPrompt");
         QVERIFY(status && review && title && send);
         const auto actionsSeparated = [&] {
-            return connect->geometry().right() < send->geometry().left();
+            return !connect->geometry().intersects(send->geometry()) &&
+                   connect->geometry().top() > send->geometry().bottom();
         };
         const auto statusFits = [&] {
             return status->contentsRect().width() >= status->fontMetrics().horizontalAdvance(status->text());
