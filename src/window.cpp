@@ -1503,7 +1503,7 @@ void Window::switchSession()
     auto *results = new QTreeWidget(&dialog);
     results->setObjectName("sessionSwitchResults");
     results->setAccessibleName("匹配的会话");
-    results->setHeaderLabels({"会话", "工作区"});
+    results->setHeaderLabels({"会话", "工作区", "状态"});
     results->setHeaderHidden(true);
     results->setRootIsDecorated(false);
     results->setUniformRowHeights(true);
@@ -1511,11 +1511,43 @@ void Window::switchSession()
     results->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     results->header()->setStretchLastSection(false);
     results->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    results->header()->setSectionResizeMode(1, QHeaderView::Interactive);
-    results->setColumnWidth(1, 145);
+    results->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    results->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+    results->setColumnWidth(1, 122);
+    results->setColumnWidth(2, 126);
     layout->addWidget(results, 1);
     auto *hint = label({}, "caption", &dialog);
     layout->addWidget(hint);
+    const auto updateStatus = [&](QTreeWidgetItem *row) {
+        const auto id = row->data(0, Qt::UserRole).toString();
+        const auto *thread = controller_.thread(id);
+        QStringList states;
+        if (id == current_)
+            states.append("当前");
+        if (thread) {
+            const auto active = sessionSuffix(*thread, controller_.runtime(id));
+            if (!active.isEmpty())
+                states.append(active);
+            else if (!thread->queued.empty())
+                states.append("有待发消息");
+            else if (!thread->draft.empty())
+                states.append("有草稿");
+        }
+        const auto status = states.join(" · ");
+        row->setText(2, status);
+        row->setToolTip(2, status);
+    };
+    connect(&controller_, &Controller::threadChanged, &dialog, [&](const QString &id) {
+        // Keep the active search and selected row in place while other
+        // sessions stream, finish, or request approval.
+        for (int i = 0; i < results->topLevelItemCount(); ++i) {
+            auto *row = results->topLevelItem(i);
+            if (row->data(0, Qt::UserRole).toString() == id) {
+                updateStatus(row);
+                break;
+            }
+        }
+    });
     constexpr int maxRows = 80;
     const auto refresh = [&] {
         results->clear();
@@ -1534,8 +1566,7 @@ void Window::switchSession()
             row->setData(0, Qt::UserRole, entry.id);
             row->setToolTip(0, entry.title);
             row->setToolTip(1, entry.path);
-            if (entry.id == current_)
-                row->setText(1, entry.workspace + " · 当前");
+            updateStatus(row);
         }
         results->setCurrentItem(results->topLevelItem(0));
         hint->setText(matches == 0 ? (entries.isEmpty() ? "暂无可切换的会话" : "没有匹配的会话") :

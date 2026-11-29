@@ -649,7 +649,11 @@ private slots:
         QVERIFY(root.mkdir("alpha"));
         QVERIFY(root.mkdir("beta"));
         Profile profile(root.filePath("profile"));
-        Controller controller(profile);
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Controller controller(profile, fixture);
         const auto previewPath = qEnvironmentVariable("ORBITE_SWITCHER_SCREENSHOT");
         if (!previewPath.isEmpty())
             applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
@@ -701,6 +705,8 @@ private slots:
         QVERIFY(headerSwitch->isVisible());
         nextDialog([&](QLineEdit *query, QTreeWidget *results) {
             QCOMPARE(results->topLevelItemCount(), 2);
+            QCOMPARE(results->topLevelItem(0)->text(2), "有草稿");
+            QCOMPARE(results->topLevelItem(1)->text(2), "当前 · 有草稿");
             if (!previewPath.isEmpty()) {
                 QTest::qWait(50);
                 QVERIFY(query->window()->grab().save(previewPath));
@@ -714,10 +720,35 @@ private slots:
         QCOMPARE(window.currentId(), beta);
         QCOMPARE(editor->toPlainText(), "beta draft");
 
+        // A background turn changes status while the search stays open.
+        const auto runner = controller.newThread(controller.thread(alpha)->project);
+        controller.rename(runner, "后台任务");
+        nextDialog([&](QLineEdit *query, QTreeWidget *results) {
+            query->setText("alpha 后台");
+            QCOMPARE(results->topLevelItemCount(), 1);
+            auto *row = results->currentItem();
+            QVERIFY(row);
+            QVERIFY(row->text(2).isEmpty());
+            controller.setDraft(runner, {"wait", {}});
+            QCOMPARE(row->text(2), "有草稿");
+            controller.send(runner);
+            QTRY_COMPARE_WITH_TIMEOUT(row->text(2), "运行中", 5000);
+            controller.setDraft(runner, {"leave queued", {}});
+            controller.queueDraft(runner);
+            controller.stop(runner);
+            QTRY_COMPARE_WITH_TIMEOUT(row->text(2), "有待发消息", 5000);
+            QCOMPARE(results->currentItem(), row);
+            QCOMPARE(query->text(), "alpha 后台");
+            QCOMPARE(window.currentId(), beta);
+            QTest::keyClick(query, Qt::Key_Escape);
+        });
+        QCOMPARE(controller.thread(runner)->queued.text, "leave queued");
+
         nextDialog([](QLineEdit *query, QTreeWidget *results) {
             query->setText("ALPHA 设计");
             QCOMPARE(results->topLevelItemCount(), 1);
             QCOMPARE(results->currentItem()->text(1), "alpha");
+            QCOMPARE(results->currentItem()->text(2), "有草稿");
             QTest::keyClick(query, Qt::Key_Return);
         });
         QCOMPARE(window.currentId(), alpha);
