@@ -58,7 +58,8 @@ void openSource(QFile &source, const QString &path)
 
 class Stager {
 public:
-    explicit Stager(const std::atomic_bool *cancelled) : cancelled_(cancelled) {}
+    Stager(const std::atomic_bool *cancelled, const AttachmentProgress &progress)
+        : cancelled_(cancelled), progress_(progress) {}
 
     void checkCancelled() const
     {
@@ -105,6 +106,8 @@ public:
             if (block.isEmpty() || copied + block.size() > length || output.write(block) != block.size())
                 throw Failure("附件复制失败或源文件正在变化。");
             copied += block.size();
+            if (progress_)
+                progress_(bytes + copied);
         }
         if (copied != length || input.size() != length || !output.flush())
             throw Failure("附件复制失败或源文件正在变化。");
@@ -115,6 +118,7 @@ public:
 
 private:
     const std::atomic_bool *cancelled_;
+    const AttachmentProgress &progress_;
     int entries = 0;
     qint64 bytes = 0;
 };
@@ -134,10 +138,21 @@ Attachment describeAttachment(const QString &path)
     return {name, canonical, file.isDir(), file.isFile() ? file.size() : 0};
 }
 
-AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
-                                 const std::atomic_bool *cancelled)
+AttachmentBatch::AttachmentBatch(std::shared_ptr<QTemporaryDir> staging)
+    : directory(staging->path()), staging_(std::move(staging))
 {
-    Stager copier(cancelled);
+}
+
+void AttachmentBatch::retain() const
+{
+    if (staging_)
+        staging_->setAutoRemove(false);
+}
+
+AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
+                                 const std::atomic_bool *cancelled, const AttachmentProgress &progress)
+{
+    Stager copier(cancelled, progress);
     copier.checkCancelled();
     if (inputs.isEmpty())
         return {};
@@ -159,13 +174,13 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
     if (canonicalDirectory(base) != base || QFileInfo(base).isSymLink())
         throw Failure("项目的附件目录必须是普通目录。");
 
-    QTemporaryDir staging(base + "/turn-XXXXXX");
-    if (!staging.isValid())
+    auto staging = std::make_shared<QTemporaryDir>(base + "/turn-XXXXXX");
+    if (!staging->isValid())
         throw Failure("无法暂存附件。");
-    AttachmentBatch batch{staging.path(), {}, 0};
+    AttachmentBatch batch(staging);
     for (auto file : std::as_const(sources)) {
         copier.checkCancelled();
-        const auto parent = staging.filePath(QString::number(batch.files.size() + 1));
+        const auto parent = staging->filePath(QString::number(batch.files.size() + 1));
         privateFolder(parent);
         const auto destination = parent + "/" + file.name;
         copier.copy(file.path, destination);
@@ -177,7 +192,6 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
     }
     copier.checkCancelled();
     batch.skipped = copier.skipped;
-    staging.setAutoRemove(false);
     return batch;
 }
 

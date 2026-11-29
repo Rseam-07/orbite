@@ -194,6 +194,57 @@ private slots:
                 .contains(".orbit-attachments/turn-"));
     }
 
+    void abandonedAttachmentBatchesCleanUpWithoutTouchingHistory()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = QDir(directory.path()).canonicalPath();
+        const auto original = root + "/source.txt";
+        const QByteArray content(512 * 1024, 'o');
+        createFile(original, content);
+        const auto entries = [&] {
+            return QDir(root + "/.orbit-attachments").entryList({"turn-*"}, QDir::Dirs);
+        };
+
+        QString sentPath;
+        {
+            const auto sent = stageAttachments(root, {original});
+            sentPath = sent.directory;
+            sent.retain();
+        }
+        const QStringList sentDirs{QFileInfo(sentPath).fileName()};
+        QCOMPARE(entries(), sentDirs);
+
+        std::atomic_bool cancelled{false};
+        qint64 copied = 0;
+        int batchesDuringCopy = 0;
+        QVERIFY_THROWS_EXCEPTION(Failure, stageAttachments(root, {original}, &cancelled, [&](qint64 bytes) {
+            copied = bytes;
+            batchesDuringCopy = entries().size();
+            cancelled.store(true, std::memory_order_relaxed);
+        }));
+        QVERIFY(copied > 0 && copied < content.size());
+        QCOMPARE(batchesDuringCopy, 2);
+        QCOMPARE(entries(), sentDirs);
+
+        AttachmentBatch survivingResult;
+        {
+            const auto prepared = stageAttachments(root, {original});
+            survivingResult = prepared;
+            QCOMPARE(entries().size(), 2);
+        }
+        // A discarded async result might be the last owner; it was never committed.
+        QVERIFY(QFileInfo::exists(survivingResult.files.first().path));
+        survivingResult = {};
+        QCOMPARE(entries(), sentDirs);
+
+        QFile input(original);
+        QFile sent(sentPath + "/1/source.txt");
+        QVERIFY(input.open(QIODevice::ReadOnly) && sent.open(QIODevice::ReadOnly));
+        QCOMPARE(input.readAll(), content);
+        QCOMPARE(sent.readAll(), content);
+    }
+
     void rpcRejectsBadFramesAndExpiresRequests()
     {
         QTemporaryDir tmp;

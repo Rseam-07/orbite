@@ -548,26 +548,18 @@ void Controller::beginSend(const QString &id)
     emit threadChanged(id);
     runJob(this, [outbound, cwd, images, cancelStaging] {
         auto batch = stageAttachments(cwd, outbound.files, cancelStaging.get());
-        try {
-            const auto text = outbound.text.trimmed().isEmpty() ? QString("请查看我附带的资料。") : outbound.text;
-            auto blocks = promptContent(text, cwd, batch, images);
-            if (cancelStaging->load(std::memory_order_relaxed))
-                throw Failure("附件准备已取消。");
-            const bool gitListsCopies = gitListsAttachmentCopies(cwd, batch.directory);
-            if (cancelStaging->load(std::memory_order_relaxed))
-                throw Failure("附件准备已取消。");
-            return PreparedPrompt{batch, blocks, gitListsCopies};
-        } catch (...) {
-            if (!batch.directory.isEmpty())
-                QDir(batch.directory).removeRecursively();
-            throw;
-        }
+        const auto text = outbound.text.trimmed().isEmpty() ? QString("请查看我附带的资料。") : outbound.text;
+        auto blocks = promptContent(text, cwd, batch, images);
+        if (cancelStaging->load(std::memory_order_relaxed))
+            throw Failure("附件准备已取消。");
+        const bool gitListsCopies = gitListsAttachmentCopies(cwd, batch.directory);
+        if (cancelStaging->load(std::memory_order_relaxed))
+            throw Failure("附件准备已取消。");
+        return PreparedPrompt{std::move(batch), std::move(blocks), gitListsCopies};
     }, [this, id, outbound, cancelStaging](const JobResult<PreparedPrompt> &result) {
         auto &run = runtime_[id];
         const bool current = run.cancelStaging == cancelStaging;
         if (!current || shuttingDown_ || run.phase != Phase::Preparing || !run.client || run.cancelPending || !result.value) {
-            if (result.value && !result.value->batch.directory.isEmpty())
-                QDir(result.value->batch.directory).removeRecursively();
             if (current && run.phase == Phase::Preparing) {
                 run.phase = run.client && run.client->ready() ? Phase::Ready : Phase::Offline;
                 run.status = run.cancelPending ? "已取消发送，草稿已保留。" : result.error;
@@ -612,12 +604,11 @@ void Controller::beginSend(const QString &id)
             run.status = "未能保存会话，消息保留在草稿中。";
             resetPending(run);
             run.autoRunQueued = false;
-            if (!result.value->batch.directory.isEmpty())
-                QDir(result.value->batch.directory).removeRecursively();
             emit navigationChanged();
             emit threadChanged(id);
             return;
         }
+        result.value->batch.retain();
         run.queueInFlight = queued;
         run.phase = Phase::Running;
         run.status = "运行中";
