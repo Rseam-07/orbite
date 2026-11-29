@@ -2487,6 +2487,7 @@ void Window::replaceAttachment(const QString &id, const QString &path, bool fold
 void Window::renderFiles(const Draft &draft)
 {
     displayedFiles_ = draft.files;
+    unavailableFiles_.clear();
     auto *layout = qobject_cast<QGridLayout *>(files_->layout());
     while (auto *item = layout->takeAt(0)) {
         item->widget()->hide();
@@ -2506,6 +2507,8 @@ void Window::renderFiles(const Draft &draft)
         const auto paths = groups.value(key);
         const bool ambiguous = paths.size() > 1;
         const bool stale = info.isSymLink() || (!info.isDir() && !info.isFile());
+        if (stale)
+            unavailableFiles_.insert(path);
         const auto kind = stale ? QStringLiteral("失效附件") :
                           info.isDir() ? QStringLiteral("文件夹") : QStringLiteral("文件");
         auto *chip = button({}, files_);
@@ -3038,6 +3041,28 @@ void Window::displayReview(bool open)
             review_->refresh();
         }
     }
+}
+
+bool Window::event(QEvent *event)
+{
+    const auto result = QMainWindow::event(event);
+    if (event->type() != QEvent::WindowActivate || !files_ || displayedFiles_.isEmpty())
+        return result;
+    const auto *thread = controller_.thread(current_);
+    if (!thread || thread->draft.files != displayedFiles_)
+        return result;
+
+    // Recheck local sources when the user returns from the file manager.
+    // Never change or restage the draft just because a source has moved.
+    QSet<QString> unavailable;
+    for (const auto &path : displayedFiles_) {
+        const QFileInfo source(path);
+        if (source.isSymLink() || (!source.isDir() && !source.isFile()))
+            unavailable.insert(path);
+    }
+    if (unavailable != unavailableFiles_)
+        renderFiles(thread->draft);
+    return result;
 }
 
 void Window::closeEvent(QCloseEvent *event)

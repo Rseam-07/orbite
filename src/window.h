@@ -37,6 +37,7 @@ public:
     QString currentId() const { return current_; }
 
 protected:
+    bool event(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
 private:
@@ -101,6 +102,7 @@ private:
     Phase lastPhase_ = Phase::Offline;
     QTimer transcriptTimer_;
     QStringList displayedFiles_;
+    QSet<QString> unavailableFiles_;
     struct RemovedAttachment {
         QString thread;
         QString path;

@@ -1978,6 +1978,26 @@ private slots:
         auto *frame = window.findChild<QWidget *>("composerCard");
         QVERIFY(frame && send && send->isEnabled());
         QVERIFY(QFile::rename(right, moved));
+        const auto refreshOnReturn = [&] {
+            QEvent activated(QEvent::WindowActivate);
+            QCoreApplication::sendEvent(&window, &activated);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return frame->findChildren<QPushButton *>("stagedAttachment");
+        };
+        auto rechecked = refreshOnReturn();
+        QCOMPARE(rechecked.size(), 2);
+        QVERIFY(!rechecked[0]->property("staleAttachment").toBool());
+        QVERIFY(rechecked[1]->property("staleAttachment").toBool());
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
+        QCOMPARE(controller.thread(id)->draft.text, prompt);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        QVERIFY(QFile::rename(moved, right));
+        rechecked = refreshOnReturn();
+        QCOMPARE(rechecked.size(), 2);
+        QVERIFY(!rechecked[1]->property("staleAttachment").toBool());
+        QVERIFY(QFile::rename(right, moved));
+
         QSignalSpy notices(&controller, &Controller::statusMessage);
         QTest::mouseClick(send, Qt::LeftButton);
         QTRY_VERIFY_WITH_TIMEOUT(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {

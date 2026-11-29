@@ -5,7 +5,7 @@
 ## 先确认是同一份构建
 
 1. 登录 GitHub，从同一个 [Qt Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载对应包。先解开 GitHub Artifacts 外层压缩包，再按同目录的 `.sha256` 文件验证真正的 ZIP、tar.gz 或 DMG。校验的是内层包，不是 GitHub 的外层 ZIP。
-2. 运行程序的 `--build-info`，或在「关于 Orbite」复制构建信息。核对提交与下载页一致。`--build-info` 不创建资料库。若从终端验证，请在图形桌面中运行。
+2. 运行程序的 `--build-info`，或在「关于 Orbite」复制构建信息。核对运行 ID 和尝试次数；源码 SHA 对应同次运行的 `Qt-release-rehearsal-manifest` 里的 `checked_out_source`，在 PR 测试中可与分支头不同。`--build-info` 不创建资料库。若从终端验证，请在图形桌面中运行。
 
 ## 启动时隔离测试资料
 
