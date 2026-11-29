@@ -1306,6 +1306,56 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void stoppingDisablesFollowupsEvenIfTheEngineCompletesNormally()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/cancel-race";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *hint = window.findChild<QLabel *>("composerFootnote");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *queue = window.findChild<QPushButton *>("queueDraft");
+        QVERIFY(editor && hint && send && queue);
+        controller.setDraft(id, {"wait finish during cancel", {}});
+        send->click();
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Running);
+
+        const QString draft = "Do not send this while cancelling";
+        editor->setPlainText(draft);
+        QVERIFY(send->isEnabled() && queue->isEnabled());
+        controller.stop(id);
+        QVERIFY(controller.runtime(id).cancelPending);
+        QVERIFY(editor->isEnabled());
+        QVERIFY(!send->isEnabled() && !queue->isEnabled());
+        QCOMPARE(hint->text(), "正在停止，草稿不会发送");
+
+        controller.queueDraft(id);
+        controller.steer(id);
+        QCOMPARE(controller.thread(id)->draft.text, draft);
+        QVERIFY(controller.thread(id)->queued.empty());
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+        QVERIFY(controller.runtime(id).steering.isEmpty());
+        QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+        QCOMPARE(controller.runtime(id).status, "已停止");
+        QVERIFY(!controller.runtime(id).cancelPending);
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(profile.threads().value(id).draft.text, draft);
+        QVERIFY(send->isEnabled());
+    }
+
     void composerShortcutExplainsTheActualAction()
     {
         QTemporaryDir temp;

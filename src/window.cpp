@@ -1908,9 +1908,9 @@ void Window::syncThread()
                       thread->remote.isEmpty() ? "连接" : "恢复会话");
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");
-    const bool canQueue = editable && running && !thread->draft.empty() &&
+    const bool canQueue = editable && running && !run.cancelPending && !thread->draft.empty() &&
                           thread->queued.empty() && !run.queueInFlight;
-    const bool canSteer = running && run.client && run.client->canSteer() &&
+    const bool canSteer = running && !run.cancelPending && run.client && run.client->canSteer() &&
                           thread->draft.files.isEmpty() && !thread->draft.text.trimmed().isEmpty();
     const bool canSend = editable && !waiting && run.phase != Phase::NeedAuth &&
                          !thread->draft.empty() && (!running || canSteer);
@@ -1925,6 +1925,8 @@ void Window::syncThread()
     if (!thread->archived) {
         if (canSend)
             hint = submitKeyLabel_ + (running ? "  补充到当前轮" : "  发送");
+        else if (running && run.cancelPending)
+            hint = "正在停止，草稿不会发送";
         else if (canQueue)
             hint = "用「排队」发到下一轮";
         else if (run.phase == Phase::NeedAuth)

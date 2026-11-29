@@ -206,7 +206,9 @@ void Controller::setDraft(const QString &id, const Draft &draft)
 
 void Controller::queueDraft(const QString &id)
 {
-    if (!threads_.contains(id) || runtime_.value(id).phase != Phase::Running)
+    const auto runtime = runtime_.constFind(id);
+    if (!threads_.contains(id) || runtime == runtime_.cend() || runtime->phase != Phase::Running ||
+        runtime->cancelPending)
         return;
     auto &thread = threads_[id];
     if (thread.draft.empty() || !thread.queued.empty())
@@ -663,7 +665,7 @@ void Controller::steer(const QString &id)
         return;
     auto &run = runtime_[id];
     const auto &draft = threads_[id].draft;
-    if (run.phase != Phase::Running || !run.client || !run.client->canSteer() ||
+    if (run.phase != Phase::Running || run.cancelPending || !run.client || !run.client->canSteer() ||
         !draft.files.isEmpty() || draft.text.trimmed().isEmpty() || draft.text.size() > 100000)
         return;
     run.steering = draft.text;
@@ -676,8 +678,11 @@ void Controller::stop(const QString &id)
     if (!runtime_.contains(id))
         return;
     auto &run = runtime_[id];
+    if (run.cancelPending)
+        return;
     run.autoRunQueued = false;
     if (run.phase == Phase::Running && run.client) {
+        run.cancelPending = true;
         run.status = "正在停止…";
         run.client->cancel();
         emit threadChanged(id);
@@ -790,7 +795,9 @@ void Controller::endTurn(const QString &id, const QString &reason, const QString
         }
         thread.messages.append({"system", error, {}, {}});
     }
-    const bool next = error.isEmpty() && reason == "end_turn" && run.autoRunQueued && !thread.queued.empty();
+    // The engine may complete normally before its cancel notification arrives.
+    const bool next = error.isEmpty() && reason == "end_turn" && !run.cancelPending &&
+                      run.autoRunQueued && !thread.queued.empty();
     const QPointer<AcpClient> readyClient = run.client;
     run.autoRunQueued = false;
     run.phase = Phase::Ready;

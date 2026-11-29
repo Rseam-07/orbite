@@ -121,6 +121,7 @@ int main(int argc, char **argv)
     QJsonValue running;
     bool wait = false;
     bool waitActivity = false;
+    bool finishDuringCancel = false;
     for (std::string line; std::getline(std::cin, line);) {
         const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         const auto method = request.value("method").toString();
@@ -228,6 +229,7 @@ int main(int argc, char **argv)
             } else if (text.startsWith("wait")) {
                 running = id;
                 wait = true;
+                finishDuringCancel = text == "wait finish during cancel";
                 say(session, "等待中");
             } else if (text.startsWith("disconnect")) {
                 say(session, "部分结果");
@@ -297,7 +299,8 @@ int main(int argc, char **argv)
             wait = false;
             waitActivity = false;
             if (!running.isNull() && !running.isUndefined())
-                result(running, {{"stopReason", "cancelled"}});
+                result(running, {{"stopReason", finishDuringCancel ? "end_turn" : "cancelled"}});
+            finishDuringCancel = false;
             running = {};
         } else if (id.toString() == "approve") {
             const auto selected = request.value("result").toObject().value("outcome").toObject().value("optionId").toString();
