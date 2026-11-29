@@ -679,17 +679,18 @@ Window::Window(Controller &controller)
     auto *workLayout = new QVBoxLayout(lane);
     workLayout->setContentsMargins(0, 0, 0, 0);
     workLayout->setSpacing(9);
+    welcomeLead_ = new QWidget(lane);
+    workLayout->addWidget(welcomeLead_, 3);
     welcome_ = new QWidget(lane);
     auto *welcomeLayout = new QVBoxLayout(welcome_);
     welcomeLayout->setContentsMargins(0, 0, 0, 13);
     welcomeLayout->setSpacing(5);
-    welcomeLayout->addStretch();
     welcomeLayout->addWidget(label("新会话", "sessionWelcomeTitle", welcome_), 0, Qt::AlignHCenter);
     workspaceContext_ = new ElidedLabel("", welcome_);
     workspaceContext_->setObjectName("sessionWorkspaceContext");
     workspaceContext_->setAlignment(Qt::AlignHCenter);
     welcomeLayout->addWidget(workspaceContext_);
-    workLayout->addWidget(welcome_, 3);
+    workLayout->addWidget(welcome_);
 
     transcript_ = new Transcript(work);
     transcript_->setObjectName("transcript");
@@ -1372,7 +1373,6 @@ void Window::syncThread()
         status_->style()->unpolish(status_);
         status_->style()->polish(status_);
     }
-    title_->setVisible(thread);
     reviewButton_->setVisible(thread);
     newButton_->setVisible(!project_.isEmpty() && (!thread || !thread->messages.isEmpty()));
     moreButton_->setVisible(thread || !project_.isEmpty());
@@ -1387,6 +1387,7 @@ void Window::syncThread()
     pages_->setCurrentIndex(1);
     const bool fresh = thread->messages.isEmpty() && thread->remote.isEmpty() &&
                        !thread->archived && run.phase != Phase::Running;
+    welcomeLead_->setVisible(fresh);
     welcome_->setVisible(fresh);
     welcomeSpace_->setVisible(fresh);
     transcript_->setVisible(!fresh);

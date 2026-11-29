@@ -147,8 +147,14 @@ private slots:
             if (capture.isEmpty())
                 return true;
             const QFileInfo info(capture);
-            QTest::qWait(150);
-            return window.grab().save(info.dir().filePath(info.completeBaseName() + view + ".png"));
+            const auto *flip = window.findChild<QWidget *>("pageFlip");
+            QElapsedTimer settle;
+            settle.start();
+            while (flip && flip->isVisible() && settle.elapsed() < 1200)
+                QTest::qWait(20);
+            QTest::qWait(40);
+            return (!flip || !flip->isVisible()) &&
+                   window.grab().save(info.dir().filePath(info.completeBaseName() + view + ".png"));
         };
         if (!capture.isEmpty()) {
             const auto notes = root + "/NotesKit";

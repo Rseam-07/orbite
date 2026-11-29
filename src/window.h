@@ -88,6 +88,7 @@ private:
     QLabel *title_ = nullptr;
     QLabel *status_ = nullptr;
     Workbench *home_ = nullptr;
+    QWidget *welcomeLead_ = nullptr;
     QWidget *welcome_ = nullptr;
     QWidget *welcomeSpace_ = nullptr;
     QPushButton *homeButton_ = nullptr;
