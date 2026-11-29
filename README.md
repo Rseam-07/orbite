@@ -10,7 +10,7 @@ Orbite 是 Google Antigravity 的独立 Qt 桌面客户端。它用 C++ 和 Qt 6
 
 [下载已发布版本](https://github.com/Rseam-07/orbite/releases) · [已发布的 macOS beta.1 说明](RELEASE.md)
 
-**0.8.0-beta.2 测试构建**：Windows x64、Ubuntu 24.04 x64 和两种 macOS 架构从同一 Qt 分支构建。尚未在 GitHub Releases 发布。开发测试包在对应的 [Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml)下可下载（登录 GitHub 后查看 Artifacts）。测试包会过期。遇到问题请按[反馈指引](CONTRIBUTING.md#反馈问题)附上「关于 Orbite」里的构建信息，仅写「0.8」无法区分不同测试包。
+**0.8.0-beta.2 测试构建**：Windows x64、Ubuntu 24.04 x64 和两种 macOS 架构从同一 Qt 分支构建。尚未在 GitHub Releases 发布。开发测试包在对应的 [Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml)下可下载（登录 GitHub 后查看 Artifacts）。测试包会过期。按[三平台验收指引](docs/qt-test-build-checklist.md)校验、隔离资料并排查启动问题。遇到问题请按[反馈指引](CONTRIBUTING.md#反馈问题)附上「关于 Orbite」里的构建信息，仅写「0.8」无法区分不同测试包。
 
 - Windows：解压后运行 `Orbite.exe`，参见[安装与运行依赖](docs/windows-qa-readme.txt)。测试包未签名。
 - Ubuntu：解包后运行顶层 `Orbite`，参见 [Ubuntu 24.04 X11 测试说明](docs/ubuntu-qa-readme.txt)。测试包不包括原生 Wayland。
