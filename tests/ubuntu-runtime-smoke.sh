@@ -28,16 +28,17 @@ if [[ "$probe" == loader ]]; then
         done
     ) | tee "$home/ldd"
     if grep -F 'not found' "$home/ldd"; then exit 1; fi
-    actual=$("$pkg/Orbite" --build-info --profile "$home/identity-only")
-    test "$actual" = "$expected"
-    test ! -e "$home/identity-only"
-    printf 'Minimal runtime fingerprint: %s\n' "$actual"
+    echo "Loader resolved all libraries before desktop tooling was installed"
     exit
 fi
 
 if [[ "$probe" != desktop ]]; then exit 2; fi
-xvfb-run -a -e /dev/stderr -s '-screen 0 1440x900x24' bash -euo pipefail -s -- "$pkg/Orbite" <<'DESKTOP'
+xvfb-run -a -e /dev/stderr -s '-screen 0 1440x900x24' bash -euo pipefail -s -- "$pkg/Orbite" "$expected" <<'DESKTOP'
 app="$1"
+actual=$("$app" --build-info --profile "$HOME/identity-only")
+test "$actual" = "$2"
+test ! -e "$HOME/identity-only"
+printf 'Packaged build fingerprint: %s\n' "$actual"
 pid=''
 wm=''
 cleanup() {
