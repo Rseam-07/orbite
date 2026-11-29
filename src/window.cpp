@@ -2195,6 +2195,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     document->clear();
     QTextCursor cursor(document);
     cursor.beginEditBlock();
+    // Match the prompt interior and reply text to one reading grid.
+    constexpr int readingInset = 12;
     QTextCharFormat base;
     base.setForeground(c.text);
     base.setFontPointSize(12.4);
@@ -2251,12 +2253,10 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             continue;
         if (message.role == "user" || message.role == "steer") {
             QTextFrameFormat bubble;
-            // Leave the prompt an intentional trailing gutter rather than
-            // claiming the entire document width beside the vertical bar.
-            bubble.setWidth(QTextLength(QTextLength::PercentageLength, 96));
+            bubble.setWidth(QTextLength(QTextLength::PercentageLength, 100));
             bubble.setBackground(c.userMessage);
-            bubble.setTopMargin(8);
-            bubble.setPadding(10);
+            bubble.setTopMargin(5);
+            bubble.setPadding(readingInset);
             auto *frame = cursor.insertFrame(bubble);
             auto inside = frame->firstCursorPosition();
             markMessage(index, inside.position());
@@ -2284,8 +2284,10 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         }
 
         QTextBlockFormat heading;
-        heading.setTopMargin(14);
-        heading.setBottomMargin(4);
+        heading.setTopMargin(10);
+        heading.setBottomMargin(5);
+        heading.setLeftMargin(readingInset);
+        heading.setRightMargin(readingInset);
         cursor.insertBlock(heading, labelStyle);
         const auto replyStart = cursor.position();
         markMessage(index, replyStart);
@@ -2302,6 +2304,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             for (auto block = firstReplyBlock; block.isValid() && block.position() <= endPosition;
                  block = block.next()) {
                 auto format = block.blockFormat();
+                format.setLeftMargin(format.leftMargin() + readingInset);
+                format.setRightMargin(format.rightMargin() + readingInset);
                 if (format.hasProperty(QTextFormat::BlockCodeLanguage)) {
                     // Keep Qt's fixed-pitch Markdown styling and use a quiet
                     // surface. Wrap visually without changing selectable text.
@@ -2316,11 +2320,17 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
                 styleCursor.setBlockFormat(format);
             }
         } else {
+            auto statusParagraph = paragraph;
+            statusParagraph.setLeftMargin(readingInset);
+            statusParagraph.setRightMargin(readingInset);
+            cursor.setBlockFormat(statusParagraph);
             cursor.insertText(message.text, base);
         }
         if (message.role == "assistant" && !message.text.isEmpty())
             transcriptReplies_.append({replyStart, cursor.position(), index});
         if (message.role == "assistant" && !message.tools.isEmpty()) {
+            paragraph.setLeftMargin(readingInset);
+            paragraph.setRightMargin(readingInset);
             cursor.insertBlock(paragraph, base);
             const auto link = "orbite:activity-" + newId();
             transcriptActivityLinks_.insert(link, turn);

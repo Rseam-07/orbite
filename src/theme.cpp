@@ -18,9 +18,9 @@ bool isDark = false;
 Colors colors()
 {
     if (isDark)
-        return {"#ecedf2", "#a1a8ba", "#b4c5f2", "#2a3549", "#202530",
+        return {"#ecedf2", "#a1a8ba", "#b4c5f2", "#2a3549", "#1f222b",
                 "#a9d8b5", "#f1afac", "#bccef9", "#242a35", "#57452c"};
-    return {"#20242b", "#5d6470", "#345bb4", "#eaf0ff", "#f0f2f6",
+    return {"#20242b", "#5d6470", "#345bb4", "#eaf0ff", "#f0f2f4",
             "#386748", "#a24743", "#345bb4", "#eef1f5", "#f9e7b0"};
 }
 

@@ -2357,6 +2357,16 @@ private slots:
         QVERIFY(!prose.isNull());
         QCOMPARE(prose.blockFormat().lineHeight(), qreal(120));
         QVERIFY(!prose.blockFormat().hasProperty(QTextFormat::BlockCodeLanguage));
+        auto replyHeading = view->document()->find("Antigravity");
+        auto prompt = view->document()->find("帮我核对 Qt");
+        QVERIFY(!replyHeading.isNull() && !prompt.isNull());
+        QCOMPARE(replyHeading.blockFormat().leftMargin(), qreal(12));
+        QCOMPARE(prose.blockFormat().leftMargin(), qreal(12));
+        QCOMPARE(prompt.currentFrame()->frameFormat().padding(), qreal(12));
+        prompt.setPosition(prompt.selectionStart());
+        replyHeading.setPosition(replyHeading.selectionStart());
+        QVERIFY(qAbs(view->cursorRect(prompt).left() -
+                     view->cursorRect(replyHeading).left()) <= 2);
         QVERIFY(view->toPlainText().contains("失败时，先看第一条错误。"));
         if (!capture.isEmpty())
             QVERIFY(window.grab().save(capture));
