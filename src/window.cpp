@@ -21,6 +21,7 @@
 #include <QFileDialog>
 #include <QFocusEvent>
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHash>
@@ -37,12 +38,14 @@
 #include <QLoggingCategory>
 #include <QMenu>
 #include <QMenuBar>
+#include <QtMath>
 #include <QPainter>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QResizeEvent>
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QShortcut>
@@ -55,9 +58,12 @@
 #include <QStyle>
 #include <QStyleHints>
 #include <QTextBrowser>
+#include <QTextBlock>
 #include <QTextCursor>
+#include <QTextDocument>
 #include <QTextDocumentFragment>
 #include <QTextFrame>
+#include <QTextLayout>
 #include <QToolButton>
 #include <QTransform>
 #include <QTreeWidget>
@@ -274,6 +280,10 @@ public:
         completer_->setCaseSensitivity(Qt::CaseInsensitive);
         completer_->setMaxVisibleItems(7);
         connect(this, &QPlainTextEdit::textChanged, this, &ComposerEdit::updateSuggestions);
+        // Listen to the document: switching threads restores drafts with the edit's signals blocked.
+        connect(document(), &QTextDocument::contentsChanged, this, &ComposerEdit::scheduleHeight);
+        setFixedHeight(73);
+        scheduleHeight();
         connect(completer_, qOverload<const QString &>(&QCompleter::activated), this, [this](const QString &command) {
             setPlainText(command + " ");
             moveCursor(QTextCursor::End);
@@ -296,6 +306,20 @@ public:
     std::function<void(bool)> attachmentHover;
 
 protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QPlainTextEdit::resizeEvent(event);
+        if (event->size().width() != event->oldSize().width())
+            scheduleHeight();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QPlainTextEdit::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            scheduleHeight();
+    }
+
     void keyPressEvent(QKeyEvent *event) override
     {
         const auto key = event->key();
@@ -384,6 +408,32 @@ protected:
     }
 
 private:
+    void scheduleHeight()
+    {
+        if (heightPending_)
+            return;
+        heightPending_ = true;
+        QTimer::singleShot(0, this, [this] {
+            heightPending_ = false;
+            constexpr int minLines = 3;
+            constexpr int maxLines = 7;
+            int lines = document()->blockCount();
+            if (lines < maxLines) {
+                lines = 0;
+                for (auto block = document()->firstBlock(); block.isValid() && lines < maxLines; block = block.next()) {
+                    // This asks Qt for the exact visual wrap of this block, not an estimate from character count.
+                    blockBoundingRect(block);
+                    lines += qMax(1, block.layout()->lineCount());
+                }
+            }
+            const auto spacing = qCeil(QFontMetricsF(font()).lineSpacing());
+            const int minimum = qMax(73, minLines * spacing + 16);
+            const int target = minimum + (qBound(minLines, lines, maxLines) - minLines) * spacing;
+            if (minimumHeight() != target)
+                setFixedHeight(target);
+        });
+    }
+
     void updateSuggestions()
     {
         static const QRegularExpression slash(R"(^/[A-Za-z0-9_-]*$)");
@@ -405,6 +455,7 @@ private:
 
     QStringListModel *commands_;
     QCompleter *completer_;
+    bool heightPending_ = false;
 
 };
 
@@ -690,7 +741,6 @@ Window::Window(Controller &controller)
     auto *edit = new ComposerEdit(composer_);
     edit->setObjectName("composerEdit");
     edit->setAccessibleName("消息输入");
-    edit->setFixedHeight(73);
     edit->setPlaceholderText("描述你的任务，或拖入文件和文件夹…");
     edit->focusChanged = [this](bool focused) {
         composer_->setProperty("focused", focused);

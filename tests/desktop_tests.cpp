@@ -22,6 +22,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QTemporaryDir>
@@ -450,6 +451,54 @@ private slots:
         QTest::mouseClick(toggle, Qt::LeftButton);
         QTRY_VERIFY(rail->isVisible());
         QTRY_VERIFY(qAbs(split->sizes().at(0) - railWidth) <= 2);
+    }
+
+    void composerExpandsAndCapsHeightWithoutTruncatingTheDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window window(controller);
+        window.resize(1000, 700);
+        window.show();
+        window.openPath(root);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *edit = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        QVERIFY(edit && send && edit->isVisible());
+        QCoreApplication::processEvents();
+        const int compact = edit->height();
+        const QString multiline = "One\nTwo\nThree\nFour\nFive";
+        edit->setPlainText(multiline);
+        QTRY_VERIFY(edit->height() > compact);
+        const int medium = edit->height();
+        QString longDraft;
+        for (int i = 0; i < 45; ++i)
+            longDraft += QString("Line %1\n").arg(i);
+        edit->setPlainText(longDraft);
+        edit->moveCursor(QTextCursor::End, QTextCursor::KeepAnchor);
+        QTRY_VERIFY(edit->height() > medium);
+        const int capped = edit->height();
+        QVERIFY(capped - compact < 125);
+        QTRY_VERIFY(edit->verticalScrollBar()->maximum() > 0);
+        QVERIFY(edit->textCursor().hasSelection());
+        QCOMPARE(edit->textCursor().selectedText().size(), longDraft.size());
+        QCOMPARE(controller.thread(id)->draft.text, longDraft);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(send->isVisible());
+
+        edit->clear();
+        QTRY_COMPARE(edit->height(), compact);
+        const QString wrapped = QString("long words for wrapping ").repeated(65);
+        edit->setPlainText(wrapped);
+        QTRY_COMPARE(edit->height(), capped);
+        QCOMPARE(edit->document()->blockCount(), 1);
+        edit->setPlainText("short again");
+        QTRY_COMPARE(edit->height(), compact);
+        QCOMPARE(controller.thread(id)->draft.text, "short again");
     }
 
     void searchReturnOpensOnlyAnUnambiguousConversation()
