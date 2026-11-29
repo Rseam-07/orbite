@@ -218,15 +218,30 @@ private slots:
         std::atomic_bool cancelled{false};
         qint64 copied = 0;
         int batchesDuringCopy = 0;
-        QVERIFY_THROWS_EXCEPTION(Failure, stageAttachments(root, {original}, &cancelled, [&](qint64 bytes) {
-            copied = bytes;
-            batchesDuringCopy = entries().size();
-            cancelled.store(true, std::memory_order_relaxed);
-        }));
+        QString failure;
+        try {
+            const auto unused = stageAttachments(root, {original}, &cancelled, [&](qint64 bytes) {
+                copied = bytes;
+                batchesDuringCopy = entries().size();
+                cancelled.store(true, std::memory_order_relaxed);
+            });
+        } catch (const Failure &error) {
+            failure = error.text;
+        }
+        QCOMPARE(failure, QString("附件准备已取消。"));
         QVERIFY(copied > 0 && copied < content.size());
         QCOMPARE(batchesDuringCopy, 2);
-        // Windows may keep the removed name in a directory listing briefly.
-        QTRY_COMPARE_WITH_TIMEOUT(entries(), sentDirs, 2000);
+        const auto afterCancel = entries();
+        for (const auto &entry : afterCancel) {
+            if (sentDirs.contains(entry))
+                continue;
+            const QDir residue(root + "/.orbit-attachments/" + entry);
+            const QFileInfo partial(residue.filePath("1/source.txt"));
+            qWarning() << "Cancelled batch still present:" << entry
+                       << residue.entryList(QDir::AllEntries | QDir::NoDotAndDotDot)
+                       << "partial file exists" << partial.exists() << "size" << partial.size();
+        }
+        QCOMPARE(afterCancel, sentDirs);
 
         AttachmentBatch survivingResult;
         {
@@ -237,7 +252,7 @@ private slots:
         // A discarded async result might be the last owner; it was never committed.
         QVERIFY(QFileInfo::exists(survivingResult.files.first().path));
         survivingResult = {};
-        QTRY_COMPARE_WITH_TIMEOUT(entries(), sentDirs, 2000);
+        QCOMPARE(entries(), sentDirs);
 
         QFile input(original);
         QFile sent(sentPath + "/1/source.txt");
