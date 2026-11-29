@@ -144,6 +144,15 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
     if (inputs.size() > 16)
         throw Failure("每次最多添加 16 个附件。");
 
+    // Resolve every top-level source before creating a batch. An already-moved
+    // source cannot leave half of a multi-file draft in the worktree.
+    QList<Attachment> sources;
+    sources.reserve(inputs.size());
+    for (const auto &input : inputs) {
+        copier.checkCancelled();
+        sources.append(describeAttachment(input));
+    }
+    copier.checkCancelled();
     const QString base = root + "/.orbit-attachments";
     if (!QFileInfo::exists(base))
         privateFolder(base);
@@ -154,8 +163,8 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
     if (!staging.isValid())
         throw Failure("无法暂存附件。");
     AttachmentBatch batch{staging.path(), {}, 0};
-    for (const auto &input : inputs) {
-        auto file = describeAttachment(input);
+    for (auto file : std::as_const(sources)) {
+        copier.checkCancelled();
         const auto parent = staging.filePath(QString::number(batch.files.size() + 1));
         privateFolder(parent);
         const auto destination = parent + "/" + file.name;
