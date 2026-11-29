@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 # Qt appends the application display name to a custom caption on Windows.
 $startError = '启动失败 - Orbite'
 
-function Test-Launch([string]$Profile, [string]$ExpectedTitle) {
+function Test-Launch([string]$Profile, [string]$ExpectedTitle, [scriptblock]$WhileOpen = $null) {
     $dbPath = Join-Path $Profile 'orbite.sqlite3'
     $process = Start-Process -FilePath $Executable -ArgumentList "--profile `"$Profile`"" -PassThru -WorkingDirectory (Split-Path $Executable)
     try {
@@ -18,7 +18,18 @@ function Test-Launch([string]$Profile, [string]$ExpectedTitle) {
             if ($process.HasExited) { throw "Orbite exited early: $($process.ExitCode)" }
             $handle = $process.MainWindowHandle
             $title = $process.MainWindowTitle
-            if ($handle -ne [IntPtr]::Zero -and $title -ceq $ExpectedTitle) { return }
+            if ($handle -ne [IntPtr]::Zero -and $title -ceq $ExpectedTitle) {
+                if ($null -ne $WhileOpen) { & $WhileOpen $process }
+                $process.Refresh()
+                if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000)) {
+                    throw "Window '$ExpectedTitle' did not close cleanly."
+                }
+                $exit = if ($ExpectedTitle -ceq $startError) { 1 } else { 0 }
+                if ($process.ExitCode -ne $exit) {
+                    throw "Window '$ExpectedTitle' returned $($process.ExitCode); expected $exit."
+                }
+                return
+            }
             if ($title -ceq $startError -and $ExpectedTitle -cne $startError) {
                 throw 'Orbite displayed a fatal startup dialog instead of the workbench.'
             }
@@ -40,7 +51,23 @@ $root = Join-Path $TempRoot ("orbite-smoke-" + [Guid]::NewGuid().ToString('N'))
 $normal = Join-Path $root 'fresh profile'
 $future = Join-Path $root 'unsupported profile'
 try {
+    $lock = Join-Path $normal 'workspace.lock'
+    Test-Launch $normal 'Orbite' {
+        param($first)
+        $before = Get-Content -LiteralPath $lock -TotalCount 1
+        if ($before -cne [string]$first.Id) { throw 'The first instance does not own the profile lock.' }
+        Test-Launch $normal $startError
+        $first.Refresh()
+        $after = Get-Content -LiteralPath $lock -TotalCount 1
+        if ($first.HasExited -or $first.MainWindowTitle -cne 'Orbite' -or $after -cne $before) {
+            throw 'An overlapping launch displaced the original profile owner.'
+        }
+        Write-Output 'Windows ZIP refused a second instance for the same profile without displacing the first.'
+    }
+    if (Test-Path -LiteralPath $lock) { throw 'Normal exit did not release the profile lock.' }
     Test-Launch $normal 'Orbite'
+    if (Test-Path -LiteralPath $lock) { throw 'Reopened instance did not release the profile lock.' }
+    Write-Output 'Windows ZIP reopened the same profile successfully after a normal exit.'
 
     # Use only the synthetic SQLite databases, and check the committed schema,
     # not the existence of the file created before initialization.
