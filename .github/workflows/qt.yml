@@ -151,9 +151,14 @@ jobs:
           profile_dir="$(mktemp -d)"
           trap 'rm -rf -- "$profile_dir"' EXIT
           package="$RUNNER_TEMP/orbite-linux-package/extracted/Orbite"
+          expected_build="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           env -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH -u QML2_IMPORT_PATH \
-            PATH=/usr/bin:/bin xvfb-run -a -e /dev/stderr bash -euo pipefail -s -- "$profile_dir" "$package" <<'BASH'
+            PATH=/usr/bin:/bin xvfb-run -a -e /dev/stderr bash -euo pipefail -s -- "$profile_dir" "$package" "$expected_build" <<'BASH'
           profile_dir="$1"
+          actual_build="$(QT_QPA_PLATFORM=xcb "$2" --build-info --profile "$profile_dir/identity-only")"
+          printf '%s\n' "$actual_build"
+          test "$actual_build" = "$3"
+          test ! -e "$profile_dir/identity-only"
           xdotool getdisplaygeometry
           QT_DEBUG_PLUGINS=1 QT_QPA_PLATFORM=xcb "$2" --profile "$profile_dir" &
           app_pid=$!

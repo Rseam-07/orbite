@@ -18,6 +18,26 @@ target_include_directories(orbite_core PUBLIC src)
 target_link_libraries(orbite_core PUBLIC Qt6::Core Qt6::Sql)
 target_compile_definitions(orbite_core PRIVATE ORBITE_VERSION="${ORBITE_VERSION}")
 
+# Stamp the actual checkout (including GitHub's synthetic PR merge), not the PR head.
+# Local builds might be dirty, so deliberately do not assign them an immutable source identity.
+if("$ENV{GITHUB_ACTIONS}" STREQUAL "true")
+    find_package(Git REQUIRED)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE orbite_source_sha OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    string(LENGTH "${orbite_source_sha}" orbite_sha_length)
+    if(NOT orbite_sha_length EQUAL 40 OR NOT orbite_source_sha MATCHES "^[0-9a-f]+$"
+        OR NOT "${orbite_source_sha}" STREQUAL "$ENV{GITHUB_SHA}"
+        OR NOT "$ENV{GITHUB_RUN_ID}" MATCHES "^[1-9][0-9]*$"
+        OR NOT "$ENV{GITHUB_RUN_ATTEMPT}" MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "Cannot identify the GitHub Actions checkout and run.")
+    endif()
+    target_compile_definitions(orbite_core PRIVATE
+        ORBITE_SOURCE_SHA="${orbite_source_sha}"
+        ORBITE_CI_RUN="$ENV{GITHUB_RUN_ID}.$ENV{GITHUB_RUN_ATTEMPT}")
+endif()
+
 add_library(orbite_widgets STATIC src/controller.cpp src/window.cpp src/review_panel.cpp src/theme.cpp src/workbench.cpp)
 target_link_libraries(orbite_widgets PUBLIC orbite_core Qt6::Widgets Qt6::Concurrent)
 

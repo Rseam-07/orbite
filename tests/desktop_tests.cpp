@@ -7,6 +7,7 @@
 #include <QCompleter>
 #include <QDebug>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
@@ -85,6 +86,33 @@ private slots:
     void initTestCase()
     {
         qApp->setStyle("Fusion");
+    }
+
+    void aboutShowsSelectableBuildIdentity()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        Profile profile(temp.path());
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        auto *about = window.findChild<QAction *>("aboutOrbite");
+        QVERIFY(about);
+        about->trigger();
+        auto *dialog = window.findChild<QDialog *>("aboutOrbiteDialog");
+        QVERIFY(dialog);
+        QVERIFY(dialog->isVisible());
+        auto *identity = dialog->findChild<QLineEdit *>("aboutBuildIdentity");
+        QVERIFY(identity);
+        QVERIFY(identity->isReadOnly());
+        QCOMPARE(identity->text(), buildIdentity());
+        QVERIFY(!identity->text().contains(temp.path()));
+        identity->selectAll();
+        QCOMPARE(identity->selectedText(), buildIdentity());
+        about->trigger();
+        QCOMPARE(window.findChildren<QDialog *>("aboutOrbiteDialog").size(), 1);
+        dialog->reject();
+        QTRY_VERIFY(!window.findChild<QDialog *>("aboutOrbiteDialog"));
     }
 
     void projectToApprovalToDelivery()

@@ -938,6 +938,35 @@ Window::Window(Controller &controller)
     });
     viewMenu->addAction("设置…", QKeySequence::Preferences, this, &Window::showSettings);
     menuBar()->addMenu("扩展")->addAction("Computer Use…", this, &Window::showExtension);
+    auto *about = menuBar()->addMenu("帮助")->addAction("关于 Orbite");
+    about->setObjectName("aboutOrbite");
+    about->setMenuRole(QAction::AboutRole);
+    connect(about, &QAction::triggered, this, [this] {
+        auto *dialog = findChild<QDialog *>("aboutOrbiteDialog", Qt::FindDirectChildrenOnly);
+        if (!dialog) {
+            dialog = new QDialog(this);
+            dialog->setObjectName("aboutOrbiteDialog");
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setWindowTitle("关于 Orbite");
+            dialog->resize(560, 138);
+            auto *layout = new QVBoxLayout(dialog);
+            auto *label = new QLabel("构建信息（反馈问题时可附上这一行）", dialog);
+            auto *identity = new QLineEdit(buildIdentity(), dialog);
+            identity->setObjectName("aboutBuildIdentity");
+            identity->setAccessibleName("构建信息");
+            identity->setReadOnly(true);
+            identity->setCursorPosition(0);
+            label->setBuddy(identity);
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+            connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+            layout->addWidget(label);
+            layout->addWidget(identity);
+            layout->addWidget(buttons);
+        }
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
+    });
 
     transcriptTimer_.setSingleShot(true);
     transcriptTimer_.setInterval(64);

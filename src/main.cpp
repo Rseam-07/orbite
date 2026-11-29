@@ -8,6 +8,7 @@
 #include <QLockFile>
 #include <QMessageBox>
 #include <QStandardPaths>
+#include <QTextStream>
 
 int main(int argc, char **argv)
 {
@@ -24,8 +25,14 @@ int main(int argc, char **argv)
     parser.addVersionOption();
     QCommandLineOption profile("profile", "Use a separate local profile directory.", "directory");
     parser.addOption(profile);
+    const QCommandLineOption buildInfo("build-info", "Print the build identity without opening a profile.");
+    parser.addOption(buildInfo);
     parser.addPositionalArgument("project", "Open this project in the workbench.", "[project]");
     parser.process(app);
+    if (parser.isSet(buildInfo)) {
+        QTextStream(stdout) << orbite::buildIdentity() << Qt::endl;
+        return 0;
+    }
 
     const auto location = parser.isSet(profile) ? QDir(parser.value(profile)).absolutePath() :
                           QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);

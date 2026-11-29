@@ -8,9 +8,31 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QUuid>
 
 namespace orbite {
+
+QString buildIdentity()
+{
+#if defined(Q_OS_MACOS)
+    const auto platform = QStringLiteral("macOS");
+#elif defined(Q_OS_WIN)
+    const auto platform = QStringLiteral("Windows");
+#elif defined(Q_OS_LINUX)
+    const auto platform = QStringLiteral("Linux");
+#else
+    const auto platform = QStringLiteral("Unknown OS");
+#endif
+    auto identity = QStringLiteral("Orbite " ORBITE_VERSION " | %1 %2")
+                        .arg(platform, QSysInfo::buildCpuArchitecture());
+#ifdef ORBITE_SOURCE_SHA
+    identity += QStringLiteral(" | source " ORBITE_SOURCE_SHA " | GitHub Actions " ORBITE_CI_RUN);
+#else
+    identity += QStringLiteral(" | local build");
+#endif
+    return identity;
+}
 
 CommandResult runCommand(const QString &program, const QStringList &arguments, const QString &cwd,
                          int timeoutMs, qsizetype limit, const QByteArray &input,
