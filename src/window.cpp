@@ -2214,10 +2214,11 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             continue;
         if (message.role == "user" || message.role == "steer") {
             QTextFrameFormat bubble;
-            bubble.setWidth(QTextLength(QTextLength::PercentageLength, 100));
+            // Leave the prompt an intentional trailing gutter rather than
+            // claiming the entire document width beside the vertical bar.
+            bubble.setWidth(QTextLength(QTextLength::PercentageLength, 96));
             bubble.setBackground(c.userMessage);
             bubble.setTopMargin(8);
-            bubble.setRightMargin(18);
             bubble.setPadding(10);
             auto *frame = cursor.insertFrame(bubble);
             auto inside = frame->firstCursorPosition();

@@ -2,6 +2,7 @@
 #include "window.h"
 
 #include <QAbstractItemView>
+#include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QClipboard>
 #include <QCompleter>
@@ -31,7 +32,9 @@
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStatusBar>
+#include <QTextFrame>
 #include <QTextFragment>
+#include <QTextTable>
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QTextBlock>
@@ -1071,6 +1074,17 @@ private slots:
         QVERIFY(search && view && latest);
         QTRY_VERIFY(view->toPlainText().contains("这是最新消息"));
         QVERIFY(!view->toPlainText().contains(phrase));
+        const auto layout = [&](const char *stage) {
+            const auto *doc = view->document();
+            const auto frames = doc->rootFrame()->childFrames();
+            const auto *engine = doc->documentLayout();
+            qInfo() << stage << "viewport" << view->viewport()->width() << "doc" << engine->documentSize().width()
+                    << "horizontal max" << view->horizontalScrollBar()->maximum()
+                    << "first frame" << (frames.isEmpty() ? QRectF() : engine->frameBoundingRect(frames.first()));
+            return view->horizontalScrollBar()->maximum();
+        };
+        QTRY_COMPARE(view->horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(layout("latest short prompts"), 0);
 
         search->setFocus();
         search->setText(phrase);
@@ -1084,8 +1098,13 @@ private slots:
         QCOMPARE(marks.first().cursor.selectedText(), phrase);
         QVERIFY(marks.first().cursor.selectionStart() > hit.selectionEnd());
         QVERIFY(!view->textCursor().hasSelection());
+        QTRY_COMPARE(view->horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(layout("historical short prompts"), 0);
         if (!capture.isEmpty())
             QVERIFY(window.grab().save(capture));
+        window.resize(850, 610);
+        QTRY_COMPARE(view->horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(layout("narrow historical short prompts"), 0);
         QVERIFY(!view->toPlainText().contains("这是最新消息"));
         QVERIFY(view->document()->find("历史消息 0").isNull());
         QVERIFY(!view->toPlainText().contains("历史消息 121"));
@@ -1101,6 +1120,8 @@ private slots:
         QTRY_VERIFY(view->toPlainText().contains("这是最新消息"));
         QVERIFY(!view->toPlainText().contains(phrase));
         QVERIFY(!latest->isVisible());
+        QTRY_COMPARE(view->horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(layout("back to latest"), 0);
 
         search->setText(phrase);
         QTest::keyClick(search, Qt::Key_Return);
@@ -1115,6 +1136,38 @@ private slots:
         QVERIFY(!latest->isVisible());
         QCOMPARE(controller.thread(other.id)->draft.text, other.draft.text);
         QVERIFY(!controller.busy());
+    }
+
+    void transcriptRetainsHorizontalAccessForAnActuallyWideTable()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        profile.save(Project{"project", root});
+        Thread thread;
+        thread.id = "table";
+        thread.project = "project";
+        thread.title = "Wide Markdown fixture";
+        const QString table = QString("| name ").repeated(63) + "| last column |\n" +
+                              QString("| --- ").repeated(64) + "|\n" +
+                              QString("| cell ").repeated(63) + "| final value |\n";
+        thread.messages.append({"assistant", "比较结果：\n\n" + table, {}, {}});
+        profile.save(thread);
+        profile.setSetting("selected", thread.id);
+        Controller controller(profile);
+        Window window(controller);
+        window.resize(850, 610);
+        window.show();
+        auto *view = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(view);
+        QTRY_VERIFY(view->toPlainText().contains("final value"));
+        const auto cursor = view->document()->find("final value");
+        QVERIFY(cursor.currentTable());
+        QCOMPARE(cursor.currentTable()->columns(), 64);
+        QTRY_VERIFY(view->horizontalScrollBar()->maximum() > 20);
+        view->horizontalScrollBar()->setValue(view->horizontalScrollBar()->maximum());
+        QVERIFY(view->viewport()->rect().contains(view->cursorRect(cursor).center()));
     }
 
     void computerUseConnectPinsTheCheckedDesktopService()
