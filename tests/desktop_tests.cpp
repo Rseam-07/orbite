@@ -1326,6 +1326,67 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
     }
 
+    void missingCliOffersSettingsAndDoesNotSendTheDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/first-use";
+        QVERIFY(QDir().mkdir(workspace));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        controller.setSetting("agy", root + "/not-installed");
+        const auto capture = qEnvironmentVariable("ORBITE_MISSING_CLI_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Window window(controller);
+        window.resize(1000, 680);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"保留这条测试草稿。", {}});
+        auto *settings = window.findChild<QPushButton *>("connectionSettings");
+        auto *connect = window.findChild<QPushButton *>("connectAntigravity");
+        auto *notice = window.findChild<QLabel *>("connectionNotice");
+        QVERIFY(settings && connect && notice);
+        QVERIFY(!settings->isVisible());
+        connect->click();
+        QVERIFY(settings->isVisible() && notice->isVisible());
+        QCOMPARE(controller.runtime(id).recovery, ConnectionRecovery::MissingCli);
+        QVERIFY(notice->text().contains("Antigravity CLI"));
+        if (!capture.isEmpty())
+            QVERIFY(window.grab().save(capture));
+
+        bool usedSettings = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("orbiteSettings");
+            if (!dialog)
+                return;
+            if (auto *path = dialog->findChild<QLineEdit *>("antigravityCliPath")) {
+                usedSettings = dialog->focusWidget() == path;
+                path->setText(fixture);
+                dialog->accept();
+            } else {
+                dialog->reject();
+            }
+        });
+        settings->click();
+        QVERIFY(usedSettings);
+        QCOMPARE(controller.setting("agy"), fixture);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        connect->click();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QVERIFY(!settings->isVisible());
+        QCOMPARE(controller.thread(id)->draft.text, "保留这条测试草稿。");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void connectRoutesGoogleAndTerminalSignInWithoutSendingDraft()
     {
         QTemporaryDir temp;

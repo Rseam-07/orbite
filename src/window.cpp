@@ -769,6 +769,8 @@ QString sessionSuffix(const Thread &thread, const Runtime &run)
         return "待登录";
     if (run.phase == Phase::Preparing || run.phase == Phase::Connecting)
         return "准备中";
+    if (run.recovery == ConnectionRecovery::MissingCli)
+        return "缺少 CLI";
     if (run.recovery == ConnectionRecovery::Failed)
         return "连接失败";
     if (run.recovery == ConnectionRecovery::TerminalLogin)
@@ -1144,7 +1146,16 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connectionNotice_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     connectionNotice_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     connectionNotice_->hide();
-    composerLayout->addWidget(connectionNotice_);
+    auto *connectionRow = new QHBoxLayout;
+    connectionRow->addWidget(connectionNotice_, 1);
+    connectionSettings_ = button("设置 CLI 路径…", composer_);
+    connectionSettings_->setObjectName("connectionSettings");
+    connectionSettings_->setProperty("small", true);
+    connectionSettings_->setProperty("ghost", true);
+    connectionSettings_->hide();
+    connectionRow->addWidget(connectionSettings_, 0, Qt::AlignVCenter);
+    composerLayout->addLayout(connectionRow);
+    connect(connectionSettings_, &QPushButton::clicked, this, &Window::showSettings);
     workLayout->addWidget(composer_);
     composerHint_ = label({}, "composerFootnote", lane);
     auto *composerNotes = new QHBoxLayout;
@@ -1835,17 +1846,20 @@ void Window::syncThread()
     title_->setText(thread ? "›  " + thread->title : QString());
     title_->setToolTip(thread ? thread->title : QString());
     const bool approvals = run.client && !run.client->permissions().isEmpty();
-    const bool failed = run.recovery == ConnectionRecovery::Failed;
+    const bool missingCli = run.recovery == ConnectionRecovery::MissingCli;
+    const bool failed = missingCli || run.recovery == ConnectionRecovery::Failed;
     const bool terminal = run.recovery == ConnectionRecovery::TerminalLogin;
     const bool recoveryVisible = thread && !thread->archived && (failed || terminal);
     const auto explanation = recoveryVisible && !run.status.isEmpty() ? run.status :
                              recoveryVisible ? QString("未能连接。草稿已保留，可以重试。") : QString();
     connectionNotice_->setText(explanation);
     connectionNotice_->setVisible(recoveryVisible);
+    connectionSettings_->setVisible(recoveryVisible && missingCli);
     const auto status = thread ? thread->archived ? QString("已归档") :
                         approvals ? QString("待审批") :
                         run.busy() || run.phase == Phase::NeedAuth ? run.status :
-                        failed ? QString("连接失败") : terminal ? QString("需终端登录") :
+                        missingCli ? QString("缺少 CLI") : failed ? QString("连接失败") :
+                        terminal ? QString("需终端登录") :
                         thread->interrupted ? QString("上轮未确认") :
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
     status_->setText(status.isEmpty() ? QString() : "•  " + status);
@@ -2763,6 +2777,7 @@ void Window::showSettings()
 {
     action([this] {
         QDialog dialog(this);
+        dialog.setObjectName("orbiteSettings");
         dialog.setWindowTitle("Orbite 设置");
         dialog.setMinimumWidth(520);
         auto *layout = new QVBoxLayout(&dialog);
@@ -2772,6 +2787,8 @@ void Window::showSettings()
                 input->setText(path);
         };
         auto *cli = new QLineEdit(controller_.setting("agy"), &dialog);
+        cli->setObjectName("antigravityCliPath");
+        cli->setAccessibleName("Antigravity CLI 路径");
         auto *driver = new QLineEdit(controller_.setting("driver"), &dialog);
         auto addPath = [&](const QString &title, QLineEdit *input, const QString &detected) {
             layout->addWidget(label(title, "caption", &dialog));
@@ -2801,6 +2818,7 @@ void Window::showSettings()
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        cli->setFocus(Qt::OtherFocusReason);
         if (dialog.exec() != QDialog::Accepted)
             return;
         const auto cliPath = cli->text().trimmed();

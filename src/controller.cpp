@@ -335,8 +335,11 @@ void Controller::connectThread(const QString &id)
         const auto root = projectRoot(thread.project);
         const auto program = executable();
         const auto extension = thread.useCua ? driver() : QString();
-        if (program.isEmpty())
-            throw Failure("找不到 agy。请在设置中指定 Antigravity CLI。");
+        if (program.isEmpty()) {
+            abortConnection(id, "找不到 Antigravity CLI（agy）。装好后可以重试，或手动指定路径。",
+                            ConnectionRecovery::MissingCli);
+            return;
+        }
         if (thread.useCua && extension.isEmpty())
             throw Failure("找不到此会话启用的 Cua Driver。");
         auto &run = runtime_[id];

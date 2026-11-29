@@ -12,7 +12,7 @@ namespace orbite {
 
 enum class Phase { Offline, Connecting, NeedAuth, Ready, Preparing, Running };
 enum class SendSource { None, Composer, Queue };
-enum class ConnectionRecovery { None, Failed, TerminalLogin };
+enum class ConnectionRecovery { None, Failed, MissingCli, TerminalLogin };
 
 struct Runtime {
     QPointer<AcpClient> client;
