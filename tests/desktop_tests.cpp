@@ -1974,12 +1974,15 @@ private slots:
         Profile profile(root + "/profile");
         Controller controller(profile, fixture);
         controller.setSetting("reduceMotion", "true");
+        const auto preview = qEnvironmentVariable("ORBITE_ACTIVITY_SCREENSHOT");
+        if (!preview.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
         window.show();
         window.openPath(workspace);
         const auto id = window.currentId();
         auto *transcript = window.findChild<QTextBrowser *>("transcript");
-        auto *activity = window.findChild<QPlainTextEdit *>("activityText");
+        auto *activity = window.findChild<QTextBrowser *>("activityText");
         auto *scope = window.findChild<QLabel *>("activityScope");
         auto *showAll = window.findChild<QPushButton *>("activityShowAll");
         QVERIFY(transcript && activity && scope && showAll);
@@ -2008,22 +2011,31 @@ private slots:
         transcript->anchorClicked(initial.first());
         QVERIFY(activity->isVisible() && showAll->isVisible());
         QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
-        QCOMPARE(activity->toPlainText(), "Earlier fixture tool · 完成");
+        QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool");
+
+        const auto statusStyle = activity->document()->begin().begin().fragment().charFormat();
+        QCOMPARE(statusStyle.fontWeight(), int(QFont::DemiBold));
+        QVERIFY(!statusStyle.isAnchor());
 
         controller.setDraft(id, {"steering text", {}});
         controller.steer(id);
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("steering text"), 6000);
         QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
-        QCOMPARE(activity->toPlainText(), "Earlier fixture tool · 完成");
+        QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool");
         showAll->click();
         QCOMPARE(scope->text(), "本会话");
         QVERIFY(!showAll->isVisible());
-        QTRY_VERIFY(activity->toPlainText().contains("Later fixture tool · 完成"));
-        QVERIFY(activity->toPlainText().contains("会话计划"));
+        QTRY_VERIFY(activity->toPlainText().contains("完成  ·  Later fixture tool"));
+        const auto planHeading = activity->document()->begin();
+        QCOMPARE(planHeading.text(), "会话计划");
+        QCOMPARE(planHeading.begin().fragment().charFormat().fontWeight(), int(QFont::DemiBold));
+        QVERIFY(activity->toPlainText().contains("执行中  ·  Current session plan"));
+        if (!preview.isEmpty())
+            QVERIFY(window.grab().save(preview));
         QVERIFY(activity->toPlainText().contains("Earlier fixture tool"));
         transcript->anchorClicked(links().last());
         QCOMPARE(scope->text(), "第 2 轮 · 工具操作");
-        QCOMPARE(activity->toPlainText(), "Later fixture tool · 完成");
+        QCOMPARE(activity->toPlainText(), "完成  ·  Later fixture tool");
         controller.stop(id);
         QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
 

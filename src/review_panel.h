@@ -10,6 +10,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
+class QTextBrowser;
 class QSyntaxHighlighter;
 
 namespace orbite {
@@ -62,10 +63,22 @@ private:
     QListWidget *changes_ = nullptr;
     QPlainTextEdit *patch_ = nullptr;
     QPlainTextEdit *sessionDiff_ = nullptr;
+    struct ActivityRow {
+        QString text;
+        QString state;
+        bool heading = false;
+        bool operator==(const ActivityRow &other) const
+        {
+            return text == other.text && state == other.state && heading == other.heading;
+        }
+    };
+    QList<ActivityRow> activityRows_;
     qsizetype activityTurn_ = 0;
+    qsizetype renderedActivityTurn_ = 0;
+    bool activityDirty_ = true;
     QLabel *activityScope_ = nullptr;
     QPushButton *activityAll_ = nullptr;
-    QPlainTextEdit *activity_ = nullptr;
+    QTextBrowser *activity_ = nullptr;
     QPushButton *reference_ = nullptr;
     QPushButton *export_ = nullptr;
     QPushButton *apply_ = nullptr;

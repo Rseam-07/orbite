@@ -14,12 +14,14 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QShortcut>
 #include <QSplitter>
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QUrl>
@@ -321,7 +323,12 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     activityHeader->addStretch();
     activityHeader->addWidget(activityAll_);
     activityLayout->addLayout(activityHeader);
-    activity_ = reader("activityText", activityPage);
+    activity_ = new QTextBrowser(activityPage);
+    activity_->setObjectName("activityText");
+    activity_->setAccessibleName("会话计划与工具状态");
+    activity_->setOpenLinks(false);
+    activity_->setPlaceholderText("会话开始后，这里会显示计划和工具状态。");
+    activity_->document()->setDocumentMargin(5);
     activityLayout->addWidget(activity_, 1);
     tabs_->addTab(activityPage, "计划与工具");
     connect(activityAll_, &QPushButton::clicked, this, [this] { showActivity(0); });
@@ -359,6 +366,10 @@ void ReviewPanel::bind(const QString &id)
 {
     id_ = id;
     activityTurn_ = 0;
+    renderedActivityTurn_ = 0;
+    activityRows_.clear();
+    activity_->clear();
+    activityDirty_ = true;
     review_ = {};
     ++refreshSequence_;
     ++fileSequence_;
@@ -506,13 +517,11 @@ void ReviewPanel::updateActivity()
     if (tabs_->currentIndex() != 2)
         return;
 
-    const auto appendTools = [](QStringList &lines, const QJsonArray &tools) {
+    const auto appendTools = [](QList<ActivityRow> &rows, const QJsonArray &tools) {
         for (const auto &entry : tools) {
             const auto item = entry.toObject();
-            const auto state = item.value("status").toString();
-            const auto status = state == "completed" ? QString("完成") : state == "in_progress" ? QString("执行中") :
-                                state == "failed" ? QString("失败") : state == "pending" ? QString("等待") : state;
-            lines << item.value("title").toString() + (status.isEmpty() ? QString() : " · " + status);
+            const auto title = item.value("title").toString().simplified();
+            rows.append({title.isEmpty() ? QString("工具操作") : title, item.value("status").toString()});
         }
     };
     const Message *focused = nullptr;
@@ -530,17 +539,15 @@ void ReviewPanel::updateActivity()
         activityTurn_ = 0;
     activityScope_->setText(focused ? QString("第 %1 轮 · 工具操作").arg(activityTurn_) : "本会话");
     activityAll_->setVisible(focused != nullptr);
-    QStringList lines;
+    QList<ActivityRow> rows;
     if (focused) {
-        appendTools(lines, focused->tools);
+        appendTools(rows, focused->tools);
     } else if (thread) {
         if (!thread->plan.isEmpty())
-            lines << "会话计划";
+            rows.append({"会话计划", {}, true});
         for (const auto &entry : thread->plan) {
             const auto item = entry.toObject();
-            const auto status = item.value("status").toString();
-            const auto symbol = status == "completed" ? QString("✓") : status == "in_progress" ? QString("→") : QString("·");
-            lines << symbol + "  " + item.value("content").toString();
+            rows.append({item.value("content").toString().simplified(), item.value("status").toString()});
         }
         qsizetype turn = 0;
         for (const auto &message : thread->messages) {
@@ -549,16 +556,51 @@ void ReviewPanel::updateActivity()
             ++turn;
             if (message.tools.isEmpty())
                 continue;
-            if (!lines.isEmpty())
-                lines << "";
-            lines << QString("第 %1 轮 · 工具操作").arg(turn);
-            appendTools(lines, message.tools);
+            rows.append({QString("第 %1 轮 · 工具操作").arg(turn), {}, true});
+            appendTools(rows, message.tools);
         }
     }
-    const auto next = lines.join('\n');
-    if (activity_->toPlainText() != next)
-        activity_->setPlainText(next);
-    activity_->setPlaceholderText("会话开始后，这里会显示计划和工具状态。");
+    const bool sameScope = renderedActivityTurn_ == activityTurn_;
+    if (sameScope && rows == activityRows_ && !activityDirty_)
+        return;
+    renderedActivityTurn_ = activityTurn_;
+    activityDirty_ = false;
+    activityRows_ = std::move(rows);
+    auto *scroll = activity_->verticalScrollBar();
+    const auto previous = sameScope ? scroll->value() : 0;
+    const auto c = colors();
+    activity_->clear();
+    QTextCursor cursor(activity_->document());
+    bool first = true;
+    for (const auto &row : activityRows_) {
+        QTextBlockFormat block;
+        block.setTopMargin(row.heading && !first ? 13 : 2);
+        block.setBottomMargin(row.heading ? 7 : 5);
+        block.setLeftMargin(row.heading ? 0 : 7);
+        if (!first)
+            cursor.insertBlock(block);
+        else
+            cursor.setBlockFormat(block);
+        first = false;
+        QTextCharFormat label;
+        label.setForeground(row.heading ? c.muted : c.text);
+        label.setFontWeight(row.heading ? QFont::DemiBold : QFont::Normal);
+        if (!row.heading) {
+            const auto state = row.state;
+            const auto status = state == "completed" ? QString("完成") : state == "in_progress" ? QString("执行中") :
+                                state == "failed" ? QString("失败") : state == "pending" ? QString("等待") : state.simplified();
+            if (!status.isEmpty()) {
+                QTextCharFormat marker;
+                marker.setFontWeight(QFont::DemiBold);
+                marker.setForeground(state == "failed" ? c.removed : state == "in_progress" ? c.accent : c.muted);
+                cursor.insertText(status, marker);
+                cursor.insertText("  ·  ", label);
+            }
+        }
+        // ACP-provided labels must remain selectable literal text, never rich markup.
+        cursor.insertText(row.text, label);
+    }
+    scroll->setValue(previous);
 }
 
 void ReviewPanel::setSessionDiff()
@@ -593,6 +635,9 @@ void ReviewPanel::updateActions()
 void ReviewPanel::updateTheme()
 {
     highlighter_->rehighlight();
+    activityDirty_ = true;
+    if (tabs_->currentIndex() == 2)
+        updateActivity();
 }
 
 void ReviewPanel::showActivity(qsizetype turn)
