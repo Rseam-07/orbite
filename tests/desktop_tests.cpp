@@ -2006,10 +2006,24 @@ private slots:
         QVERIFY(undo->text().contains("2 项"));
         QVERIFY(QFileInfo::exists(file) && QDir(folder).exists());
         controller.setDraft(id, {"后来编辑的文字", {}});
+        const auto moved = root + "/moved-example.txt";
+        QVERIFY(QFile::rename(file, moved));
+        undo->click();
+        QVERIFY(controller.thread(id)->draft.files.isEmpty());
+        QCOMPARE(controller.thread(id)->draft.text, "后来编辑的文字");
+        QVERIFY(undo->isVisible());
+        QVERIFY(window.statusBar()->currentMessage().contains("example.txt"));
+        QVERIFY(window.statusBar()->currentMessage().contains("重试撤销"));
+
+        QVERIFY(QFile::rename(moved, file));
         undo->click();
         QCOMPARE(controller.thread(id)->draft.files, (QStringList{folder, file}));
         QCOMPARE(controller.thread(id)->draft.text, "后来编辑的文字");
         QVERIFY(!undo->isVisible());
+        QVERIFY(sample.open(QIODevice::ReadOnly));
+        QCOMPARE(sample.readAll(), QByteArray("kept"));
+        sample.close();
+        QVERIFY(QDir(folder).exists());
 
         clear->trigger();
         QVERIFY(undo->isVisible());

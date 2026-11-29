@@ -22,6 +22,7 @@
 #include <QDropEvent>
 #include <QElapsedTimer>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFocusEvent>
 #include <QFontDatabase>
 #include <QFontMetrics>
@@ -2659,22 +2660,30 @@ void Window::restoreRemovedAttachment()
 {
     if (!removedAttachment_ || !undoAttachment_->isVisible() || !input_->isEnabled())
         return;
-    const auto removed = *removedAttachment_;
-    removedAttachment_.reset();
-    undoAttachment_->hide();
+    const auto &removed = *removedAttachment_;
     const auto *thread = controller_.thread(current_);
     if (!thread || current_ != removed.thread || thread->archived ||
-        thread->draft.files != removed.remaining || thread->messages.size() != removed.messageCount)
+        thread->draft.files != removed.remaining || thread->messages.size() != removed.messageCount) {
+        removedAttachment_.reset();
+        undoAttachment_->hide();
         return;
-    action([&] {
-        for (const auto &path : removed.removed) {
+    }
+    // Validate the entire batch before consuming Undo so a moved source can be put back.
+    for (const auto &path : removed.removed) {
+        try {
             if (describeAttachment(path).path != path)
-                throw Failure("附件来源已变更，请重新选择。");
+                throw Failure("附件来源已变更：" + QFileInfo(path).fileName());
+        } catch (const Failure &error) {
+            info(error.text + "。请将附件放回原位后重试撤销。");
+            return;
         }
-        auto draft = thread->draft;
-        draft.files = removed.original;
-        controller_.setDraft(current_, draft);
-    });
+    }
+    auto draft = thread->draft;
+    draft.files = removed.original;
+    removedAttachment_.reset();
+    undoAttachment_->hide();
+    controller_.setDraft(current_, draft);
+    info("已恢复草稿附件。");
     input_->setFocus(Qt::OtherFocusReason);
 }
 
