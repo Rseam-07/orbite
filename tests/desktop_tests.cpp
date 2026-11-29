@@ -1995,7 +1995,7 @@ private slots:
         window.openPath(workspace);
         const auto id = window.currentId();
         auto *clear = window.findChild<QAction *>("clearDraftAttachments");
-        auto *undo = window.findChild<QPushButton *>("undoAttachment");
+        auto *undo = window.findChild<QPushButton *>("undoAttachmentRemoval");
         QVERIFY(clear && undo && !clear->isEnabled());
         controller.setDraft(id, {"文字保留", {folder, file}});
         QVERIFY(clear->isEnabled());
