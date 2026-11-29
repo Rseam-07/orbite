@@ -504,6 +504,110 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.text, "unsent draft");
     }
 
+    void workbenchFlipMeasuresHiDpiAndSidebarBudgetOnX11()
+    {
+        if (!qEnvironmentVariableIsSet("ORBITE_VERIFY_X11_HIDPI_FLIP"))
+            QSKIP("Runs separately on a 2x X11 test desktop.");
+        QCOMPARE(QGuiApplication::platformName(), "xcb");
+
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        applyTheme("light");
+        Window window(controller);
+        window.resize(900, 650);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QApplication::setActiveWindow(&window);
+
+        auto *flip = window.findChild<QWidget *>("pageFlip");
+        auto *home = window.findChild<QPushButton *>("workbenchButton");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *rail = window.findChild<QWidget *>("rail");
+        auto *sidebar = window.findChild<QAction *>("showProjectSidebar");
+        auto *split = qobject_cast<QSplitter *>(window.centralWidget());
+        QVERIFY(flip && home && editor && rail && sidebar && split);
+        auto *surface = flip->parentWidget();
+        QVERIFY(surface);
+        QCOMPARE(surface->devicePixelRatioF(), 2.0);
+        const auto area = [surface] {
+            const auto dpr = surface->devicePixelRatioF();
+            return qint64(qRound(surface->width() * dpr)) * qRound(surface->height() * dpr);
+        };
+        const auto measure = [&](const char *label) {
+            qInfo() << "Qt HiDPI flip surface" << label << surface->size()
+                    << "DPR" << surface->devicePixelRatioF() << "backing pixels" << area()
+                    << "sidebar visible" << rail->isVisible();
+        };
+        const qint64 pixelLimit = 5000000;
+        FlipPaintProbe probe;
+        flip->installEventFilter(&probe);
+        QString id;
+        const QString draft = "unsent at 2x";
+        const auto roundtrip = [&](const char *label, bool requireFlip, bool requireImmediate) {
+            measure(label);
+            probe.reset();
+            window.openPath(root);
+            QVERIFY(!window.currentId().isEmpty());
+            const bool first = id.isEmpty();
+            if (first)
+                id = window.currentId();
+            QCOMPARE(window.currentId(), id);
+            QVERIFY(editor->isVisible());
+            const bool forward = flip->isVisible();
+            qInfo() << "Qt HiDPI flip transition" << label << "forward" << forward;
+            QVERIFY(!requireFlip || forward);
+            QVERIFY(!requireImmediate || !forward);
+            QTRY_VERIFY_WITH_TIMEOUT(!flip->isVisible(), 1200);
+            if (forward) {
+                probe.report("forward at 2x");
+                QVERIFY(probe.paints.size() >= 2);
+            }
+            if (!first)
+                editor->setFocus(Qt::TabFocusReason);
+            QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
+            if (first)
+                editor->setPlainText(draft);
+            QCOMPARE(editor->toPlainText(), draft);
+
+            probe.reset();
+            QTest::mouseClick(home, Qt::LeftButton);
+            QVERIFY(window.currentId().isEmpty());
+            QVERIFY(!editor->isVisible());
+            const bool reverse = flip->isVisible();
+            qInfo() << "Qt HiDPI flip transition" << label << "reverse" << reverse;
+            QVERIFY(!requireFlip || reverse);
+            QVERIFY(!requireImmediate || !reverse);
+            QTRY_VERIFY_WITH_TIMEOUT(!flip->isVisible(), 1200);
+            if (reverse) {
+                probe.report("reverse at 2x");
+                QVERIFY(probe.paints.size() >= 2);
+            }
+            QCOMPARE(controller.thread(id)->draft.text, draft);
+        };
+
+        QVERIFY(area() < pixelLimit);
+        roundtrip("ordinary", true, false);
+        if (QTest::currentTestFailed())
+            return;
+
+        window.resize(1550, 966);
+        split->setSizes({256, 1294, 0});
+        QTRY_COMPARE(window.size(), QSize(1550, 966));
+        QVERIFY(rail->isVisible());
+        QTRY_VERIFY(area() < pixelLimit);
+        roundtrip("wide with sidebar", false, false);
+        if (QTest::currentTestFailed())
+            return;
+
+        sidebar->setChecked(false);
+        QTRY_VERIFY(!rail->isVisible());
+        QTRY_VERIFY(area() > pixelLimit);
+        roundtrip("wide with sidebar hidden", false, true);
+    }
+
     void reducedMotionKeepsWorkbenchNavigationImmediate()
     {
         QTemporaryDir temp;
