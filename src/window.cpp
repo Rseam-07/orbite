@@ -55,6 +55,7 @@
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSlider>
@@ -85,6 +86,44 @@ namespace orbite {
 namespace {
 
 Q_LOGGING_CATEGORY(pageMotionLog, "orbite.motion", QtWarningMsg)
+
+// Keep the bounded original; fit mode never destroys detail needed at 1:1.
+class AttachmentImageCanvas final : public QWidget {
+public:
+    AttachmentImageCanvas(QImage image, QWidget *parent)
+        : QWidget(parent), image_(std::move(image)) {}
+
+    void setActualSize(bool actual)
+    {
+        actual_ = actual;
+        if (actual_) {
+            const auto size = image_.size() / devicePixelRatioF();
+            resize(size);
+        }
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const auto native = QSizeF(image_.size()) / devicePixelRatioF();
+        if (actual_) {
+            painter.drawImage(QRectF(QPointF(), native), image_);
+            return;
+        }
+        auto target = native;
+        if (target.width() > width() || target.height() > height())
+            target.scale(size(), Qt::KeepAspectRatio);
+        const QPointF origin((width() - target.width()) / 2, (height() - target.height()) / 2);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(QRectF(origin, target), image_);
+    }
+
+private:
+    QImage image_;
+    bool actual_ = false;
+};
 
 // Render two bounded snapshots, not two live widget hierarchies per frame.
 class PageFlip : public QWidget {
@@ -2769,7 +2808,7 @@ void Window::renderFiles(const Draft &draft)
                     const auto size = reader.size();
                     if (size.isEmpty())
                         throw Failure("无法预览此 PNG 或 JPEG 图片；附件仍可发送。");
-                    constexpr qint64 maxPixels = 8'000'000;
+                    constexpr qint64 maxPixels = 8 * 1024 * 1024;
                     if (size.width() > 4096 || size.height() > 4096 ||
                         qint64(size.width()) * size.height() > maxPixels)
                         throw Failure("图片尺寸过大，未打开预览；附件仍可发送。");
@@ -2781,19 +2820,46 @@ void Window::renderFiles(const Draft &draft)
                     preview->setObjectName("attachmentImagePreviewDialog");
                     preview->setAttribute(Qt::WA_DeleteOnClose);
                     preview->setWindowTitle("附件预览 · " + source.name);
-                    auto caption = QStringLiteral("%1 × %2 · 只读预览").arg(image.width()).arg(image.height());
-                    constexpr int maxWidth = 560, maxHeight = 360;
-                    if (image.width() > maxWidth || image.height() > maxHeight)
-                        image = image.scaled(maxWidth, maxHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                    preview->resize(592, 424);
+                    const auto caption = QStringLiteral("%1 × %2 · 只读预览").arg(image.width()).arg(image.height());
+                    preview->resize(640, 464);
+                    preview->setMinimumSize(360, 280);
                     auto *layout = new QVBoxLayout(preview);
-                    layout->addWidget(label(caption, "caption", preview));
-                    auto *surface = new QLabel(preview);
+                    auto *toolbar = new QHBoxLayout;
+                    toolbar->addWidget(label(caption, "caption", preview), 1);
+                    auto *fit = button("适应窗口", preview);
+                    fit->setObjectName("attachmentImageFit");
+                    auto *actual = button("原始像素", preview);
+                    actual->setObjectName("attachmentImageActual");
+                    for (auto *mode : {fit, actual}) {
+                        mode->setProperty("small", true);
+                        mode->setCheckable(true);
+                        mode->setAutoExclusive(true);
+                        mode->setAutoDefault(false);
+                        toolbar->addWidget(mode);
+                    }
+                    fit->setChecked(true);
+                    layout->addLayout(toolbar);
+
+                    auto *scroll = new QScrollArea(preview);
+                    scroll->setObjectName("attachmentImageScroll");
+                    scroll->setAccessibleName("图片预览，可用方向键滚动");
+                    scroll->setFocusPolicy(Qt::StrongFocus);
+                    scroll->setFrameShape(QFrame::NoFrame);
+                    scroll->setAlignment(Qt::AlignCenter);
+                    scroll->setWidgetResizable(true);
+                    auto *surface = new AttachmentImageCanvas(std::move(image), scroll);
                     surface->setObjectName("attachmentImagePreview");
                     surface->setAccessibleName("附件图片，只读：" + source.name);
-                    surface->setAlignment(Qt::AlignCenter);
-                    surface->setPixmap(QPixmap::fromImage(image));
-                    layout->addWidget(surface, 1);
+                    scroll->setWidget(surface);
+                    layout->addWidget(scroll, 1);
+                    connect(fit, &QPushButton::clicked, scroll, [scroll, surface] {
+                        surface->setActualSize(false);
+                        scroll->setWidgetResizable(true);
+                    });
+                    connect(actual, &QPushButton::clicked, scroll, [scroll, surface] {
+                        scroll->setWidgetResizable(false);
+                        surface->setActualSize(true);
+                    });
                     auto *close = new QDialogButtonBox(QDialogButtonBox::Close, preview);
                     layout->addWidget(close);
                     connect(close, &QDialogButtonBox::rejected, preview, &QDialog::reject);

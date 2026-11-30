@@ -24,9 +24,11 @@
 #include <QFileDialog>
 #include <QImage>
 #include <QInputMethodEvent>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSplitter>
@@ -264,6 +266,45 @@ private slots:
             window.findChild<QLabel *>("reviewSummary")->text().contains("1 个变更"), 3000);
         QTest::qWait(200);
         QVERIFY(captureView(window, ""));
+        if (!capture.isEmpty()) {
+            // Synthetic desktop capture; no personal data or real clipboard access.
+            QImage screenshot(3840, 2160, QImage::Format_RGB32);
+            screenshot.fill(QColor("#e9edf3"));
+            QPainter painter(&screenshot);
+            painter.fillRect(0, 0, 3840, 240, QColor("#162b47"));
+            painter.fillRect(72, 320, 900, 1750, QColor("#d4dee9"));
+            painter.fillRect(1040, 320, 2728, 1750, QColor("#fcfcfd"));
+            painter.setFont(QFont("sans-serif", 84, QFont::DemiBold));
+            painter.setPen(Qt::white);
+            painter.drawText(96, 160, "Atlas / Export inspector");
+            painter.setPen(QColor("#162b47"));
+            painter.setFont(QFont("sans-serif", 48));
+            painter.drawText(1130, 508, "Release notes");
+            painter.setFont(QFont("sans-serif", 24));
+            for (int i = 0; i < 12; ++i)
+                painter.drawText(1130, 630 + i * 86, QString("Record %1   ·   Export check complete").arg(i + 1));
+            painter.fillRect(3700, 2020, 96, 96, QColor("#36ac91"));
+            painter.end();
+            const auto imagePath = root + "/Atlas screenshot.png";
+            QVERIFY(screenshot.save(imagePath, "PNG"));
+            controller.setDraft(id, {"Check the export screenshot before sending.", {imagePath}});
+            auto *imageAction = window.findChild<QAction *>("previewAttachmentImage");
+            QVERIFY(imageAction);
+            imageAction->trigger();
+            auto *imageDialog = window.findChild<QDialog *>("attachmentImagePreviewDialog");
+            QVERIFY(imageDialog && imageDialog->isVisible());
+            const QFileInfo target(capture);
+            const auto output = [&](const QString &suffix) {
+                return target.dir().filePath(target.completeBaseName() + suffix + ".png");
+            };
+            QTest::qWait(70);
+            QVERIFY(imageDialog->grab().save(output("-image-preview")));
+            imageDialog->resize(imageDialog->minimumSize());
+            QTest::qWait(70);
+            QVERIFY(imageDialog->grab().save(output("-image-compact")));
+            imageDialog->reject();
+            controller.setDraft(id, {});
+        }
         QTest::mouseClick(home, Qt::LeftButton);
         QVERIFY(window.currentId().isEmpty());
         QVERIFY(home->isChecked() && !start->isChecked());
@@ -2505,17 +2546,54 @@ private slots:
         preview->trigger();
         auto *dialog = window.findChild<QDialog *>("attachmentImagePreviewDialog");
         QVERIFY(dialog && dialog->isVisible());
-        auto *surface = dialog->findChild<QLabel *>("attachmentImagePreview");
-        QVERIFY(surface && !surface->pixmap().isNull());
-        QCOMPARE(surface->pixmap().width(), 560);
-        QCOMPARE(surface->pixmap().height(), 280);
-        const auto pixel = surface->pixmap().toImage().pixelColor(0, 0);
+        auto *surface = dialog->findChild<QWidget *>("attachmentImagePreview");
+        auto *scroll = dialog->findChild<QScrollArea *>("attachmentImageScroll");
+        auto *fit = dialog->findChild<QPushButton *>("attachmentImageFit");
+        auto *actual = dialog->findChild<QPushButton *>("attachmentImageActual");
+        QVERIFY(surface && scroll && fit && actual);
+        QVERIFY(fit->isChecked() && !actual->isChecked());
+        QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        const auto thumbnail = surface->grab().toImage();
+        QVERIFY(!thumbnail.isNull());
+        const auto pixel = thumbnail.pixelColor(thumbnail.width() / 2, thumbnail.height() / 2);
         QVERIFY(pixel.red() > 245 && pixel.green() < 10 && pixel.blue() < 10);
+        dialog->resize(dialog->minimumSize());
+        QTest::keyClick(actual, Qt::Key_Space);
+        QTRY_COMPARE(surface->size(), image.size() / surface->devicePixelRatioF());
+        QVERIFY(actual->isChecked() && !fit->isChecked());
+        QTRY_VERIFY(scroll->horizontalScrollBar()->maximum() > 0);
+        scroll->horizontalScrollBar()->setValue(scroll->horizontalScrollBar()->maximum());
+        QTest::keyClick(fit, Qt::Key_Space);
+        QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(fit->isChecked() && !actual->isChecked());
         dialog->reject();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), original);
         file.close();
+
+        if (format == "PNG") {
+            QImage uhd(3840, 2160, QImage::Format_RGB32);
+            uhd.fill(Qt::white);
+            uhd.setPixelColor(3839, 2159, Qt::red);
+            QVERIFY(uhd.save(path, "PNG"));
+            preview->trigger();
+            auto *uhdDialog = window.findChild<QDialog *>("attachmentImagePreviewDialog");
+            QVERIFY(uhdDialog && uhdDialog->isVisible());
+            auto *uhdActual = uhdDialog->findChild<QPushButton *>("attachmentImageActual");
+            auto *uhdScroll = uhdDialog->findChild<QScrollArea *>("attachmentImageScroll");
+            QVERIFY(uhdActual && uhdScroll);
+            uhdActual->click();
+            QTRY_VERIFY(uhdScroll->verticalScrollBar()->maximum() > 0);
+            auto *h = uhdScroll->horizontalScrollBar();
+            auto *v = uhdScroll->verticalScrollBar();
+            h->setValue(h->maximum());
+            v->setValue(v->maximum());
+            QTRY_COMPARE(h->value(), h->maximum());
+            QTRY_COMPARE(v->value(), v->maximum());
+            uhdDialog->reject();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
 
         QImage wide(4097, 1, QImage::Format_RGB32);
         wide.fill(Qt::red);
