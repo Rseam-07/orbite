@@ -42,6 +42,7 @@ QString terminalLoginCommand(const QString &program)
 struct PreparedConnection {
     Scope scope;
     DriverTarget target;
+    QString driverIssue;
 };
 
 struct PreparedPrompt {
@@ -357,8 +358,11 @@ void Controller::connectThread(const QString &id)
                             ConnectionRecovery::MissingCli);
             return;
         }
-        if (thread.useCua && extension.isEmpty())
-            throw Failure("找不到此会话启用的 Cua Driver。");
+        if (thread.useCua && extension.isEmpty()) {
+            abortConnection(id, "找不到此会话启用的 Cua Driver。请在设置中指定驱动，或停用后重连。",
+                            ConnectionRecovery::DriverUnavailable);
+            return;
+        }
         auto &run = runtime_[id];
         run.phase = Phase::Connecting;
         const auto attempt = std::make_shared<std::atomic_bool>(false);
@@ -376,11 +380,18 @@ void Controller::connectThread(const QString &id)
                     throw Failure("已取消连接。");
             };
             checkCancelled();
-            const auto target = extension.isEmpty() ? DriverTarget{} : resolveDriverTarget(extension);
+            DriverTarget target;
+            if (!extension.isEmpty()) {
+                try {
+                    target = resolveDriverTarget(extension);
+                } catch (const Failure &error) {
+                    return PreparedConnection{{}, {}, error.text};
+                }
+            }
             // A detached probe may still finish. Do not start Git preparation
             // for a conversation that has stopped waiting for it.
             checkCancelled();
-            return PreparedConnection{openScope(root, directory, id, isolated, true), target};
+            return PreparedConnection{openScope(root, directory, id, isolated, true), target, {}};
         }, [this, id, program, attempt](const JobResult<PreparedConnection> &result) {
             const auto run = runtime_.constFind(id);
             if (shuttingDown_ || run == runtime_.cend() || run->phase != Phase::Connecting ||
@@ -390,6 +401,8 @@ void Controller::connectThread(const QString &id)
                 abortConnection(id, "已取消连接。", ConnectionRecovery::None);
             } else if (!result.value) {
                 abortConnection(id, result.error);
+            } else if (!result.value->driverIssue.isEmpty()) {
+                abortConnection(id, result.value->driverIssue, ConnectionRecovery::DriverUnavailable);
             } else {
                 attachClient(id, result.value->scope, program, result.value->target);
             }

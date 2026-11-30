@@ -128,6 +128,8 @@ SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
         return {"准备中", "active"};
     if (run.recovery == ConnectionRecovery::MissingCli)
         return {"缺少 CLI", "attention"};
+    if (run.recovery == ConnectionRecovery::DriverUnavailable)
+        return {"驱动未就绪", "warning"};
     if (run.recovery == ConnectionRecovery::Failed)
         return {"连接失败", "attention"};
     if (run.recovery == ConnectionRecovery::TerminalLogin)

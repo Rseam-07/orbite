@@ -1271,7 +1271,12 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connectionSettings_->hide();
     connectionRow->addWidget(connectionSettings_, 0, Qt::AlignVCenter);
     composerLayout->addLayout(connectionRow);
-    connect(connectionSettings_, &QPushButton::clicked, this, &Window::showSettings);
+    connect(connectionSettings_, &QPushButton::clicked, this, [this] {
+        if (controller_.runtime(current_).recovery == ConnectionRecovery::DriverUnavailable)
+            showExtension();
+        else
+            showSettings();
+    });
     workLayout->addWidget(composer_);
     composerHint_ = label({}, "composerFootnote", lane);
     auto *composerNotes = new QHBoxLayout;
@@ -2016,14 +2021,17 @@ void Window::syncThread()
     title_->setToolTip(thread ? thread->title : QString());
     const bool approvals = run.client && !run.client->permissions().isEmpty();
     const bool missingCli = run.recovery == ConnectionRecovery::MissingCli;
-    const bool failed = missingCli || run.recovery == ConnectionRecovery::Failed;
+    const bool driverUnavailable = run.recovery == ConnectionRecovery::DriverUnavailable;
+    const bool failed = missingCli || driverUnavailable || run.recovery == ConnectionRecovery::Failed;
     const bool terminal = run.recovery == ConnectionRecovery::TerminalLogin;
     const bool recoveryVisible = thread && !thread->archived && (failed || terminal);
     const auto explanation = recoveryVisible && !run.status.isEmpty() ? run.status :
                              recoveryVisible ? QString("未能连接。草稿已保留，可以重试。") : QString();
     connectionNotice_->setText(explanation);
     connectionNotice_->setVisible(recoveryVisible);
-    connectionSettings_->setVisible(recoveryVisible && (missingCli || (terminal && run.terminalLogin.isEmpty())));
+    connectionSettings_->setText(driverUnavailable ? "驱动诊断…" : "设置 CLI 路径…");
+    connectionSettings_->setVisible(recoveryVisible &&
+                                    (driverUnavailable || missingCli || (terminal && run.terminalLogin.isEmpty())));
     // Recovery is a separate action from sending the draft. Keep Retry
     // next to its explanation so it cannot crowd the main action row.
     if (recoveryVisible && composerActions_->indexOf(connect_) >= 0) {
@@ -2036,7 +2044,8 @@ void Window::syncThread()
     const auto status = thread ? thread->archived ? QString("已归档") :
                         approvals ? QString("待审批") :
                         run.busy() || run.phase == Phase::NeedAuth ? run.status :
-                        missingCli ? QString("缺少 CLI") : failed ? QString("连接失败") :
+                        missingCli ? QString("缺少 CLI") : driverUnavailable ? QString("驱动未就绪") :
+                        failed ? QString("连接失败") :
                         terminal ? QString("需终端登录") :
                         thread->interrupted ? QString("上轮未确认") :
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
@@ -3383,7 +3392,11 @@ void Window::showExtension()
         auto *text = new QPlainTextEdit(dialog);
         text->setReadOnly(true);
         text->setMinimumHeight(170);
-        text->setPlainText("检测本机已安装的驱动、MCP 工具和系统权限。\n在会话菜单中单独启用；启用后，也可以从输入框下方的入口诊断或停用。");
+        const auto recovery = controller_.runtime(current_);
+        const QString lastFailure = recovery.recovery == ConnectionRecovery::DriverUnavailable
+            ? recovery.status + "\n\n" : QString();
+        text->setPlainText(lastFailure + "检测本机已安装的驱动、MCP 工具和系统权限。\n"
+                          "在会话菜单中单独启用；启用后，也可以从输入框下方的入口诊断或停用。");
         layout->addWidget(text);
         auto *row = new QHBoxLayout;
         text->setObjectName("computerUseDiagnosticText");

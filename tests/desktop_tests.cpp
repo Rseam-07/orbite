@@ -2196,6 +2196,57 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void computerUseConnectionFailureOffersScopedDiagnostics()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/cua-unreachable";
+        QVERIFY(QDir().mkdir(workspace));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_STATUS"); });
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", "stopped"));
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("driver", fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        controller.setCua(id, true);
+        controller.setDraft(id, {"keep text without sending", {}});
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).recovery, ConnectionRecovery::DriverUnavailable, 6000);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(!controller.runtime(id).client);
+        auto *diagnose = window.findChild<QPushButton *>("connectionSettings");
+        auto *status = window.findChild<QLabel *>("engineStatus");
+        auto *retry = window.findChild<QPushButton *>("connectAntigravity");
+        QVERIFY(diagnose && status && retry);
+        QTRY_VERIFY(diagnose->isVisible());
+        QCOMPARE(diagnose->text(), "驱动诊断…");
+        QVERIFY(status->text().contains("驱动未就绪"));
+        diagnose->click();
+        auto *dialog = window.findChild<QDialog *>("computerUseDiagnostics");
+        QVERIFY(dialog && dialog->isVisible());
+        const auto *details = dialog->findChild<QPlainTextEdit *>("computerUseDiagnosticText");
+        QVERIFY(details && details->toPlainText().contains(controller.runtime(id).status));
+        QVERIFY(controller.driverCheckAllowed());
+        QVERIFY(controller.thread(id)->useCua);
+        dialog->reject();
+        controller.setCua(id, false);
+        QVERIFY(!diagnose->isVisible());
+        retry->click();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.thread(id)->draft.text, "keep text without sending");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void computerUseCanBeRevokedDuringAnActiveTurn()
     {
         QTemporaryDir temp;
