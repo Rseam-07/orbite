@@ -8,6 +8,7 @@
 #include <QDragLeaveEvent>
 #include <QFileInfo>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QMimeData>
 #include <QPainter>
@@ -161,20 +162,26 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
 
-    auto *heading = new QHBoxLayout;
-    heading->setSpacing(12);
-    heading->addWidget(label("工作区", "homeTitle", content), 1);
+    heading_ = new QGridLayout;
+    heading_->setHorizontalSpacing(10);
+    heading_->setVerticalSpacing(9);
+    headingTitle_ = label("工作台", "homeTitle", content);
+    headingDescription_ = label("一个本地目录，收纳这个项目的会话和文件。", "workbenchOpeningDescription", content);
+    headingDescription_->setWordWrap(true);
+    headingDescription_->hide();
     openProject_ = new QPushButton("打开项目", content);
     openProject_->setObjectName("workbenchOpenProject");
     openProject_->setCursor(Qt::PointingHandCursor);
     openProject_->setFocusPolicy(Qt::StrongFocus);
     openProject_->setProperty("primary", true);
-    heading->addWidget(openProject_);
     connect(openProject_, &QPushButton::clicked, this, &Workbench::openProject);
-    layout->addLayout(heading);
     projectDropHint_ = label("拖入文件夹以打开项目", "workbenchDropHint", content);
-    layout->addWidget(projectDropHint_, 0, Qt::AlignLeft);
-    layout->addSpacing(4);
+    heading_->addWidget(headingTitle_, 0, 0);
+    heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
+    heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    heading_->setColumnStretch(0, 1);
+    layout->addLayout(heading);
+    layout->addSpacing(8);
 
     projectTitle_ = label("项目", "sectionTitle", content);
     layout->addWidget(projectTitle_);
@@ -249,6 +256,34 @@ void Workbench::hideEvent(QHideEvent *event)
     QWidget::hideEvent(event);
 }
 
+void Workbench::setFirstRun(bool firstRun)
+{
+    if (firstRun_ == firstRun)
+        return;
+    firstRun_ = firstRun;
+    for (auto *item : {static_cast<QWidget *>(headingTitle_), static_cast<QWidget *>(headingDescription_),
+                       static_cast<QWidget *>(openProject_), static_cast<QWidget *>(projectDropHint_)})
+        heading_->removeWidget(item);
+
+    headingTitle_->setText(firstRun ? "从项目开始" : "工作台");
+    headingDescription_->setVisible(firstRun);
+    heading_->setContentsMargins(0, firstRun ? 36 : 0, 0, 0);
+    heading_->setColumnStretch(0, firstRun ? 0 : 1);
+    heading_->setColumnStretch(2, firstRun ? 1 : 0);
+    if (firstRun) {
+        heading_->addWidget(headingTitle_, 0, 0, 1, 3);
+        heading_->addWidget(headingDescription_, 1, 0, 1, 3);
+        heading_->setRowMinimumHeight(2, 7);
+        heading_->addWidget(openProject_, 3, 0, Qt::AlignLeft);
+        heading_->addWidget(projectDropHint_, 3, 1, Qt::AlignLeft | Qt::AlignVCenter);
+    } else {
+        heading_->setRowMinimumHeight(2, 0);
+        heading_->addWidget(headingTitle_, 0, 0);
+        heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
+        heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    }
+}
+
 void Workbench::rebuild(const QString &project)
 {
     // Background navigation updates replace row widgets. Keep the keyboard
@@ -272,14 +307,11 @@ void Workbench::rebuild(const QString &project)
     }
     std::sort(threads.begin(), threads.end(), [](const auto *a, const auto *b) { return a->updated > b->updated; });
 
-    projectTitle_->setVisible(project.isEmpty());
-    projectTable_->setVisible(project.isEmpty());
-    if (ordered.isEmpty()) {
-        auto *empty = label("打开本地项目后，即可连接 Antigravity。", "homeMuted", projectTable_);
-        empty->setContentsMargins(12, 17, 12, 17);
-        projects_->addWidget(empty);
-    }
-    if (project.isEmpty()) {
+    setFirstRun(ordered.isEmpty());
+    const bool showProjects = project.isEmpty() && !ordered.isEmpty();
+    projectTitle_->setVisible(showProjects);
+    projectTable_->setVisible(showProjects);
+    if (showProjects) {
         for (const auto &item : ordered) {
             const auto name = projectName(item);
             auto *button = row(projectTable_, projects_, name, 52);

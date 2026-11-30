@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class QFrame;
+class QGridLayout;
 class QPushButton;
 class QVBoxLayout;
 
@@ -40,8 +41,13 @@ protected:
 
 private:
     void setProjectDropActive(bool active);
+    void setFirstRun(bool firstRun);
 
     Controller &controller_;
+    bool firstRun_ = false;
+    QGridLayout *heading_ = nullptr;
+    QLabel *headingTitle_ = nullptr;
+    QLabel *headingDescription_ = nullptr;
     QLabel *projectDropHint_ = nullptr;
     QPushButton *openProject_ = nullptr;
     QFrame *projectTable_ = nullptr;

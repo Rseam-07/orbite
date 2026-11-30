@@ -701,6 +701,9 @@ private slots:
         Profile profile(root + "/profile");
         profile.setSetting("reduceMotion", "true");
         Controller controller(profile);
+        const auto capture = qEnvironmentVariable("ORBITE_WORKBENCH_OPENING_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
         window.resize(980, 690);
         window.show();
@@ -710,6 +713,33 @@ private slots:
         auto *hint = workbench->findChild<QLabel *>("workbenchDropHint");
         QVERIFY(hint && hint->isVisible());
         QVERIFY(hint->text().contains("文件夹"));
+        auto *opening = workbench->findChild<QLabel *>("workbenchOpeningDescription");
+        auto *heading = workbench->findChild<QLabel *>("homeTitle");
+        auto *open = workbench->findChild<QPushButton *>("workbenchOpenProject");
+        auto *scroll = workbench->findChild<QScrollArea *>("workbenchScroll");
+        QVERIFY(opening && heading && open && scroll && open->isVisible());
+        QVERIFY(opening->isVisible());
+        QCOMPARE(heading->text(), QString("从项目开始"));
+        for (auto *table : workbench->findChildren<QFrame *>("homeTable"))
+            QVERIFY(!table->isVisible());
+        for (const QSize &size : {QSize(1350, 820), QSize(780, 630)}) {
+            window.resize(size);
+            QCoreApplication::processEvents();
+            QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+            const auto center = [&](const QWidget *widget) {
+                return widget->mapTo(workbench, widget->rect().center());
+            };
+            QVERIFY(center(heading).y() < center(opening).y());
+            QVERIFY(center(opening).y() < center(open).y());
+            QVERIFY(center(open).x() < center(hint).x());
+            if (!capture.isEmpty()) {
+                const QFileInfo info(capture);
+                const auto path = size.width() == 780
+                    ? info.dir().filePath(info.completeBaseName() + "-narrow.png") : capture;
+                QVERIFY(window.grab().save(path));
+            }
+        }
+        window.resize(980, 690);
         QSignalSpy accepted(workbench, &Workbench::projectFolderDropped);
         const QPoint pos(30, 30);
         const auto enterDropTarget = [&](const QMimeData &mime, Qt::DropActions actions, bool expected) {
@@ -784,6 +814,9 @@ private slots:
         controller.setDraft(id, {"unsent project notes", {}});
         home->click();
         QVERIFY(workbench->isVisible());
+        QCOMPARE(heading->text(), QString("工作台"));
+        QVERIFY(open->isVisible() && !opening->isVisible());
+        QCOMPARE(workbench->findChildren<QPushButton *>("workbenchOpenProject").size(), 1);
         drop();
         QCOMPARE(accepted.size(), 2);
         QCOMPARE(window.currentId(), id);

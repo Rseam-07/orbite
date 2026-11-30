@@ -194,6 +194,7 @@ void applyTheme(const QString &choice)
         #workspaceCrumb { font-size: 12px; font-weight: 550; color: @muted@; }
         #threadTitle { font-size: 13px; font-weight: 650; }
         #homeTitle, #sessionWelcomeTitle { font-size: 25px; font-weight: 650; }
+        #workbenchOpeningDescription { font-size: 13px; color: @muted@; }
         #sectionTitle { font-size: 14px; font-weight: 650; }
         #homeProjectName { font-size: 14px; font-weight: 650; }
         #homeRecentName { font-size: 13px; font-weight: 570; }
