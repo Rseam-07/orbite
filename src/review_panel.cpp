@@ -235,6 +235,7 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     label->setObjectName("reviewTitle");
     auto *refreshButton = new QPushButton(this);
     auto *closeButton = new QPushButton(this);
+    refreshButton->setObjectName("refreshReview");
     refreshButton->setAccessibleName("刷新审阅");
     refreshButton->setToolTip("刷新审阅");
     closeButton->setAccessibleName("收起审阅");
@@ -371,6 +372,8 @@ void ReviewPanel::bind(const QString &id)
     activity_->clear();
     activityDirty_ = true;
     review_ = {};
+    refreshing_ = false;
+    patchReady_ = false;
     ++refreshSequence_;
     ++fileSequence_;
     files_->clear();
@@ -398,6 +401,10 @@ void ReviewPanel::refresh()
         return;
     const auto id = id_;
     const auto generation = ++refreshSequence_;
+    ++fileSequence_;
+    refreshing_ = true;
+    patchReady_ = false;
+    updateActions();
     try {
         const auto scope = controller_.scopeFor(id);
         const auto path = controller_.profileDirectory();
@@ -409,7 +416,7 @@ void ReviewPanel::refresh()
         }, [this, generation](const JobResult<Review> &result) {
             if (generation != refreshSequence_)
                 return;
-            ++fileSequence_;
+            refreshing_ = false;
             {
                 const QSignalBlocker block(files_);
                 files_->clear();
@@ -434,7 +441,11 @@ void ReviewPanel::refresh()
             filterWorkspace(true);
         });
     } catch (const Failure &error) {
+        refreshing_ = false;
+        patch_->clear();
+        patchPath_.clear();
         summary_->setText(error.text);
+        summary_->setToolTip(error.text);
     }
     updateActivity();
     updateActions();
@@ -448,6 +459,7 @@ void ReviewPanel::filterWorkspace(bool reload)
     const auto row = files_->currentRow();
     if (row < 0) {
         ++fileSequence_;
+        patchReady_ = false;
         patchPath_.clear();
         patch_->clear();
         patch_->setPlaceholderText(filter.text.trimmed().isEmpty() ? "没有可审阅的改动。" : "没有匹配的文件。");
@@ -466,26 +478,34 @@ void ReviewPanel::filterSession()
 
 void ReviewPanel::loadFile(int row)
 {
-    if (row < 0 || row >= review_.files.size())
-        return;
-    const auto id = id_;
     const auto generation = ++fileSequence_;
+    patchReady_ = false;
+    updateActions();
+    if (row < 0 || row >= review_.files.size()) {
+        patch_->clear();
+        patchPath_.clear();
+        return;
+    }
+    const auto id = id_;
     const auto change = review_.files[row];
+    if (patchPath_ != change.path) {
+        patch_->clear();
+        patchPath_ = change.path;
+    }
+    patch_->setPlaceholderText("正在读取差异…");
+    if (refreshing_)
+        return;
     try {
         const auto scope = controller_.scopeFor(id);
         const auto path = controller_.profileDirectory();
         const auto isolated = controller_.thread(id)->isolated;
-        if (patchPath_ != change.path) {
-            patch_->clear();
-            patchPath_ = change.path;
-        }
-        patch_->setPlaceholderText("正在读取差异…");
         runJob(this, [scope, path, id, isolated, change] {
             return readPatch(openScope(scope.root, path, id, isolated, false), change);
         }, [this, generation](const JobResult<QString> &result) {
             if (generation != fileSequence_)
                 return;
-            if (result.value && !result.value->isEmpty()) {
+            patchReady_ = result.value && !result.value->isEmpty();
+            if (patchReady_) {
                 if (patch_->toPlainText() != *result.value)
                     patch_->setPlainText(*result.value);
             } else {
@@ -495,7 +515,8 @@ void ReviewPanel::loadFile(int row)
             updateActions();
         });
     } catch (const Failure &error) {
-        patch_->setPlainText(error.text);
+        patch_->clear();
+        patch_->setPlaceholderText(error.text);
     }
 }
 
@@ -628,7 +649,7 @@ void ReviewPanel::updateActions()
     const auto *thread = controller_.thread(id_);
     const bool isolated = thread && thread->isolated;
     const bool idle = thread && !controller_.runtime(id_).busy() && !controller_.applying() && !exporting_;
-    reference_->setEnabled(files_->currentRow() >= 0 && !patch_->toPlainText().isEmpty());
+    reference_->setEnabled(!refreshing_ && patchReady_ && files_->currentRow() >= 0);
     export_->setVisible(isolated);
     apply_->setVisible(isolated);
     reveal_->setVisible(isolated);
@@ -656,7 +677,8 @@ void ReviewPanel::showActivity(qsizetype turn)
 void ReviewPanel::findReference()
 {
     const auto row = files_->currentRow();
-    if (row < 0 || row >= review_.files.size())
+    if (refreshing_ || !patchReady_ || row < 0 || row >= review_.files.size() ||
+        review_.files[row].path != patchPath_)
         return;
     emit reference(review_.files[row].path, referenceLine(patch_->textCursor().block()));
 }

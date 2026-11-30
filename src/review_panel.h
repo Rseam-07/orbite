@@ -54,6 +54,8 @@ private:
     QStringList sessionPaths_;
     qsizetype refreshSequence_ = 0;
     qsizetype fileSequence_ = 0;
+    bool refreshing_ = false;
+    bool patchReady_ = false;
     bool exporting_ = false;
     QTabWidget *tabs_ = nullptr;
     QLabel *summary_ = nullptr;

@@ -492,15 +492,30 @@ private slots:
             }
             return false;
         };
+        auto *refreshReview = window.findChild<QPushButton *>("refreshReview");
+        QVERIFY(refreshReview && reference->isEnabled());
+        const auto unchanged = composer->toPlainText();
+        refreshReview->click();
+        QVERIFY(!reference->isEnabled());
+        reference->click();
+        QCOMPARE(composer->toPlainText(), unchanged);
+        QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled(), 5000);
+        QCOMPARE(patch->toPlainText(), originalPatch);
+        QCOMPARE(patch->textCursor().blockNumber(), context.blockNumber());
+
         QVERIFY(selectPath("Z-DELETED.txt"));
-        QTRY_VERIFY_WITH_TIMEOUT(patch->toPlainText().contains("-obsolete"), 5000);
+        QVERIFY(!reference->isEnabled());
+        reference->click();
+        QCOMPARE(composer->toPlainText(), unchanged);
+        QTRY_VERIFY_WITH_TIMEOUT(patch->toPlainText().contains("-obsolete") && reference->isEnabled(), 5000);
         next->click();
         QVERIFY(patch->textCursor().block().text().startsWith("@@ -"));
         reference->click();
         QVERIFY(composer->toPlainText().endsWith("请查看“Z-DELETED.txt”："));
 
         QVERIFY(selectPath("Z-OPAQUE.bin"));
-        QTRY_VERIFY_WITH_TIMEOUT(patch->toPlainText().contains("Z-OPAQUE.bin"), 5000);
+        QVERIFY(!reference->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(patch->toPlainText().contains("Z-OPAQUE.bin") && reference->isEnabled(), 5000);
         QVERIFY(!next->isVisible());
         reference->click();
         QVERIFY(composer->toPlainText().endsWith("请查看“Z-OPAQUE.bin”："));
