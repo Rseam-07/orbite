@@ -87,7 +87,23 @@ fi
 stem="Orbite-${version}-macOS-${arch}"
 ln -s /Applications "$stage/disk/Applications"
 printf '%s\n' 'Create the distributable disk image'
-hdiutil create -fs HFS+ -format UDZO -volname Orbite -srcfolder "$stage/disk" "$stage/$stem.dmg"
+# Hosted macOS can briefly report a busy image resource during creation.
+# Retry only that error, with separate staging paths and no system changes.
+for attempt in 1 2 3; do
+    image="$stage/attempt-$attempt.dmg"
+    if LC_ALL=C hdiutil create -fs HFS+ -format UDZO -volname Orbite -srcfolder "$stage/disk" \
+        "$image" >"$stage/hdiutil-create.log" 2>&1; then
+        cat "$stage/hdiutil-create.log"
+        mv "$image" "$stage/$stem.dmg"
+        break
+    fi
+    cat "$stage/hdiutil-create.log" >&2
+    if [ "$attempt" -eq 3 ] || ! grep -Fxq 'hdiutil: create failed - Resource busy' "$stage/hdiutil-create.log"; then
+        exit 1
+    fi
+    printf 'Disk image resource busy (attempt %s/3); retrying.\n' "$attempt" >&2
+    sleep "$attempt"
+done
 if [[ "$identity" != "-" ]]; then
     codesign --force --timestamp --sign "$identity" "$stage/$stem.dmg"
 fi
