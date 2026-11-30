@@ -2762,12 +2762,25 @@ void Window::renderFiles(const Draft &draft)
         chip->setContextMenuPolicy(Qt::CustomContextMenu);
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
+        QAction *quickPreview = nullptr;
+        const auto openPreview = [this, chip, id](QDialog *dialog) {
+            const auto serial = sessionViewSerial_;
+            const QPointer<QPushButton> origin(chip);
+            connect(dialog, &QDialog::finished, this, [this, origin, id, serial] {
+                QTimer::singleShot(0, this, [this, origin, id, serial] {
+                    if (id == current_ && serial == sessionViewSerial_ && origin &&
+                        origin->isVisible() && origin->isEnabled())
+                        origin->setFocus(Qt::OtherFocusReason);
+                });
+            });
+            dialog->open();
+        };
         static const QSet<QString> textSuffixes{
             "txt", "md", "log", "csv", "json", "yaml", "yml", "xml",
             "toml", "ini", "cpp", "h", "py", "js", "ts", "css", "html"
         };
         if (!stale && info.isFile() && textSuffixes.contains(info.suffix().toLower())) {
-            sourceMenu->addAction("预览文本", this, [this, id, path] {
+            quickPreview = sourceMenu->addAction("预览文本", this, [this, id, path, openPreview] {
                 const auto *thread = controller_.thread(id);
                 if (id != current_ || !thread || !thread->draft.files.contains(path))
                     return;
@@ -2807,14 +2820,15 @@ void Window::renderFiles(const Draft &draft)
                     auto *close = new QDialogButtonBox(QDialogButtonBox::Close, preview);
                     layout->addWidget(close);
                     connect(close, &QDialogButtonBox::rejected, preview, &QDialog::reject);
-                    preview->open();
+                    openPreview(preview);
                 });
-            })->setObjectName("previewAttachmentText");
+            });
+            quickPreview->setObjectName("previewAttachmentText");
         }
         const auto suffix = info.suffix().toLower();
         if (!stale && info.isFile() && (suffix == "png" || suffix == "jpg" || suffix == "jpeg")) {
             const QByteArray format = suffix == "png" ? "png" : "jpeg";
-            sourceMenu->addAction("预览图片", this, [this, id, path, format] {
+            quickPreview = sourceMenu->addAction("预览图片", this, [this, id, path, format, openPreview] {
                 const auto *thread = controller_.thread(id);
                 if (id != current_ || !thread || !thread->draft.files.contains(path))
                     return;
@@ -2895,9 +2909,20 @@ void Window::renderFiles(const Draft &draft)
                     auto *close = new QDialogButtonBox(QDialogButtonBox::Close, preview);
                     layout->addWidget(close);
                     connect(close, &QDialogButtonBox::rejected, preview, &QDialog::reject);
-                    preview->open();
+                    openPreview(preview);
                 });
-            })->setObjectName("previewAttachmentImage");
+            });
+            quickPreview->setObjectName("previewAttachmentImage");
+        }
+        if (quickPreview) {
+            const auto help = QStringLiteral("回车预览，空格打开附件菜单。");
+            chip->setAccessibleDescription(help);
+            chip->setToolTip(chip->toolTip() + "\n" + help);
+            auto *shortcut = new QShortcut(chip);
+            shortcut->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
+            shortcut->setContext(Qt::WidgetShortcut);
+            shortcut->setAutoRepeat(false);
+            connect(shortcut, &QShortcut::activated, quickPreview, &QAction::trigger);
         }
         auto *reveal = sourceMenu->addAction("打开来源目录", this, [this, id, path] {
             const auto *thread = controller_.thread(id);
