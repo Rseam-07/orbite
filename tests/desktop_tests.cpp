@@ -4080,6 +4080,14 @@ private slots:
         QVERIFY(temp.isValid());
         const auto root = QDir(temp.path()).canonicalPath();
         Profile profile(root + "/profile");
+        profile.save(Project{"tray-project", root});
+        Thread recent;
+        recent.id = "tray-session";
+        recent.project = "tray-project";
+        recent.title = "核对项目交付材料";
+        recent.messages = {{QString("user"), QString("先把这批资料分一下类。"), {}, {}},
+                           {QString("assistant"), QString("可以先区分会议记录、素材和最终交付件，再对照缺失文件。"), {}, {}}};
+        profile.save(recent);
         Controller controller(profile);
         applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
@@ -4088,6 +4096,7 @@ private slots:
         QApplication::setActiveWindow(&window);
         window.openPath(root);
         const auto id = window.currentId();
+        QCOMPARE(id, recent.id);
         QStringList staged;
         for (int i = 0; i < 16; ++i) {
             QFile file(root + QString("/项目资料-%1.txt").arg(i + 1));
@@ -4100,6 +4109,7 @@ private slots:
         auto *toggle = window.findChild<QPushButton *>("attachmentTrayToggle");
         auto *transcript = window.findChild<QWidget *>("transcript");
         QVERIFY(toggle && transcript);
+        QTRY_VERIFY(transcript->isVisible() && transcript->height() > 0);
         const auto visible = [&window] {
             const auto chips = window.findChildren<QPushButton *>("stagedAttachment");
             return std::count_if(chips.cbegin(), chips.cend(), [](auto *chip) { return chip->isVisible(); });
@@ -4133,7 +4143,8 @@ private slots:
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
         QCOMPARE(controller.thread(id)->draft.files, staged);
         QCOMPARE(controller.thread(id)->draft.text, "保留这段未发送的草稿");
-        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(controller.thread(id)->messages.last().text, recent.messages.last().text);
     }
 
     void clipboardScreenshotPersistsWithDraft()
