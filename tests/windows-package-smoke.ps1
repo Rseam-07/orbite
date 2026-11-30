@@ -19,6 +19,7 @@ function Test-Launch([string]$Profile, [string]$ExpectedTitle, [scriptblock]$Whi
             $handle = $process.MainWindowHandle
             $title = $process.MainWindowTitle
             if ($handle -ne [IntPtr]::Zero -and $title -ceq $ExpectedTitle) {
+                Write-Output ("Windows ZIP saw '{0}' (PID {1}, {2} ms)." -f $ExpectedTitle, $process.Id, $timer.ElapsedMilliseconds)
                 if ($null -ne $WhileOpen) { & $WhileOpen $process }
                 $process.Refresh()
                 if (-not $process.CloseMainWindow() -or -not $process.WaitForExit(5000)) {
@@ -34,10 +35,13 @@ function Test-Launch([string]$Profile, [string]$ExpectedTitle, [scriptblock]$Whi
                 throw 'Orbite displayed a fatal startup dialog instead of the workbench.'
             }
             Start-Sleep -Milliseconds 250
-        } while ($timer.Elapsed.TotalSeconds -lt 10)
+        # Cold boot on hosted Windows can finish creating SQLite before the
+        # native window becomes discoverable. Keep the exact title/close gates.
+        } while ($timer.Elapsed.TotalSeconds -lt 20)
         $db = Get-Item -LiteralPath $dbPath -ErrorAction SilentlyContinue
         $size = if ($db) { $db.Length } else { 'absent' }
-        throw "Expected window '$ExpectedTitle'; HWND=$handle; title='$title'; profile bytes=$size."
+        $cpu = [Math]::Round($process.TotalProcessorTime.TotalMilliseconds)
+        throw "Expected window '$ExpectedTitle'; PID=$($process.Id); waited=$($timer.ElapsedMilliseconds) ms; CPU=$cpu ms; HWND=$handle; title='$title'; profile bytes=$size."
     } finally {
         if (-not $process.HasExited) {
             Stop-Process -Id $process.Id -Force
