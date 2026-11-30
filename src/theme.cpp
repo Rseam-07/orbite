@@ -203,6 +203,18 @@ void applyTheme(const QString &choice)
         #homeMuted, #sessionWorkspaceContext, #composerFootnote { font-size: 12px; color: @muted@; }
         #homePath { font-size: 11px; color: @muted@; }
         #homeTable { background: transparent; border: 0; }
+        #workbenchDropHint {
+            color: @muted@;
+            font-size: 12px;
+            padding: 3px 6px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+        }
+        #workbenchDropHint[activeDrop="true"] {
+            color: @accent@;
+            background: @selected@;
+            border: 1px dashed @accent@;
+        }
         #homeRule, #railRule { background: @line@; }
         QPushButton[homeRow="true"] {
             background: transparent; border: 0; padding: 0; border-radius: 6px;

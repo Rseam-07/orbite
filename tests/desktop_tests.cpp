@@ -683,6 +683,118 @@ private slots:
         QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
     }
 
+    void workbenchFolderDropOpensProjectWithoutSending()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto folder = root + "/项目 空格";
+        const auto otherFolder = root + "/other";
+        const auto vanishing = root + "/vanishing";
+        const auto note = root + "/note.txt";
+        for (const auto &dir : {folder, otherFolder, vanishing})
+            QVERIFY(QDir().mkdir(dir));
+        QFile file(note);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+
+        Profile profile(root + "/profile");
+        profile.setSetting("reduceMotion", "true");
+        Controller controller(profile);
+        Window window(controller);
+        window.resize(980, 690);
+        window.show();
+        auto *workbench = window.findChild<Workbench *>("workbench");
+        auto *home = window.findChild<QPushButton *>("workbenchButton");
+        QVERIFY(workbench && home);
+        auto *hint = workbench->findChild<QLabel *>("workbenchDropHint");
+        QVERIFY(hint && hint->isVisible());
+        QVERIFY(hint->text().contains("文件夹"));
+        QSignalSpy accepted(workbench, &Workbench::projectFolderDropped);
+        const QPoint pos(30, 30);
+        const auto enterDropTarget = [&](const QMimeData &mime, Qt::DropActions actions, bool expected) {
+            QDragEnterEvent enter(pos, actions, &mime, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(workbench, &enter);
+            QCOMPARE(enter.isAccepted(), expected);
+            QCOMPARE(hint->property("activeDrop").toBool(), expected);
+            if (expected)
+                QCOMPARE(enter.dropAction(), Qt::CopyAction);
+        };
+
+        QMimeData local;
+        local.setUrls({QUrl::fromLocalFile(folder)});
+        for (const QList<QUrl> &urls : {
+                 QList<QUrl>{QUrl::fromLocalFile(note)},
+                 QList<QUrl>{QUrl::fromLocalFile(folder), QUrl::fromLocalFile(otherFolder)},
+                 QList<QUrl>{QUrl("https://example.test/project")},
+                 QList<QUrl>{QUrl("file://example.test/share/project")},
+                 QList<QUrl>{QUrl::fromLocalFile(QDir::rootPath())}}) {
+            QMimeData rejected;
+            rejected.setUrls(urls);
+            enterDropTarget(rejected, Qt::CopyAction, false);
+        }
+#ifndef Q_OS_WIN
+        const auto shortcut = root + "/shortcut";
+        QVERIFY(QFile::link(folder, shortcut));
+        QMimeData link;
+        link.setUrls({QUrl::fromLocalFile(shortcut + "/")});
+        enterDropTarget(link, Qt::CopyAction, false);
+#endif
+        enterDropTarget(local, Qt::MoveAction, false);
+        QVERIFY(controller.projects().isEmpty());
+        QVERIFY(controller.threads().isEmpty());
+        QCOMPARE(accepted.size(), 0);
+
+        QMimeData stale;
+        stale.setUrls({QUrl::fromLocalFile(vanishing)});
+        enterDropTarget(stale, Qt::CopyAction, true);
+        QVERIFY(QDir().rmdir(vanishing));
+        QDropEvent invalidDrop(pos, Qt::CopyAction, &stale, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(workbench, &invalidDrop);
+        QVERIFY(!invalidDrop.isAccepted());
+        QVERIFY(!hint->property("activeDrop").toBool());
+        QVERIFY(controller.projects().isEmpty());
+        QCOMPARE(accepted.size(), 0);
+
+        const auto actions = Qt::CopyAction | Qt::MoveAction;
+        enterDropTarget(local, actions, true);
+        QDragLeaveEvent leave;
+        QApplication::sendEvent(workbench, &leave);
+        QVERIFY(!hint->property("activeDrop").toBool());
+        QCOMPARE(accepted.size(), 0);
+        const auto drop = [&] {
+            enterDropTarget(local, actions, true);
+            QDropEvent event(pos, actions, &local, Qt::LeftButton, Qt::ShiftModifier);
+            QApplication::sendEvent(workbench, &event);
+            QVERIFY(event.isAccepted());
+            QCOMPARE(event.dropAction(), Qt::CopyAction);
+            QVERIFY(!hint->property("activeDrop").toBool());
+        };
+        drop();
+        QCOMPARE(accepted.size(), 1);
+        QCOMPARE(controller.projects().size(), 1);
+        QCOMPARE(controller.threads().size(), 1);
+        const auto id = window.currentId();
+        const auto *thread = controller.thread(id);
+        QVERIFY(thread && thread->messages.isEmpty() && thread->draft.empty());
+        const auto registered = controller.projects().value(thread->project).root;
+        QCOMPARE(registered, QFileInfo(folder).canonicalFilePath());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+
+        controller.setDraft(id, {"unsent project notes", {}});
+        home->click();
+        QVERIFY(workbench->isVisible());
+        drop();
+        QCOMPARE(accepted.size(), 2);
+        QCOMPARE(window.currentId(), id);
+        QCOMPARE(controller.projects().size(), 1);
+        QCOMPARE(controller.threads().size(), 1);
+        QCOMPARE(controller.thread(id)->draft.text, "unsent project notes");
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(QFileInfo(folder).isDir());
+    }
+
     void workbenchKeepsKeyboardTargetAcrossBackgroundNavigationUpdates()
     {
         QTemporaryDir temp;

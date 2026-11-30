@@ -27,11 +27,22 @@ public:
 
 signals:
     void openProject();
+    void projectFolderDropped(const QString &path);
     void projectSelected(const QString &id);
     void threadSelected(const QString &id);
 
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
 private:
+    void setProjectDropActive(bool active);
+
     Controller &controller_;
+    QLabel *projectDropHint_ = nullptr;
     QPushButton *openProject_ = nullptr;
     QFrame *projectTable_ = nullptr;
     QFrame *recentTable_ = nullptr;

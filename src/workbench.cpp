@@ -4,16 +4,36 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStyle>
 #include <QVBoxLayout>
 
 namespace orbite {
 namespace {
+
+QString projectFolder(const QDropEvent *event)
+{
+    if (!event->possibleActions().testFlag(Qt::CopyAction) || !event->mimeData()->hasUrls())
+        return {};
+    const auto urls = event->mimeData()->urls();
+    if (urls.size() != 1 || !urls.first().isLocalFile() || !urls.first().host().isEmpty())
+        return {};
+    const auto path = QDir::fromNativeSeparators(urls.first().toLocalFile());
+    if (!QDir::isAbsolutePath(path) || path.startsWith("//") || path.split('/').contains(".."))
+        return {};
+    const QFileInfo info(QDir::cleanPath(path));
+    if (info.isSymLink() || !info.isDir() || info.isRoot() || info.absoluteFilePath() == QDir::homePath())
+        return {};
+    return info.absoluteFilePath();
+}
 
 QString projectName(const Project &project)
 {
@@ -118,6 +138,7 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     : QWidget(parent), controller_(controller)
 {
     setObjectName("workbench");
+    setAcceptDrops(true);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto *scroll = new QScrollArea(this);
@@ -151,7 +172,9 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     heading->addWidget(openProject_);
     connect(openProject_, &QPushButton::clicked, this, &Workbench::openProject);
     layout->addLayout(heading);
-    layout->addSpacing(8);
+    projectDropHint_ = label("拖入文件夹以打开项目", "workbenchDropHint", content);
+    layout->addWidget(projectDropHint_, 0, Qt::AlignLeft);
+    layout->addSpacing(4);
 
     projectTitle_ = label("项目", "sectionTitle", content);
     layout->addWidget(projectTitle_);
@@ -172,6 +195,58 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     recent_->setSpacing(0);
     layout->addWidget(recentTable_);
     layout->addStretch(1);
+}
+
+void Workbench::setProjectDropActive(bool active)
+{
+    if (projectDropHint_->property("activeDrop").toBool() == active)
+        return;
+    projectDropHint_->setProperty("activeDrop", active);
+    projectDropHint_->style()->unpolish(projectDropHint_);
+    projectDropHint_->style()->polish(projectDropHint_);
+    projectDropHint_->update();
+}
+
+void Workbench::dragEnterEvent(QDragEnterEvent *event)
+{
+    dragMoveEvent(event);
+}
+
+void Workbench::dragMoveEvent(QDragMoveEvent *event)
+{
+    const bool accepted = !projectFolder(event).isEmpty();
+    setProjectDropActive(accepted);
+    if (!accepted) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void Workbench::dragLeaveEvent(QDragLeaveEvent *event)
+{
+    setProjectDropActive(false);
+    event->accept();
+}
+
+void Workbench::dropEvent(QDropEvent *event)
+{
+    setProjectDropActive(false);
+    const auto path = projectFolder(event);
+    if (path.isEmpty()) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    emit projectFolderDropped(path);
+}
+
+void Workbench::hideEvent(QHideEvent *event)
+{
+    setProjectDropActive(false);
+    QWidget::hideEvent(event);
 }
 
 void Workbench::rebuild(const QString &project)
