@@ -2065,6 +2065,7 @@ private slots:
         QTest::keyClick(query, Qt::Key_Return);
         QCOMPARE(count->text(), "2 / 2 条");
         QCOMPARE(global->text(), "Matching topic");
+        QTRY_VERIFY(count->contentsRect().width() >= count->fontMetrics().horizontalAdvance(count->text()));
         if (!capture.isEmpty())
             QVERIFY(window.grab().save(capture));
         QTest::keyClick(query, Qt::Key_Escape);

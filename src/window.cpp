@@ -1133,6 +1133,10 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     findRow->addWidget(transcriptQuery_, 1);
     transcriptFindCount_ = label({}, "caption", transcriptFind_);
     transcriptFindCount_->setObjectName("transcriptFindCount");
+    transcriptFindCount_->setAlignment(Qt::AlignCenter);
+    transcriptFindCount_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    transcriptFindCount_->setMinimumWidth(
+        transcriptFindCount_->fontMetrics().horizontalAdvance("999 / 999 条") + 8);
     findRow->addWidget(transcriptFindCount_);
     transcriptFindOlder_ = button("较早", transcriptFind_);
     transcriptFindNewer_ = button("较晚", transcriptFind_);
