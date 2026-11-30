@@ -37,6 +37,9 @@ public:
     void openPath(const QString &path);
     QString currentId() const { return current_; }
 
+signals:
+    void sessionViewChanged();
+
 protected:
     bool event(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;

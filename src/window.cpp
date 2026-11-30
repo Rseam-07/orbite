@@ -1338,7 +1338,8 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         action([this, reduced] { controller_.setSetting("reduceMotion", reduced ? "true" : "false"); });
     });
     viewMenu->addAction("设置…", QKeySequence::Preferences, this, &Window::showSettings);
-    menuBar()->addMenu("扩展")->addAction("Computer Use…", this, &Window::showExtension);
+    menuBar()->addMenu("扩展")->addAction("Computer Use…", this, &Window::showExtension)
+        ->setObjectName("showComputerUseDiagnostics");
     auto *about = menuBar()->addMenu("帮助")->addAction("关于 Orbite");
     about->setObjectName("aboutOrbite");
     about->setMenuRole(QAction::AboutRole);
@@ -1853,6 +1854,8 @@ void Window::selectThread(const QString &id)
     }
     const bool changedSession = current_ != id;
     current_ = id;
+    if (changedSession)
+        emit sessionViewChanged();
     if (const auto *thread = controller_.thread(id)) {
         project_ = thread->project;
         if (changedSession && foldedProjects_.remove(project_)) {
@@ -3211,6 +3214,7 @@ void Window::showExtension()
     action([this] {
         auto *dialog = new QDialog(this);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setObjectName("computerUseDiagnostics");
         dialog->setWindowTitle("Computer Use");
         dialog->setMinimumWidth(500);
         auto *layout = new QVBoxLayout(dialog);
@@ -3220,7 +3224,9 @@ void Window::showExtension()
         text->setPlainText("检测本机已安装的驱动、MCP 工具和系统权限。\n在会话菜单中单独启用；启用后，也可以从输入框下方的入口诊断或停用。");
         layout->addWidget(text);
         auto *row = new QHBoxLayout;
+        text->setObjectName("computerUseDiagnosticText");
         auto *probe = button("检测本机", dialog, true);
+        probe->setObjectName("computerUseProbe");
         auto *grant = button("打开授权流程", dialog);
         auto *test = button("运行官方自测", dialog);
         auto *docs = button("安装说明", dialog);
@@ -3234,20 +3240,46 @@ void Window::showExtension()
 #endif
         row->addWidget(docs);
         layout->addLayout(row);
+        const auto targetId = current_;
+        const auto targetView = sessionViewSerial_;
+        auto *composeContext = label({}, "computerUseComposeContext", dialog);
+        composeContext->setWordWrap(true);
+        layout->addWidget(composeContext);
         auto *readOnly = button("填入只读联调指令", dialog);
-        readOnly->setEnabled(false);
+        readOnly->setObjectName("computerUseComposeReadOnly");
         layout->addWidget(readOnly, 0, Qt::AlignLeft);
-        connect(readOnly, &QPushButton::clicked, dialog, [this, dialog, text] {
-            const auto *thread = controller_.thread(current_);
-            if (!thread || !thread->useCua || thread->archived || controller_.runtime(current_).busy()) {
-                text->setPlainText("请在一个空闲会话的菜单中启用 Computer Use。");
+        const auto composeIssue = [this, targetId, targetView]() -> QString {
+            if (targetId.isEmpty())
+                return "如需填入指令，请在目标会话中重新打开诊断。";
+            if (current_ != targetId || sessionViewSerial_ != targetView)
+                return "已切换会话。请在目标会话中重新打开诊断。";
+            const auto *thread = controller_.thread(targetId);
+            if (!thread || !thread->useCua || thread->archived || controller_.runtime(targetId).busy())
+                return "仅空闲、未归档且已启用 Computer Use 的会话可以填入指令。";
+            if (!thread->draft.empty())
+                return "目标会话已有草稿，不会覆盖。";
+            return {};
+        };
+        const auto refreshCompose = [this, targetId, composeIssue, composeContext, readOnly] {
+            const auto *thread = controller_.thread(targetId);
+            const QString name = thread ? thread->title : QString();
+            const auto issue = composeIssue();
+            const auto detail = issue.isEmpty() ? QString("仅填入草稿，不会发送。") : issue;
+            composeContext->setText(name.isEmpty() ? detail : QString("目标会话：%1\n%2").arg(name, detail));
+            readOnly->setEnabled(issue.isEmpty() && readOnly->property("driverCompatible").toBool());
+        };
+        connect(this, &Window::sessionViewChanged, dialog, refreshCompose);
+        connect(&controller_, &Controller::threadChanged, dialog, [targetId, refreshCompose](const QString &id) {
+            if (id == targetId)
+                refreshCompose();
+        });
+        refreshCompose();
+        connect(readOnly, &QPushButton::clicked, dialog, [this, dialog, readOnly, targetId, composeIssue, refreshCompose] {
+            if (!composeIssue().isEmpty() || !readOnly->property("driverCompatible").toBool()) {
+                refreshCompose();
                 return;
             }
-            if (!thread->draft.empty()) {
-                text->setPlainText("当前会话已有草稿。请先处理草稿，再填入只读检查指令。");
-                return;
-            }
-            controller_.setDraft(current_, {R"(仅调用 Cua Driver 的 check_permissions，参数为 {"prompt": false}。只报告返回的权限状态。不要截屏、执行桌面动作或请求权限。)", {}});
+            controller_.setDraft(targetId, {R"(仅调用 Cua Driver 的 check_permissions，参数为 {"prompt": false}。只报告返回的权限状态。不要截屏、执行桌面动作或请求权限。)", {}});
             dialog->close();
             input_->setFocus();
         });
@@ -3265,14 +3297,15 @@ void Window::showExtension()
             text->setPlainText("等待驱动返回结果…");
             return driver;
         };
-        connect(probe, &QPushButton::clicked, dialog, [this, text, readOnly, allow] {
-            readOnly->setEnabled(false);
+        connect(probe, &QPushButton::clicked, dialog, [this, text, readOnly, allow, refreshCompose] {
+            readOnly->setProperty("driverCompatible", false);
+            refreshCompose();
             const auto driver = allow();
             if (driver.isEmpty())
                 return;
             runJob(this, [driver] { return inspectDriver(driver); },
                    [this, output = QPointer<QPlainTextEdit>(text),
-                    compose = QPointer<QPushButton>(readOnly)](const JobResult<DriverReport> &result) {
+                    compose = QPointer<QPushButton>(readOnly), refreshCompose](const JobResult<DriverReport> &result) {
                 controller_.setDriverTesting(false);
                 if (!output)
                     return;
@@ -3299,8 +3332,10 @@ void Window::showExtension()
 #endif
                 if (reachable)
                     lines << (report.readOnlyPermissionCheck ? "只读联调  可从会话发起，连接效果待验证" : "只读联调  驱动未报告兼容的接口");
-                if (compose)
-                    compose->setEnabled(reachable && report.readOnlyPermissionCheck);
+                if (compose) {
+                    compose->setProperty("driverCompatible", reachable && report.readOnlyPermissionCheck);
+                    refreshCompose();
+                }
                 if (!report.permissionSource.isEmpty())
                     lines << "权限归属  " + report.permissionSource;
                 if (!report.missingTools.isEmpty())

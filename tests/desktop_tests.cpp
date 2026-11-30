@@ -1760,6 +1760,90 @@ private slots:
         QVERIFY(view->viewport()->rect().contains(view->cursorRect(cursor).center()));
     }
 
+    void computerUseDiagnosticDraftStaysWithItsOpeningSession()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto a = root + "/alpha";
+        const auto b = root + "/beta";
+        QVERIFY(QDir().mkdir(a));
+        QVERIFY(QDir().mkdir(b));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        controller.setSetting("driver", fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(b);
+        const auto idB = window.currentId();
+        QVERIFY(!idB.isEmpty());
+        controller.setCua(idB, true);
+        controller.setDraft(idB, {"Existing Beta draft", {}});
+        window.openPath(a);
+        const auto idA = window.currentId();
+        QVERIFY(!idA.isEmpty() && idA != idB);
+        controller.rename(idA, "Alpha diagnostic target");
+        controller.setCua(idA, true);
+
+        auto *action = window.findChild<QAction *>("showComputerUseDiagnostics");
+        QVERIFY(action);
+        action->trigger();
+        auto *old = window.findChild<QDialog *>("computerUseDiagnostics");
+        QVERIFY(old);
+        auto *context = old->findChild<QLabel *>("computerUseComposeContext");
+        auto *probe = old->findChild<QPushButton *>("computerUseProbe");
+        auto *compose = old->findChild<QPushButton *>("computerUseComposeReadOnly");
+        auto *output = old->findChild<QPlainTextEdit *>("computerUseDiagnosticText");
+        QVERIFY(context && probe && compose && output);
+        QVERIFY(context->text().contains("Alpha diagnostic target"));
+        QVERIFY(!compose->isEnabled());
+
+        probe->click();
+        QVERIFY(!controller.driverCheckAllowed());
+        window.openPath(b);
+        QCOMPARE(window.currentId(), idB);
+        QTRY_VERIFY_WITH_TIMEOUT(output->toPlainText().contains("可从会话发起"), 6000);
+        QVERIFY(context->text().contains("请在目标会话中重新打开"));
+        QVERIFY(!compose->isEnabled());
+        compose->click();
+        QCOMPARE(controller.thread(idB)->draft.text, QString("Existing Beta draft"));
+
+        window.openPath(a);
+        QCOMPARE(window.currentId(), idA);
+        QVERIFY(!compose->isEnabled());
+        QVERIFY(controller.thread(idA)->draft.empty());
+        old->close();
+        QTRY_VERIFY(!window.findChild<QDialog *>("computerUseDiagnostics"));
+
+        action->trigger();
+        auto *fresh = window.findChild<QDialog *>("computerUseDiagnostics");
+        QVERIFY(fresh);
+        probe = fresh->findChild<QPushButton *>("computerUseProbe");
+        compose = fresh->findChild<QPushButton *>("computerUseComposeReadOnly");
+        QVERIFY(probe && compose);
+        probe->click();
+        QTRY_VERIFY_WITH_TIMEOUT(compose->isEnabled(), 6000);
+        controller.setDraft(idA, {"Existing Alpha draft", {}});
+        QVERIFY(!compose->isEnabled());
+        QCOMPARE(controller.thread(idA)->draft.text, QString("Existing Alpha draft"));
+        controller.setDraft(idA, {});
+        QTRY_VERIFY(compose->isEnabled());
+        compose->click();
+        QTRY_VERIFY(!window.findChild<QDialog *>("computerUseDiagnostics"));
+        QVERIFY(controller.thread(idA)->draft.text.contains("check_permissions"));
+        QVERIFY(controller.thread(idA)->draft.text.contains("\"prompt\": false"));
+        QCOMPARE(controller.thread(idB)->draft.text, QString("Existing Beta draft"));
+        for (const auto &id : {idA, idB}) {
+            QVERIFY(controller.thread(id)->messages.isEmpty());
+            QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        }
+    }
+
     void computerUseConnectPinsTheCheckedDesktopService()
     {
         QTemporaryDir temp;
