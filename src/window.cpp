@@ -36,6 +36,7 @@
 #include <QPixmap>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -429,8 +430,25 @@ protected:
             scheduleHeight();
     }
 
+    void inputMethodEvent(QInputMethodEvent *event) override
+    {
+        const bool wasComposing = inputMethodComposing_;
+        inputMethodComposing_ = !event->preeditString().isEmpty();
+        if (inputMethodComposing_) {
+            cancelFileSuggestions();
+            completer_->popup()->hide();
+        }
+        QPlainTextEdit::inputMethodEvent(event);
+        if (wasComposing && !inputMethodComposing_)
+            scheduleFileSuggestions();
+    }
+
     void keyPressEvent(QKeyEvent *event) override
     {
+        if (inputMethodComposing_) {
+            QPlainTextEdit::keyPressEvent(event);
+            return;
+        }
         const auto key = event->key();
         if (fileChoices_->isVisible() && event->modifiers() == Qt::NoModifier) {
             if (key == Qt::Key_Escape) {
@@ -469,6 +487,7 @@ protected:
     void focusOutEvent(QFocusEvent *event) override
     {
         QPlainTextEdit::focusOutEvent(event);
+        inputMethodComposing_ = false;
         cancelFileSuggestions();
         if (focusChanged)
             focusChanged(false);
@@ -545,6 +564,8 @@ private:
 
     std::optional<Mention> fileMention() const
     {
+        if (inputMethodComposing_)
+            return {};
         const auto cursor = textCursor();
         if (cursor.hasSelection())
             return {};
@@ -653,7 +674,7 @@ private:
     {
         static const QRegularExpression slash(R"(^/[A-Za-z0-9_-]*$)");
         const QString text = toPlainText();
-        if (!hasFocus() || commands_->rowCount() == 0 || !slash.match(text).hasMatch()) {
+        if (inputMethodComposing_ || !hasFocus() || commands_->rowCount() == 0 || !slash.match(text).hasMatch()) {
             completer_->popup()->hide();
             return;
         }
@@ -677,6 +698,7 @@ private:
     quint64 fileGeneration_ = 0;
     quint64 shownGeneration_ = 0;
     bool fileScanInFlight_ = false;
+    bool inputMethodComposing_ = false;
     bool heightPending_ = false;
 
 };

@@ -22,6 +22,7 @@
 #include <QTabWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QInputMethodEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -945,10 +946,27 @@ private slots:
         QVERIFY(editor && files && home);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
 
-        editor->setPlainText("先看 @资料 再总结。");
+        const QString uncommitted = "先看 @ 再总结。";
+        editor->setPlainText(uncommitted);
         auto cursor = editor->textCursor();
-        cursor.setPosition(QString("先看 @资料").size());
+        cursor.setPosition(QString("先看 @").size());
         editor->setTextCursor(cursor);
+        QTRY_VERIFY_WITH_TIMEOUT(files->isVisible(), 3000);
+        QVERIFY(files->item(0));
+
+        QInputMethodEvent preedit("ziliao", {});
+        QApplication::sendEvent(editor, &preedit);
+        QVERIFY(!files->isVisible());
+        QCOMPARE(controller.thread(id)->draft.text, uncommitted);
+        files->itemClicked(files->item(0));
+        QCOMPARE(editor->toPlainText(), uncommitted);
+        QTest::qWait(260);
+        QVERIFY(!files->isVisible());
+
+        QInputMethodEvent commit;
+        commit.setCommitString("资料");
+        QApplication::sendEvent(editor, &commit);
+        QCOMPARE(editor->toPlainText(), "先看 @资料 再总结。");
         QTRY_VERIFY_WITH_TIMEOUT(files->isVisible(), 3000);
         QCOMPARE(files->count(), 2);
         QCOMPARE(files->item(0)->text(), "A 资料/资料.txt");
