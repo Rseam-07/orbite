@@ -851,6 +851,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     homeButton_->setCheckable(true);
     auto *sideNew = button("新会话", rail);
     sideNew->setObjectName("workspaceNewSession");
+    sideNew->setAccessibleDescription("在当前项目创建会话；没有项目时先选择目录");
     auto *extensions = button("扩展", rail);
     extensions->setObjectName("workspaceExtensions");
     for (auto *entry : {homeButton_, sideNew, extensions}) {

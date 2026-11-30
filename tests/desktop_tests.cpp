@@ -189,7 +189,9 @@ private slots:
         auto *start = window.findChild<QPushButton *>("workspaceNewSession");
         auto *extensions = window.findChild<QPushButton *>("workspaceExtensions");
         auto *context = window.findChild<QLabel *>("sessionWorkspaceContext");
-        QVERIFY(header && crumb && title && start && extensions && context);
+        auto *home = window.findChild<QPushButton *>("workbenchButton");
+        QVERIFY(header && crumb && title && start && home && extensions && context);
+        QVERIFY(!start->isCheckable() && home->isCheckable() && !home->isChecked());
         QCOMPARE(crumb->text(), "Atlas");
         QCOMPARE(crumb->parentWidget(), title->parentWidget());
         QTRY_VERIFY(qAbs(crumb->geometry().center().y() - title->geometry().center().y()) <= 4);
@@ -261,10 +263,9 @@ private slots:
             window.findChild<QLabel *>("reviewSummary")->text().contains("1 个变更"), 3000);
         QTest::qWait(200);
         QVERIFY(captureView(window, ""));
-        auto *home = window.findChild<QPushButton *>("workbenchButton");
-        QVERIFY(home);
         QTest::mouseClick(home, Qt::LeftButton);
         QVERIFY(window.currentId().isEmpty());
+        QVERIFY(home->isChecked() && !start->isChecked());
         QVERIFY(window.findChild<QWidget *>("workbench")->isVisible());
         const auto visibleTile = [&] {
             const auto rows = window.findChildren<QPushButton *>();

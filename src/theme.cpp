@@ -249,8 +249,10 @@ void applyTheme(const QString &choice)
         QPushButton[ghost="true"]:checked { background: @selected@; color: @accent@; }
         QPushButton[ghost="true"]:focus, QToolButton[ghost="true"]:focus { border-color: @accent@; }
         QPushButton[railNav="true"] { text-align: left; min-height: 21px; padding: 4px 8px; }
-        QPushButton#workspaceNewSession { background: @selected@; color: @accent@; }
+        /* Create is a command. Only the current destination gets the selected fill. */
+        QPushButton#workspaceNewSession { background: @raised@; border-color: @line@; color: @text@; }
         QPushButton#workspaceNewSession:hover { background: @hover@; }
+        QPushButton#workspaceNewSession:focus { border-color: @accent@; }
         QPushButton[railNav="true"]:checked:focus { border-color: @line@; }
         QPushButton[pill="true"], QToolButton[pill="true"] { border-radius: 12px; min-height: 18px; padding: 3px 9px; }
         QPushButton[pill="true"]:checked { border-color: @line@; border-radius: 12px; }
