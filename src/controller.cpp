@@ -804,6 +804,16 @@ void Controller::disconnected(const QString &id, const QString &error)
 void Controller::closeClient(const QString &id)
 {
     auto &run = runtime_[id];
+    if (!run.steering.isEmpty()) {
+        auto thread = threads_.find(id);
+        if (thread != threads_.end() && thread->draft.text != run.steering) {
+            // Transport closure does not tell us whether the supplement was
+            // delivered. Keep a local copy without changing or replaying the draft.
+            thread->messages.append({"system", QStringLiteral("补充未确认（仅本地保留，未自动重发）\n") +
+                                     run.steering, {}, {}});
+            saveLater(id);
+        }
+    }
     if (run.client) {
         auto *client = run.client.data();
         disconnect(client, nullptr, this, nullptr);

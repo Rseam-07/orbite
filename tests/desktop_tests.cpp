@@ -1934,6 +1934,77 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.text, later);
     }
 
+    void unconfirmedSupplementAndNewDraftBothSurvive_data()
+    {
+        QTest::addColumn<bool>("disconnect");
+        QTest::addColumn<bool>("editAfterSend");
+        QTest::newRow("connection drops after editing") << true << true;
+        QTest::newRow("app closes after editing") << false << true;
+        QTest::newRow("same draft stays in composer") << false << false;
+    }
+
+    void unconfirmedSupplementAndNewDraftBothSurvive()
+    {
+        QFETCH(bool, disconnect);
+        QFETCH(bool, editAfterSend);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/unconfirmed supplement";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        const auto profilePath = root + "/profile";
+        const QString supplement = disconnect ? "Fixture supplement exits without ACK" : "Fixture supplement with no ACK";
+        const QString newer = editAfterSend ? QString("My new draft remains here") : supplement;
+        const QString note = "补充未确认（仅本地保留，未自动重发）\n" + supplement;
+        QString id;
+        {
+            Profile profile(profilePath);
+            Controller controller(profile, fixture);
+            controller.setSetting("reduceMotion", "true");
+            Window window(controller);
+            window.show();
+            window.openPath(workspace);
+            id = window.currentId();
+            auto *transcript = window.findChild<QTextBrowser *>("transcript");
+            auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+            QVERIFY(transcript && editor && !id.isEmpty());
+            controller.setDraft(id, {"activity wait", {}});
+            controller.send(id);
+            QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+            controller.setDraft(id, {supplement, {}});
+            controller.steer(id);
+            QCOMPARE(controller.runtime(id).steering, supplement);
+            if (editAfterSend)
+                editor->setPlainText(newer);
+            if (disconnect) {
+                QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Offline, 6000);
+                QTRY_VERIFY(transcript->toPlainText().contains(note));
+            } else {
+                controller.stopAll();
+            }
+            QCOMPARE(controller.thread(id)->draft.text, newer);
+            QVERIFY(controller.thread(id)->queued.empty());
+        }
+        Profile reopened(profilePath);
+        const auto threads = reopened.threads();
+        QVERIFY(threads.contains(id));
+        const auto saved = threads.value(id);
+        QVERIFY(saved.interrupted);
+        QCOMPARE(saved.draft.text, newer);
+        QVERIFY(saved.queued.empty());
+        int localCopies = 0;
+        for (const auto &message : saved.messages) {
+            QVERIFY(message.role != "steer");
+            if (message.role == "system" && message.text == note)
+                ++localCopies;
+        }
+        QCOMPARE(localCopies, editAfterSend ? 1 : 0);
+    }
+
     void composerShortcutExplainsTheActualAction()
     {
         QTemporaryDir temp;

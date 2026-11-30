@@ -206,6 +206,10 @@ int main(int argc, char **argv)
             const auto blocks = params.value("prompt").toArray();
             const auto text = blocks.first().toObject().value("text").toString();
             if (wait) {
+                if (text == "Fixture supplement exits without ACK")
+                    return 19;
+                if (text == "Fixture supplement with no ACK")
+                    continue;
                 say(session, "收到补充");
                 result(id, {{"stopReason", "end_turn"}});
                 if (waitActivity)
