@@ -1167,10 +1167,19 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     auto *permission = new QVBoxLayout(approvalCard_);
     permission->setContentsMargins(9, 7, 9, 8);
     auto *permissionHead = new QHBoxLayout;
-    permissionHead->addWidget(label("需要审批", "caption", approvalCard_));
+    permissionHead->addWidget(label("需要审批", "approvalLabel", approvalCard_));
+    approvalTitle_ = new ElidedLabel("", approvalCard_);
+    approvalTitle_->setObjectName("singleApprovalTitle");
+    approvalTitle_->setTextFormat(Qt::PlainText);
+    permissionHead->addWidget(approvalTitle_, 1);
     approvalChoice_ = new QComboBox(approvalCard_);
+    approvalChoice_->setObjectName("pendingApprovalChoice");
+    approvalChoice_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    approvalChoice_->setMinimumContentsLength(3);
+    approvalChoice_->setAccessibleName("选择要审阅的审批请求");
     permissionHead->addWidget(approvalChoice_, 1);
     reject_ = button("拒绝", approvalCard_);
+    reject_->setObjectName("rejectApproval");
     allow_ = button("允许一次", approvalCard_, true);
     allow_->setObjectName("allowOnce");
     permissionHead->addWidget(reject_);
@@ -1178,6 +1187,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     permission->addLayout(permissionHead);
     approvalBody_ = new QPlainTextEdit(approvalCard_);
     approvalBody_->setObjectName("permissionBody");
+    approvalBody_->setAccessibleName("审批请求详情");
     approvalBody_->setReadOnly(true);
     approvalBody_->setFixedHeight(90);
     permission->addWidget(approvalBody_);
@@ -1723,13 +1733,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         }
     });
     connect(commandMenu_, &QMenu::aboutToShow, this, &Window::buildCommandMenu);
-    connect(approvalChoice_, &QComboBox::currentIndexChanged, this, [this](int index) {
-        if (index < 0)
-            return;
-        const auto approval = shownPermissions_.value(approvalChoice_->currentData().toString());
-        approvalBody_->setPlainText(approval.detail);
-        allow_->setEnabled(!approval.allow.isEmpty());
-    });
+    connect(approvalChoice_, &QComboBox::currentIndexChanged, this, &Window::syncApprovalDetail);
     connect(allow_, &QPushButton::clicked, this,
             [this] { controller_.decide(current_, approvalChoice_->currentData().toString(), true); });
     connect(reject_, &QPushButton::clicked, this,
@@ -2816,11 +2820,14 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
 
 void Window::paintApprovals(const Runtime &run)
 {
-    const auto current = approvalChoice_->currentData().toString();
+    const bool sameSession = renderedApprovalSession_ == current_;
+    const auto current = sameSession ? approvalChoice_->currentData().toString() : QString();
     shownPermissions_ = run.client ? run.client->permissions() : QMap<QString, Permission>{};
     const auto keys = shownPermissions_.keys();
     approvalCard_->setVisible(!keys.isEmpty());
-    if (permissionKeys_ != keys || (approvalChoice_->count() &&
+    approvalTitle_->setVisible(keys.size() == 1);
+    approvalChoice_->setVisible(keys.size() > 1);
+    if (!sameSession || permissionKeys_ != keys || (approvalChoice_->count() &&
         approvalChoice_->itemText(0) != shownPermissions_.value(keys.value(0)).title)) {
         const QSignalBlocker guard(approvalChoice_);
         permissionKeys_ = keys;
@@ -2829,9 +2836,24 @@ void Window::paintApprovals(const Runtime &run)
             approvalChoice_->addItem(approval.title, approval.key);
         approvalChoice_->setCurrentIndex(qMax(0, approvalChoice_->findData(current)));
     }
-    const auto approval = shownPermissions_.value(approvalChoice_->currentData().toString());
-    if (approvalBody_->toPlainText() != approval.detail)
+    syncApprovalDetail();
+}
+
+void Window::syncApprovalDetail()
+{
+    const auto key = approvalChoice_->currentData().toString();
+    const auto approval = shownPermissions_.value(key);
+    if (approvalTitle_->text() != approval.title) {
+        approvalTitle_->setText(approval.title);
+        approvalTitle_->setToolTip(QString("<p>%1</p>").arg(approval.title.toHtmlEscaped()));
+    }
+    approvalChoice_->setToolTip(QString("<p>%1</p>").arg(approval.title.toHtmlEscaped()));
+    if (renderedApprovalSession_ != current_ || renderedApprovalKey_ != key ||
+        approvalBody_->toPlainText() != approval.detail)
         approvalBody_->setPlainText(approval.detail);
+    renderedApprovalSession_ = current_;
+    renderedApprovalKey_ = key;
+    reject_->setEnabled(!key.isEmpty());
     allow_->setEnabled(!approval.allow.isEmpty());
 }
 

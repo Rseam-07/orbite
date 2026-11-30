@@ -235,7 +235,9 @@ void applyTheme(const QString &choice)
             background: transparent; border: 0; padding: 4px 6px; font-size: 15px;
             selection-background-color: @selected@; selection-color: @text@;
         }
-        #approvalCard { background: @soft@; border: 1px solid @approval@; border-radius: 10px; }
+        #approvalCard { background: @soft@; border: 1px solid @line@; border-radius: 10px; }
+        #approvalLabel { color: @approval@; font-size: 11px; font-weight: 650; padding-right: 4px; }
+        #singleApprovalTitle { color: @text@; font-weight: 600; }
         #queueCard { background: @bg@; border: 0; border-bottom: 1px solid @line@; }
         #queueState { color: @accent@; font-size: 11px; font-weight: 650; padding-right: 5px; }
         #queuePreview { color: @muted@; font-size: 12px; }

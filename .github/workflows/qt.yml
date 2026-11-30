@@ -133,7 +133,7 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_QUEUE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-queue.png" \
               build/orbite_desktop_tests 'takingBackQueueWithAnotherDraftPausesIt:while-running'
-            for suffix in '' -new-session -workbench -workbench-opening -workbench-pinned -workbench-opening-narrow -workbench-triage -workbench-triage-before -attachment-tray -attachment-tray-expanded -switcher -history -activity -transcript -search-hit -missing-cli -queue -queue-review; do
+            for suffix in '' -new-session -workbench -workbench-opening -workbench-pinned -approval -workbench-opening-narrow -workbench-triage -workbench-triage-before -attachment-tray -attachment-tray-expanded -switcher -history -activity -transcript -search-hit -missing-cli -queue -queue-review; do
               test -s "workspace-previews/orbite-$theme$suffix.png"
             done
           done

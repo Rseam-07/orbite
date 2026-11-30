@@ -353,6 +353,16 @@ int main(int argc, char **argv)
                 }
                 say(session, values.join(" | "));
                 result(id, {{"stopReason", "end_turn"}});
+            } else if (text == "two synthetic approvals") {
+                running = id;
+                for (const auto &tag : {QString("alpha"), QString("beta")}) {
+                    write({{"id", "two-" + tag}, {"method", "session/request_permission"},
+                           {"params", QJsonObject{{"sessionId", session},
+                             {"toolCall", QJsonObject{{"title", tag + " fixture request"},
+                                 {"rawInput", QJsonObject{{"detail", tag + " details"}}}}},
+                             {"options", QJsonArray{QJsonObject{{"kind", "reject_once"},
+                                                               {"optionId", "decline-" + tag}}}}}}});
+                }
             } else if (text.startsWith("为 Atlas")) {
                 running = id;
                 update(session, {{"sessionUpdate", "plan"},
@@ -375,6 +385,14 @@ int main(int argc, char **argv)
                 result(running, {{"stopReason", finishDuringCancel ? "end_turn" : "cancelled"}});
             finishDuringCancel = false;
             running = {};
+        } else if (id.toString().startsWith("two-")) {
+            const auto selected = request.value("result").toObject().value("outcome").toObject().value("optionId").toString();
+            if (!selected.isEmpty())
+                say(session, selected + "\n");
+            if (id.toString() == "two-alpha" && !running.isNull() && !running.isUndefined()) {
+                result(running, {{"stopReason", "end_turn"}});
+                running = {};
+            }
         } else if (id.toString() == "approve") {
             const auto selected = request.value("result").toObject().value("outcome").toObject().value("optionId").toString();
             if (selected == "yes") {

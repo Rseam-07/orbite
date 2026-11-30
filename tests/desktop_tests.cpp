@@ -6,6 +6,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QClipboard>
+#include <QComboBox>
 #include <QCompleter>
 #include <QDebug>
 #include <QDesktopServices>
@@ -227,6 +228,12 @@ private slots:
         auto *allow = window.findChild<QPushButton *>("allowOnce");
         QVERIFY(allow);
         QTRY_VERIFY_WITH_TIMEOUT(allow->isVisible() && allow->isEnabled(), 10000);
+        auto *approvalTitle = window.findChild<QLabel *>("singleApprovalTitle");
+        auto *approvalChoice = window.findChild<QComboBox *>("pendingApprovalChoice");
+        QVERIFY(approvalTitle && approvalChoice);
+        QVERIFY(approvalTitle->isVisible() && !approvalChoice->isVisible());
+        QCOMPARE(approvalTitle->text(), "写入 review-notes.txt");
+        QVERIFY(captureView(window, "-approval"));
         QTest::mouseClick(allow, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
         auto *transcript = window.findChild<QTextBrowser *>("transcript");
@@ -408,6 +415,51 @@ private slots:
         QCOMPARE(git({"status", "--porcelain=v1"}), original);
         QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
         QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
+    void approvalSelectorOnlyAppearsForMultiplePendingRequests()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/approval fixture";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.resize(850, 630);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *title = window.findChild<QLabel *>("singleApprovalTitle");
+        auto *selector = window.findChild<QComboBox *>("pendingApprovalChoice");
+        auto *body = window.findChild<QPlainTextEdit *>("permissionBody");
+        auto *allow = window.findChild<QPushButton *>("allowOnce");
+        auto *reject = window.findChild<QPushButton *>("rejectApproval");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(title && selector && body && allow && reject && transcript);
+        controller.setDraft(id, {"two synthetic approvals", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(selector->isVisible() && selector->count() == 2, 6000);
+        QVERIFY(!title->isVisible() && reject->isEnabled() && !allow->isEnabled());
+        const int second = selector->findText("beta fixture request");
+        QVERIFY(second >= 0);
+        selector->setCurrentIndex(second);
+        QVERIFY(body->toPlainText().contains("beta details"));
+        reject->click();
+        QTRY_VERIFY(title->isVisible() && !selector->isVisible());
+        QCOMPARE(title->text(), "alpha fixture request");
+        QVERIFY(body->toPlainText().contains("alpha details"));
+        reject->click();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QTRY_VERIFY(transcript->toPlainText().contains("decline-beta"));
+        QVERIFY(transcript->toPlainText().contains("decline-alpha"));
+        QVERIFY(!title->isVisible() && !selector->isVisible());
+        QVERIFY(controller.thread(id)->draft.empty());
     }
 
     void navigatesRealGitHunksWithoutEditingThePatchOrDraft()

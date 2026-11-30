@@ -65,6 +65,7 @@ private:
     void scheduleTranscript();
     void renderTranscript(bool prepend = false, qsizetype reveal = -1, bool forceLatest = false);
     void paintApprovals(const Runtime &run);
+    void syncApprovalDetail();
     void appendFiles(const QStringList &paths, const QImage &image);
     void chooseAttachment(bool folder);
     void replaceAttachment(const QString &id, const QString &path, bool folder);
@@ -190,6 +191,9 @@ private:
     QPushButton *restoreQueued_ = nullptr;
     QFrame *approvalCard_ = nullptr;
     QComboBox *approvalChoice_ = nullptr;
+    QLabel *approvalTitle_ = nullptr;
+    QString renderedApprovalSession_;
+    QString renderedApprovalKey_;
     QPlainTextEdit *approvalBody_ = nullptr;
     QPushButton *allow_ = nullptr;
     QPushButton *reject_ = nullptr;
