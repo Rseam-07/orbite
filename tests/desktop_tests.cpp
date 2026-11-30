@@ -1979,11 +1979,13 @@ private slots:
         QCOMPARE(chips.size(), 2);
         auto *fileChip = chips[0];
         auto *folderChip = chips[1];
-        QCOMPARE(fileChip->accessibleName(), QString("移除文件：file [1].txt"));
-        QCOMPARE(folderChip->accessibleName(), QString("移除文件夹：附件 folder"));
+        QCOMPARE(fileChip->accessibleName(), QString("文件选项：file [1].txt"));
+        QCOMPARE(folderChip->accessibleName(), QString("文件夹选项：附件 folder"));
         QVERIFY(!fileChip->icon().isNull() && !folderChip->icon().isNull());
         QVERIFY(fileChip->property("lineIcon") != folderChip->property("lineIcon"));
-        QTest::mouseClick(folderChip, Qt::LeftButton);
+        auto *folderRemove = folderChip->parentWidget()->findChild<QPushButton *>("removeStagedAttachment");
+        QVERIFY(folderRemove);
+        QTest::mouseClick(folderRemove, Qt::LeftButton);
         QCOMPARE(controller.thread(id)->draft.files, QStringList{expected.first()});
         QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
         QVERIFY(controller.thread(id)->messages.isEmpty());
@@ -2078,7 +2080,7 @@ private slots:
         auto *undo = window.findChild<QPushButton *>("undoAttachmentRemoval");
         QVERIFY(editor && undo);
         auto visibleChip = [&](const QString &name) -> QPushButton * {
-            for (auto *chip : window.findChildren<QPushButton *>("stagedAttachment")) {
+            for (auto *chip : window.findChildren<QPushButton *>("removeStagedAttachment")) {
                 if (chip->isVisible() && chip->accessibleName().contains(name))
                     return chip;
             }
@@ -2217,8 +2219,8 @@ private slots:
         // The rest of the parent suffix may elide at different DPI/font sizes.
         QVERIFY2(chips[0]->text().startsWith("1 · L"), qPrintable(chips[0]->text()));
         QVERIFY2(chips[1]->text().startsWith("2 · R"), qPrintable(chips[1]->text()));
-        QCOMPARE(chips[0]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(left));
-        QCOMPARE(chips[1]->accessibleName(), "移除文件：" + QDir::toNativeSeparators(right));
+        QCOMPARE(chips[0]->accessibleName(), "文件选项：" + QDir::toNativeSeparators(left));
+        QCOMPARE(chips[1]->accessibleName(), "文件选项：" + QDir::toNativeSeparators(right));
         AttachmentSourceProbe probe;
         QDesktopServices::setUrlHandler("file", &probe, "record");
         const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
@@ -2238,7 +2240,9 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.text, "keep the text");
         QVERIFY(controller.thread(id)->messages.isEmpty());
         QVERIFY(!QFileInfo::exists(root + "/.orbit-attachments"));
-        QTest::mouseClick(chips[1], Qt::LeftButton);
+        auto *remove = chips[1]->parentWidget()->findChild<QPushButton *>("removeStagedAttachment");
+        QVERIFY(remove);
+        QTest::mouseClick(remove, Qt::LeftButton);
         QCOMPARE(controller.thread(id)->draft.files, QStringList{left});
         QCOMPARE(controller.thread(id)->draft.text, "keep the text");
         QVERIFY(controller.thread(id)->messages.isEmpty());
@@ -2248,7 +2252,7 @@ private slots:
         const auto remaining = frame->findChildren<QPushButton *>("stagedAttachment");
         QCOMPARE(remaining.size(), 1);
         QVERIFY(!remaining[0]->text().contains(" · "));
-        QCOMPARE(remaining[0]->accessibleName(), "移除文件：README.txt");
+        QCOMPARE(remaining[0]->accessibleName(), "文件选项：README.txt");
     }
 
     void attachmentTextPreviewIsLiteralReadOnlyAndBounded()
@@ -2272,14 +2276,27 @@ private slots:
         Profile profile(root + "/profile");
         Controller controller(profile);
         Window window(controller);
+        window.resize(850, 610);
         window.show();
         window.openPath(workspace);
         const auto id = window.currentId();
         controller.setDraft(id, {"review the file", {path}});
         auto *frame = window.findChild<QWidget *>("composerCard");
         QVERIFY(frame);
+        auto *chip = frame->findChild<QPushButton *>("stagedAttachment");
+        auto *remove = frame->findChild<QPushButton *>("removeStagedAttachment");
+        auto *menu = frame->findChild<QMenu *>("attachmentSourceMenu");
         auto *action = frame->findChild<QAction *>("previewAttachmentText");
-        QVERIFY(action);
+        QVERIFY(chip && remove && menu && action);
+        QTRY_VERIFY(chip->isVisible() && remove->isVisible() && !chip->geometry().intersects(remove->geometry()));
+        QTest::mouseClick(chip, Qt::LeftButton);
+        QTRY_VERIFY(menu->isVisible());
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{path}));
+        menu->hide();
+        QTest::keyClick(chip, Qt::Key_Space);
+        QTRY_VERIFY(menu->isVisible());
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{path}));
+        menu->hide();
         action->trigger();
         auto *dialog = window.findChild<QDialog *>("attachmentTextPreviewDialog");
         QVERIFY(dialog && dialog->isVisible());

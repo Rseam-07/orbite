@@ -1038,6 +1038,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     auto *fileGrid = new QGridLayout(files_);
     fileGrid->setContentsMargins(3, 0, 3, 0);
     fileGrid->setSpacing(4);
+    fileGrid->setColumnStretch(4, 1);
     composerLayout->addWidget(files_);
     undoAttachment_ = button("撤销移除附件", composer_);
     undoAttachment_->setObjectName("undoAttachmentRemoval");
@@ -2599,8 +2600,13 @@ void Window::renderFiles(const Draft &draft)
             unavailableFiles_.insert(path);
         const auto kind = stale ? QStringLiteral("失效附件") :
                           info.isDir() ? QStringLiteral("文件夹") : QStringLiteral("文件");
-        auto *chip = button({}, files_);
+        auto *cell = new QWidget(files_);
+        auto *parts = new QHBoxLayout(cell);
+        parts->setContentsMargins(0, 0, 0, 0);
+        parts->setSpacing(2);
+        auto *chip = button({}, cell);
         chip->setObjectName("stagedAttachment");
+        chip->setMinimumWidth(1);
         if (ambiguous) {
             // Keep same-name chips distinct even when parent labels are identical
             // or elided. The tooltip and accessible name carry the full source.
@@ -2621,9 +2627,9 @@ void Window::renderFiles(const Draft &draft)
                 }
             }
             const auto badge = QString::number(++occurrences[key]) + " · ";
-            chip->setText(badge + chip->fontMetrics().elidedText(context, Qt::ElideMiddle, 86) + " ×");
+            chip->setText(badge + chip->fontMetrics().elidedText(context, Qt::ElideMiddle, 72) + " ▾");
         } else {
-            chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 72) + " ×");
+            chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 63) + " ▾");
         }
         if (stale)
             chip->setText("失效 · " + chip->text());
@@ -2632,10 +2638,21 @@ void Window::renderFiles(const Draft &draft)
         setLineIcon(chip, info.isDir() ? Icon::Folder : Icon::Attachment);
         chip->setIconSize({13, 13});
         const auto source = QDir::toNativeSeparators(path);
-        chip->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, ambiguous || stale ? source : name));
-        chip->setToolTip(QStringLiteral("%1：%2\n点击从草稿移除，不删除原件；右键可打开来源目录。")
-                             .arg(kind, source) +
-                         (stale ? QStringLiteral("\n此来源已移动或不可用，可从右键菜单替换。") : QString()));
+        const auto accessibleSource = ambiguous || stale ? source : name;
+        chip->setAccessibleName(QStringLiteral("%1选项：%2").arg(kind, accessibleSource));
+        chip->setToolTip(QStringLiteral("%1：%2\n点击文件名查看附件选项。").arg(kind, source) +
+                         (stale ? QStringLiteral("\n此来源已移动或不可用，可从菜单替换。") : QString()));
+        chip->setMaximumWidth(chip->sizeHint().width());
+        parts->addWidget(chip, 1);
+        auto *remove = button("×", cell);
+        remove->setObjectName("removeStagedAttachment");
+        remove->setProperty("small", true);
+        remove->setProperty("ghost", true);
+        remove->setFixedWidth(23);
+        remove->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, accessibleSource));
+        remove->setToolTip("从草稿移除，不删除原件");
+        parts->addWidget(remove);
+        cell->setMaximumWidth(chip->maximumWidth() + remove->width() + parts->spacing());
         chip->setContextMenuPolicy(Qt::CustomContextMenu);
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
@@ -2708,12 +2725,15 @@ void Window::renderFiles(const Draft &draft)
         sourceMenu->addAction("替换为文件夹…", this, [this, id, path] { replaceAttachment(id, path, true); })
             ->setObjectName("replaceAttachmentFolder");
         sourceMenu->addSeparator();
-        sourceMenu->addAction("从草稿移除", chip, &QPushButton::click);
+        sourceMenu->addAction("从草稿移除", remove, &QPushButton::click);
         connect(chip, &QWidget::customContextMenuRequested, this,
                 [chip, sourceMenu](const QPoint &point) { sourceMenu->popup(chip->mapToGlobal(point)); });
-        layout->addWidget(chip, index / 4, index % 4);
+        connect(chip, &QPushButton::clicked, sourceMenu, [chip, sourceMenu] {
+            sourceMenu->popup(chip->mapToGlobal(QPoint(0, chip->height())));
+        });
+        layout->addWidget(cell, index / 4, index % 4);
         ++index;
-        connect(chip, &QPushButton::clicked, this, [this, id, path] {
+        connect(remove, &QPushButton::clicked, this, [this, id, path] {
             removeDraftAttachments(id, path);
         });
     }

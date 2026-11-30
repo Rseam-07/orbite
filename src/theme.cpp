@@ -255,6 +255,7 @@ void applyTheme(const QString &choice)
         QPushButton[pill="true"], QToolButton[pill="true"] { border-radius: 12px; min-height: 18px; padding: 3px 9px; }
         QPushButton[pill="true"]:checked { border-color: @line@; border-radius: 12px; }
         QPushButton[small="true"] { padding: 2px 7px; min-height: 18px; }
+        QPushButton#removeStagedAttachment { padding: 1px; }
         QPushButton[staleAttachment="true"] { color: @approval@; border-color: @approval@; }
         #sendPrompt { border-radius: 9px; padding: 4px 9px; min-height: 20px; }
         QPushButton#transcriptLatest { background: @raised@; border-color: @line@; border-radius: 11px; padding: 4px 10px; }
