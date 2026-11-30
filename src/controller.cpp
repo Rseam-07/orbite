@@ -207,8 +207,8 @@ void Controller::queueDraft(const QString &id)
 {
     const auto runtime = runtime_.constFind(id);
     if (!threads_.contains(id) || runtime == runtime_.cend() || runtime->phase != Phase::Running ||
-        runtime->cancelPending)
-        return;
+        runtime->cancelPending || !runtime->steering.isEmpty())
+        return; // The draft still contains the in-flight supplement until its acknowledgement.
     auto &thread = threads_[id];
     if (thread.draft.empty() || !thread.queued.empty())
         return;

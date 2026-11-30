@@ -1879,6 +1879,57 @@ private slots:
         QVERIFY(send->isEnabled());
     }
 
+    void aPendingSupplementCannotAlsoBeQueued()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/pending supplement";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *hint = window.findChild<QLabel *>("composerFootnote");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *queue = window.findChild<QPushButton *>("queueDraft");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(editor && hint && send && queue && transcript);
+        controller.setDraft(id, {"activity wait", {}});
+        send->click();
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+        const QString supplement = "Only add me to the current turn";
+        editor->setPlainText(supplement);
+        QVERIFY(send->isEnabled() && queue->isEnabled());
+        send->click();
+        QCOMPARE(controller.runtime(id).steering, supplement);
+        QVERIFY(!send->isEnabled() && !queue->isEnabled() && editor->isEnabled());
+        QCOMPARE(hint->text(), "正在确认补充，可继续编辑草稿");
+        controller.queueDraft(id); // Even a direct action cannot double-send the same draft.
+        QCOMPARE(controller.thread(id)->draft.text, supplement);
+        QVERIFY(controller.thread(id)->queued.empty());
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+
+        const QString later = "A separate message I am still writing";
+        editor->setPlainText(later);
+        QVERIFY(!queue->isEnabled());
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.thread(id)->draft.text, later);
+        QCOMPARE(profile.threads().value(id).draft.text, later);
+        QVERIFY(controller.thread(id)->queued.empty());
+        QTRY_VERIFY(transcript->toPlainText().contains(supplement));
+        QCOMPARE(transcript->toPlainText().count(supplement), 1);
+        QVERIFY(send->isEnabled());
+    }
+
     void composerShortcutExplainsTheActualAction()
     {
         QTemporaryDir temp;

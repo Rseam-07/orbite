@@ -2075,8 +2075,9 @@ void Window::syncThread()
     connect_->setMinimumWidth(connect_->sizeHint().width() + 4);
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");
-    const bool canQueue = editable && running && !run.cancelPending && !thread->draft.empty() &&
-                          thread->queued.empty() && !run.queueInFlight;
+    const bool steeringPending = running && !run.steering.isEmpty();
+    const bool canQueue = editable && running && !run.cancelPending && !steeringPending &&
+                          !thread->draft.empty() && thread->queued.empty() && !run.queueInFlight;
     const bool canSteer = running && !run.cancelPending && run.client && run.client->canSteer() &&
                           thread->draft.files.isEmpty() && !thread->draft.text.trimmed().isEmpty();
     const bool canSend = editable && !waiting && run.phase != Phase::NeedAuth &&
@@ -2094,6 +2095,8 @@ void Window::syncThread()
             hint = submitKeyLabel_ + (running ? "  补充到当前轮" : "  发送");
         else if (running && run.cancelPending)
             hint = "正在停止，草稿不会发送";
+        else if (steeringPending)
+            hint = "正在确认补充，可继续编辑草稿";
         else if (canQueue)
             hint = "用「排队」发到下一轮";
         else if (run.phase == Phase::NeedAuth)
