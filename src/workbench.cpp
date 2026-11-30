@@ -180,7 +180,7 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
     heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
     heading_->setColumnStretch(0, 1);
-    layout->addLayout(heading);
+    layout->addLayout(heading_);
     layout->addSpacing(8);
 
     projectTitle_ = label("项目", "sectionTitle", content);
