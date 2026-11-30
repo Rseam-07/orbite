@@ -2652,6 +2652,80 @@ private slots:
         QCOMPARE(controller.thread(id)->messages.size(), 2);
     }
 
+    void takingBackQueueWithAnotherDraftPausesIt_data()
+    {
+        QTest::addColumn<bool>("atCompletion");
+        QTest::newRow("while-running") << false;
+        QTest::newRow("as-reply-completes") << true;
+    }
+
+    void takingBackQueueWithAnotherDraftPausesIt()
+    {
+        QFETCH(bool, atCompletion);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/queue-withdrawal";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        bool withdrew = false;
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *restore = window.findChild<QPushButton *>("restoreQueuedDraft");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(restore && transcript);
+        controller.setDraft(id, {"wait for queue release fixture", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("fixture queue gate ready"), 6000);
+        controller.setDraft(id, {"queued fixture draft", {}});
+        controller.queueDraft(id);
+        QVERIFY(controller.runtime(id).autoRunQueued);
+        controller.setDraft(id, {"different fixture draft", {}});
+        QCOMPARE(restore->text(), "暂停排队");
+        QSignalSpy notices(&controller, &Controller::statusMessage);
+        const auto withdraw = [&] {
+            withdrew = true;
+            restore->click();
+        };
+        if (atCompletion) {
+            connect(&controller, &Controller::threadChanged, &window, [&](const QString &changed) {
+                if (changed == id && !withdrew && controller.runtime(id).phase == Phase::Ready)
+                    withdraw();
+            });
+        } else {
+            withdraw();
+        }
+        QFile release(workspace + "/fixture-release");
+        QVERIFY(release.open(QIODevice::WriteOnly));
+        release.close();
+        QTRY_VERIFY_WITH_TIMEOUT(withdrew && controller.runtime(id).phase == Phase::Ready, 6000);
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+        QCOMPARE(restore->text(), "取回草稿");
+        QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
+            return args.value(0).toString().contains("两条草稿均保留");
+        }));
+        QTest::qWait(250);
+        QCOMPARE(controller.runtime(id).phase, Phase::Ready);
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(controller.thread(id)->queued.text, "queued fixture draft");
+        QCOMPARE(controller.thread(id)->draft.text, "different fixture draft");
+        QCOMPARE(profile.threads().value(id).queued.text, "queued fixture draft");
+        QCOMPARE(profile.threads().value(id).draft.text, "different fixture draft");
+        controller.setDraft(id, {});
+        restore->click();
+        QCOMPARE(profile.threads().value(id).draft.text, "queued fixture draft");
+        QVERIFY(profile.threads().value(id).queued.empty());
+    }
+
     void stoppingDisablesFollowupsEvenIfTheEngineCompletesNormally()
     {
         QTemporaryDir temp;

@@ -1118,6 +1118,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     queuedText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     runQueued_ = button("运行排队消息", queuedCard_);
     restoreQueued_ = button("取回草稿", queuedCard_);
+    restoreQueued_->setObjectName("restoreQueuedDraft");
     queued->addWidget(queuedText_, 1);
     queued->addWidget(restoreQueued_);
     queued->addWidget(runQueued_);
@@ -2205,6 +2206,9 @@ void Window::syncThread()
                                               queuedLabel.isEmpty() ? "附件消息" : queuedLabel));
     queuedText_->setToolTip(thread->queued.text);
     runQueued_->setEnabled(!run.busy() && run.phase != Phase::NeedAuth);
+    restoreQueued_->setText(run.autoRunQueued && !thread->draft.empty() ? "暂停排队" : "取回草稿");
+    restoreQueued_->setToolTip(thread->draft.empty() ? "把排队消息移回编辑框" :
+                               "保留编辑框草稿和排队消息，不会自动发送");
     restoreQueued_->setEnabled(run.source != SendSource::Queue && !run.queueInFlight);
     paintApprovals(run);
     if (reviewId_ != current_) {

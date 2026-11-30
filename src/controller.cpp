@@ -236,11 +236,16 @@ void Controller::restoreQueue(const QString &id)
     auto &thread = threads_[id];
     if (thread.queued.empty())
         return;
-    if (!thread.draft.empty())
-        throw Failure("请先发送或清空编辑框，再取回排队消息。");
-    // A request to take back a queue item also withdraws automatic execution,
-    // even if storage prevents moving the content back immediately.
-    runtime_[id].autoRunQueued = false;
+    // Withdraw automatic execution even if the editor is occupied, a write
+    // fails, or this turn's follow-up is already headed for the event loop.
+    auto &run = runtime_[id];
+    run.autoRunQueued = false;
+    ++run.queueWithdrawal;
+    if (!thread.draft.empty()) {
+        emit threadChanged(id);
+        emit statusMessage("已暂停排队消息，两条草稿均保留。编辑框空出后可取回。");
+        return;
+    }
     thread.draft = std::exchange(thread.queued, {});
     if (!saveNow(id, false)) {
         thread.queued = std::exchange(thread.draft, {});
@@ -895,6 +900,7 @@ void Controller::endTurn(const QString &id, const QString &reason, const QString
     const bool next = error.isEmpty() && reason == "end_turn" && !run.cancelPending &&
                       run.autoRunQueued && !thread.queued.empty();
     const QPointer<AcpClient> readyClient = run.client;
+    const auto queueWithdrawal = run.queueWithdrawal;
     run.autoRunQueued = false;
     run.phase = Phase::Ready;
     run.replyIndex = -1;
@@ -914,10 +920,11 @@ void Controller::endTurn(const QString &id, const QString &reason, const QString
     emit transcriptChanged(id);
     if (next && !shuttingDown_) {
         const Draft expected = thread.queued;
-        QTimer::singleShot(0, this, [this, id, expected, readyClient] {
+        QTimer::singleShot(0, this, [this, id, expected, readyClient, queueWithdrawal] {
             const auto &current = runtime_.value(id);
             if (!shuttingDown_ && readyClient && current.client == readyClient && current.phase == Phase::Ready &&
-                threads_.contains(id) && sameDraft(threads_[id].queued, expected))
+                current.queueWithdrawal == queueWithdrawal && threads_.contains(id) &&
+                sameDraft(threads_[id].queued, expected))
                 send(id, SendSource::Queue);
         });
     }

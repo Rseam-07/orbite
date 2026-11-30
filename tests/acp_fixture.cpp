@@ -260,6 +260,14 @@ int main(int argc, char **argv)
                 if (waitActivity)
                     update(session, {{"sessionUpdate", "tool_call_update"}, {"toolCallId", "later"},
                                      {"status", "completed"}});
+            } else if (text == "wait for queue release fixture") {
+                say(session, "fixture queue gate ready");
+                const auto release = cwd + "/fixture-release";
+                for (int i = 0; i < 400 && !QFileInfo::exists(release); ++i)
+                    QThread::msleep(15);
+                if (!QFileInfo::exists(release))
+                    return 22;
+                result(id, {{"stopReason", "end_turn"}});
             } else if (text == "activity first") {
                 update(session, {{"sessionUpdate", "tool_call"}, {"toolCallId", "earlier"},
                                  {"title", "Earlier fixture tool"}, {"status", "completed"}});
