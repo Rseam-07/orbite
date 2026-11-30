@@ -1921,13 +1921,17 @@ private slots:
         const QString later = "A separate message I am still writing";
         editor->setPlainText(later);
         QVERIFY(!queue->isEnabled());
-        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).steering.isEmpty(), 6000);
+        QCOMPARE(controller.runtime(id).phase, Phase::Running);
         QCOMPARE(controller.thread(id)->draft.text, later);
         QCOMPARE(profile.threads().value(id).draft.text, later);
         QVERIFY(controller.thread(id)->queued.empty());
         QTRY_VERIFY(transcript->toPlainText().contains(supplement));
         QCOMPARE(transcript->toPlainText().count(supplement), 1);
-        QVERIFY(send->isEnabled());
+        QVERIFY(send->isEnabled() && queue->isEnabled());
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(profile.threads().value(id).draft.text, later);
     }
 
     void composerShortcutExplainsTheActualAction()
