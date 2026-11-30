@@ -175,6 +175,14 @@ int main(int argc, char **argv)
             const auto page = params.contains("cursor") ? QString("two") : QString("one");
             QJsonObject value{{"sessions", QJsonArray{QJsonObject{{"sessionId", page}, {"title", "测试会话 " + page}, {"cwd", cwd},
                                                                   {"updatedAt", "2026-11-26T00:00:00Z"}}}}};
+            if (projectName == "import-history-request" && page == "one") {
+                QThread::msleep(225);
+                auto rows = value.value("sessions").toArray();
+                rows.append(rows.first());
+                rows.append(QJsonObject{{"sessionId", "foreign"}, {"title", "Foreign project"}, {"cwd", cwd + "/other"}});
+                rows.append(QJsonObject{{"sessionId", ""}, {"title", "Missing ID"}, {"cwd", cwd}});
+                value.insert("sessions", rows);
+            }
             if (page == "one")
                 value.insert("nextCursor", "page-2");
             result(id, value);

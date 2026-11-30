@@ -683,6 +683,92 @@ private slots:
         QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
     }
 
+    void remoteImportRemembersTheRequestingProjectAcrossNavigation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto a = root + "/first/import-history-request";
+        const auto b = root + "/second/import-history-request";
+        QVERIFY(QDir().mkpath(a));
+        QVERIFY(QDir().mkpath(b));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        profile.setSetting("reduceMotion", "true");
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(a);
+        const auto idA = window.currentId();
+        QVERIFY(controller.thread(idA));
+        const auto projectA = controller.thread(idA)->project;
+
+        auto *importAction = window.findChild<QAction *>("importAntigravitySessions");
+        QVERIFY(importAction);
+        bool examined = false;
+        auto *poll = new QTimer(&window);
+        poll->setInterval(15);
+        connect(poll, &QTimer::timeout, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("remoteImportDialog");
+            if (!dialog || !dialog->isVisible())
+                return;
+            poll->stop();
+            const auto rejectOnFailure = qScopeGuard([&] {
+                if (dialog->isVisible())
+                    dialog->reject();
+            });
+            auto *target = dialog->findChild<QLabel *>("remoteImportDestination");
+            auto *pathLabel = dialog->findChild<QLabel *>("remoteImportPath");
+            auto *list = dialog->findChild<QListWidget *>("remoteImportSessions");
+            auto *confirm = dialog->findChild<QPushButton *>("remoteImportConfirm");
+            QVERIFY(target && pathLabel && list && confirm);
+            QVERIFY(target->text().contains("import-history-request"));
+            QCOMPARE(pathLabel->text(), QDir::toNativeSeparators(a));
+            QCOMPARE(pathLabel->toolTip(), pathLabel->text());
+            QVERIFY(pathLabel->text() != QDir::toNativeSeparators(b));
+            QCOMPARE(list->count(), 2);
+            QVERIFY(list->selectedItems().isEmpty() && !confirm->isEnabled());
+            list->item(0)->setSelected(true);
+            QCOMPARE(confirm->text(), QString("导入 1 项"));
+            list->item(1)->setSelected(true);
+            QCOMPARE(confirm->text(), QString("导入 2 项"));
+            list->clearSelection();
+            QVERIFY(!confirm->isEnabled());
+            QVERIFY(dialog->isVisible());
+            list->item(1)->setSelected(true);
+            QVERIFY(confirm->isEnabled());
+            examined = true;
+            confirm->click();
+        });
+        poll->start();
+        importAction->trigger();
+        window.openPath(b);
+        const auto idB = window.currentId();
+        QVERIFY(idA != idB);
+        controller.setDraft(idB, {"unsent in the other project", {}});
+        QTRY_VERIFY_WITH_TIMEOUT(examined, 6000);
+        QCOMPARE(window.currentId(), idB);
+        QCOMPARE(controller.thread(idB)->draft.text, QString("unsent in the other project"));
+        QCOMPARE(controller.threads().size(), 3);
+
+        QString imported;
+        for (const auto &thread : controller.threads()) {
+            if (thread.remote.isEmpty())
+                continue;
+            QCOMPARE(thread.project, projectA);
+            QCOMPARE(thread.remote, QString("two"));
+            QVERIFY(thread.messages.isEmpty() && thread.draft.empty());
+            QCOMPARE(controller.runtime(thread.id).phase, Phase::Offline);
+            imported = thread.id;
+        }
+        QVERIFY(!imported.isEmpty());
+        QCOMPARE(profile.threads().value(imported).remote, QString("two"));
+        QVERIFY(profile.threads().value(imported).messages.isEmpty());
+    }
+
     void workbenchFolderDropOpensProjectWithoutSending()
     {
         QTemporaryDir temp;

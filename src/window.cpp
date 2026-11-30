@@ -1276,7 +1276,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
             return info("请先选择项目。");
         info("正在读取该项目的 Antigravity 会话…");
         controller_.listRemote(project_);
-    });
+    })->setObjectName("importAntigravitySessions");
     fileMenu->addAction("导入 Orbite 0.7 资料…", this, &Window::importLegacy);
     auto *viewMenu = menuBar()->addMenu("视图");
     viewMenu->addAction("工作台", QKeySequence(Qt::CTRL | Qt::Key_1), this, &Window::showHome);
@@ -3336,36 +3336,66 @@ void Window::showExtension()
 
 void Window::showRemote(const QString &project, const QList<RemoteThread> &rows)
 {
+    const auto destination = controller_.projects().value(project);
+    if (destination.root.isEmpty())
+        return;
+    const auto name = projectName(destination);
     QSet<QString> imported;
     for (const auto &thread : controller_.threads()) {
         if (thread.project == project)
             imported.insert(thread.remote);
     }
-    QDialog dialog(this);
-    dialog.setWindowTitle("导入 Antigravity 会话");
-    dialog.resize(560, 400);
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(label("选择要导入的会话。正文将在恢复会话时读取。", "caption", &dialog));
-    auto *sessions = new QListWidget(&dialog);
-    sessions->setSelectionMode(QAbstractItemView::ExtendedSelection);
     QList<RemoteThread> available;
     for (const auto &session : rows) {
-        if (imported.contains(session.id))
+        if (session.id.isEmpty() || session.root != destination.root || imported.contains(session.id))
             continue;
         imported.insert(session.id);
-        const auto title = session.title.isEmpty() ? "未命名会话" : session.title;
-        auto *item = new QListWidgetItem(title + "  ·  " + session.updated.toLocalTime().toString("yyyy-MM-dd HH:mm"), sessions);
-        item->setData(Qt::UserRole, available.size());
-        item->setToolTip(session.id);
         available << session;
     }
     if (available.isEmpty()) {
-        info("这个项目没有尚未导入的 Antigravity 会话。");
+        info(QString("项目「%1」没有尚未导入的 Antigravity 会话。").arg(name));
         return;
+    }
+
+    QDialog dialog(this);
+    dialog.setObjectName("remoteImportDialog");
+    dialog.setWindowTitle("导入 Antigravity 会话");
+    dialog.resize(560, 400);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *target = new ElidedLabel(QString("导入到：%1").arg(name), &dialog);
+    target->setObjectName("remoteImportDestination");
+    layout->addWidget(target);
+    const auto fullPath = QDir::toNativeSeparators(destination.root);
+    auto *path = new ElidedLabel(fullPath, &dialog);
+    path->setObjectName("remoteImportPath");
+    path->setAccessibleName(fullPath);
+    path->setToolTip(fullPath);
+    layout->addWidget(path);
+    layout->addWidget(label("选择要导入的会话。连接该会话前不会读取正文。", "caption", &dialog));
+
+    auto *sessions = new QListWidget(&dialog);
+    sessions->setObjectName("remoteImportSessions");
+    sessions->setAccessibleName("可导入的会话");
+    sessions->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    for (qsizetype i = 0; i < available.size(); ++i) {
+        const auto &session = available.at(i);
+        const auto title = session.title.trimmed().isEmpty() ? QString("未命名会话") : session.title;
+        const auto date = session.updated.isValid()
+            ? QString("  ·  %1").arg(session.updated.toLocalTime().toString("yyyy-MM-dd HH:mm")) : QString();
+        auto *item = new QListWidgetItem(title + date, sessions);
+        item->setData(Qt::UserRole, i);
     }
     layout->addWidget(sessions, 1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Ok)->setText("导入");
+    auto *commit = buttons->button(QDialogButtonBox::Ok);
+    commit->setObjectName("remoteImportConfirm");
+    const auto updateCount = [sessions, commit] {
+        const auto count = sessions->selectedItems().size();
+        commit->setEnabled(count > 0);
+        commit->setText(count ? QString("导入 %1 项").arg(count) : QString("导入"));
+    };
+    connect(sessions, &QListWidget::itemSelectionChanged, &dialog, updateCount);
+    updateCount();
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
@@ -3373,10 +3403,12 @@ void Window::showRemote(const QString &project, const QList<RemoteThread> &rows)
         return;
     QList<RemoteThread> selected;
     for (const auto *item : sessions->selectedItems())
-        selected << available[item->data(Qt::UserRole).toLongLong()];
+        selected << available.at(item->data(Qt::UserRole).toLongLong());
+    if (selected.isEmpty())
+        return;
     action([&] {
         const auto count = controller_.importRemote(project, selected);
-        info(QString("已导入 %1 个会话。").arg(count));
+        info(QString("已导入 %1 个会话到「%2」。").arg(count).arg(name));
     });
 }
 
