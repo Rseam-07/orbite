@@ -374,16 +374,48 @@ jobs:
           # The profile uses QSQLITE exclusively; keep the platform and SQLite plugins.
           & (Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe') --release --no-translations --no-compiler-runtime --no-system-d3d-compiler --exclude-plugins 'qsqlmimer,qsqlodbc,qsqlpsql' $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Bundle the official x64 installer from the VS 2022 Redist tree.
+          # Do not infer availability from the runner's preinstalled runtime,
+          # copy DLLs from System32, or install anything on the runner.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'Could not locate the Visual Studio 2022 C++ build tools.' }
+          $msvcRedist = Join-Path $vs 'VC/Redist/MSVC'
+          $redist = Join-Path $msvcRedist 'v143/vc_redist.x64.exe'
+          if (-not (Test-Path -LiteralPath $redist -PathType Leaf)) {
+            $redist = Get-ChildItem -LiteralPath $msvcRedist -Directory -ErrorAction Stop |
+              Where-Object { $_.Name -match '^14\.\d+\.\d+$' } |
+              Sort-Object { [version]$_.Name } -Descending |
+              ForEach-Object { Join-Path $_.FullName 'vc_redist.x64.exe' } |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+              Select-Object -First 1
+          }
+          if (-not $redist) { throw 'No official x64 runtime installer in the Visual Studio 2022 Redist tree.' }
+          $stageRedist = Join-Path (Split-Path $exe) 'vc_redist.x64.exe'
+          Copy-Item -LiteralPath $redist -Destination $stageRedist -ErrorAction Stop
           $zip = Join-Path $work 'Orbite-0.8.0-beta.2-windows-x64.zip'
           Compress-Archive -Path (Join-Path $work 'stage/*') -DestinationPath $zip
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'extracted')
-          foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'JPEG-NOTICE.txt', 'README-FIRST.txt') {
+          foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'JPEG-NOTICE.txt', 'README-FIRST.txt', 'vc_redist.x64.exe') {
             if (-not (Test-Path -LiteralPath (Join-Path $work "extracted/$file") -PathType Leaf)) { throw "Package is missing $file" }
           }
           $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
           Write-Output "Windows QA ZIP SHA-256: $sha"
           "$sha  $(Split-Path -Leaf $zip)" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
           $extracted = Join-Path $work 'extracted'
+          $extractedRedist = Join-Path $extracted 'vc_redist.x64.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $extractedRedist
+          if ($signature.Status -ne 'Valid' -or
+              $signature.SignerCertificate.GetNameInfo(
+                  [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false
+              ) -cne 'Microsoft Corporation') {
+            throw "Bundled VC++ x64 runtime installer is not validly signed by Microsoft: $($signature.Status)"
+          }
+          $runtimeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $extractedRedist).Hash
+          if ($runtimeHash -cne (Get-FileHash -Algorithm SHA256 -LiteralPath $redist).Hash) {
+            throw 'Bundled VC++ runtime installer differs from the Visual Studio original.'
+          }
+          Write-Output "Verified official Windows x64 VC++ runtime installer (SHA-256 $runtimeHash)."
           foreach ($plugin in 'qsqlmimer.dll', 'qsqlodbc.dll', 'qsqlpsql.dll') {
             if (Test-Path -LiteralPath (Join-Path $extracted "sqldrivers/$plugin")) { throw "Unexpected SQL driver in ZIP: $plugin" }
           }
