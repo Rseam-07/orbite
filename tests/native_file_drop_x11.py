@@ -87,14 +87,16 @@ def drag(source, target):
         run("xdotool", "mouseup", "1")
 
 
-def read_thread(db):
+def read_project_threads(db):
     if not db.is_file():
         return None
     with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=0.2)) as connection:
-        threads = connection.execute("SELECT data FROM threads").fetchall()
-    if len(threads) != 1:
-        return None
-    return json.loads(threads[0][0])
+        projects = connection.execute("SELECT root FROM projects").fetchall()
+        rows = connection.execute(
+            "SELECT threads.id, projects.root, threads.data FROM threads "
+            "LEFT JOIN projects ON threads.project = projects.id"
+        ).fetchall()
+    return projects, [(thread_id, root, json.loads(data)) for thread_id, root, data in rows]
 
 
 def main(package, root):
@@ -102,7 +104,9 @@ def main(package, root):
     file_source.mkdir()
     folder_source = root / "Native folder fixture"
     folder_source.mkdir()
-    project = root / "Synthetic project"
+    project_source = root / "Native project fixture"
+    project_source.mkdir()
+    project = project_source / "项目 [QA]"
     project.mkdir()
     file = file_source / "说明 [QA].txt"
     folder = folder_source / "测试 文件夹"
@@ -125,13 +129,38 @@ def main(package, root):
             "QT_QPA_PLATFORM", "QT_SCALE_FACTOR", "QT_LINUX_ACCESSIBILITY_ALWAYS_ON",
         ) if key in os.environ}
         app_env["PATH"] = "/usr/bin:/bin"
-        processes.append(subprocess.Popen([package, "--profile", profile, project], env=app_env))
+        app_env["HOME"] = str(root)
+        processes.append(subprocess.Popen([package, "--profile", profile], env=app_env))
         app = wait_for("Orbite window", lambda: window_id("^Orbite$"))
         set_geometry(app, 440, 30, 1100, 870)
-        processes.append(subprocess.Popen(["thunar", file_source]))
-        browser = wait_for("Thunar file-manager window", lambda: window_id(file_source.name))
+        wait_for("empty Orbite Workbench", lambda: point("拖入文件夹以打开项目"))
+        wait_for("empty synthetic profile", lambda: read_project_threads(db) == ([], []))
+        processes.append(subprocess.Popen(["thunar", project_source]))
+        browser = wait_for("Thunar file-manager window", lambda: window_id(project_source.name))
         set_geometry(browser, 0, 0, 410, 670)
 
+        origin = wait_for("visible Thunar project folder", lambda: point(project.name))
+        # Drop well inside the Workbench scroll body, not on its heading/hint.
+        destination = (1120, 590)
+        print(f"Native project drop {project.name}: {origin} -> {destination}", flush=True)
+        drag(origin, destination)
+
+        def matching_thread(text="", files=None, expected_id=None):
+            state = read_project_threads(db)
+            canonical_project = str(project.resolve())
+            if not state or state[0] != [(canonical_project,)] or len(state[1]) != 1:
+                return None
+            thread_id, project_root, thread = state[1][0]
+            if project_root != canonical_project or (expected_id is not None and thread_id != expected_id):
+                return None
+            draft = {"text": text, "files": [] if files is None else files}
+            if thread["draft"] == draft and thread["messages"] == [] and thread["remote"] == "":
+                return thread_id
+            return None
+
+        thread_id = wait_for("one new offline session at the dropped project root", matching_thread)
+        assert project.is_dir(), "The native project drag moved the original folder."
+        print("Thunar Xdnd: local folder opened as a project without sending or staging it.", flush=True)
         composer = wait_for("accessible Orbite composer", lambda: point("消息输入"))
         run("xdotool", "windowfocus", "--sync", app)
         mouse(composer)
@@ -139,8 +168,7 @@ def main(package, root):
         expected = []
 
         def matches():
-            thread = read_thread(db)
-            return thread and thread["draft"] == {"text": message, "files": expected} and thread["messages"] == []
+            return matching_thread(message, expected, thread_id)
 
         wait_for("typed local draft before dragging", matches)
         for item in (file, folder, file):
@@ -171,7 +199,7 @@ def main(package, root):
         print("Visible X11 windows:", subprocess.run(
             ["xwininfo", "-root", "-tree"], capture_output=True, text=True, timeout=5
         ).stdout[-4000:], file=sys.stderr)
-        print("Synthetic thread:", read_thread(db), file=sys.stderr)
+        print("Synthetic project state:", read_project_threads(db), file=sys.stderr)
         for app in pyatspi.Registry.getDesktop(0):
             if app.name.casefold() == "thunar":
                 labels = [(item.getRoleName(), item.name) for item in accessibles(app)

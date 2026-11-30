@@ -280,7 +280,7 @@ jobs:
               "orbite-qa-$target" bash /input/ubuntu-runtime-smoke.sh "$probe" "$expected"
           done
 
-      - name: Drag a file and folder from the native file manager
+      - name: Open a project and stage attachments from the native file manager
         timeout-minutes: 2
         run: |
           profile_root="$(mktemp -d)"
