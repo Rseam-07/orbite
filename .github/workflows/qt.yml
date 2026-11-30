@@ -38,7 +38,11 @@ jobs:
         run: scripts/package-macos.sh "$QT_ROOT_DIR" build dist
       - name: Mount and launch the packaged app without Qt SDK paths
         timeout-minutes: 4
-        run: python3 tests/macos-package-smoke.py dist "${{ matrix.arch }}"
+        run: |
+          python3 -B -m unittest discover -s tests -p test_macos_bundle_metadata.py
+          minimum_macos="$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[^=]*=//p' build/CMakeCache.txt)"
+          test -n "$minimum_macos"
+          python3 -B tests/macos-package-smoke.py dist "${{ matrix.arch }}" --minimum-macos "$minimum_macos"
       - uses: actions/upload-artifact@v4
         with:
           name: Orbite-0.8.0-beta.2-macOS-${{ matrix.arch }}

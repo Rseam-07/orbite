@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import time
 
+from macos_bundle_metadata import verify_mounted_macos_floor
+
 
 def phase(message):
     print(message, flush=True)
@@ -76,6 +78,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dist", type=Path)
     parser.add_argument("arch", choices=("arm64", "x86_64"))
+    parser.add_argument("--minimum-macos", required=True, help="Expected deployment floor from this build")
     args = parser.parse_args()
     if platform.system() != "Darwin" or platform.machine() != args.arch:
         raise RuntimeError(f"Expected native macOS {args.arch}, got {platform.system()} {platform.machine()}")
@@ -109,6 +112,10 @@ def main():
             raise RuntimeError(f"Expected only {args.arch}, got {slices}")
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
                        check=True, timeout=30)
+        phase(f"Check selected-slice minimum OS metadata against macOS {args.minimum_macos}")
+        count = verify_mounted_macos_floor(app, args.arch, args.minimum_macos)
+        phase(f"Metadata only: {count} installed images do not exceed macOS {args.minimum_macos}")
+        phase(f"Runtime smoke uses native macOS {platform.mac_ver()[0]} ({args.arch}), not the deployment floor")
         check_startup(executable, scratch)
     finally:
         # A failed or timed-out attach can still leave a mounted volume. Never remove it recursively.
