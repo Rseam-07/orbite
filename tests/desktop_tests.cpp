@@ -4007,9 +4007,16 @@ private slots:
         if (originCollapsed)
             toggle->click();
         QCOMPARE(replacement->isVisible(), !originCollapsed);
+        const QPointer<QDialog> preview(dialog);
         QTest::keyClick(dialog, Qt::Key_Escape);
-        QTRY_COMPARE(QApplication::focusWidget(),
-                     static_cast<QWidget *>(originCollapsed ? toggle : replacement));
+        QTRY_VERIFY(!preview || !preview->isVisible());
+        auto *expectedFocus = static_cast<QWidget *>(originCollapsed ? toggle : replacement);
+        // The offscreen platform may leave no active top-level widget when the
+        // modal closes. First verify the app chose the right focus target.
+        QTRY_COMPARE(window.focusWidget(), expectedFocus);
+        if (!window.isActiveWindow() && QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        QTRY_COMPARE(QApplication::focusWidget(), expectedFocus);
         QCOMPARE(controller.thread(id)->draft.files, paths);
         QCOMPARE(controller.thread(id)->draft.text, "keep the draft");
         QVERIFY(controller.thread(id)->messages.isEmpty());
