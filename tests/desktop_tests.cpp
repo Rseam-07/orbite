@@ -739,7 +739,9 @@ private slots:
         controller.connectThread("login");
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime("login").phase, Phase::NeedAuth, 6000);
         QTRY_COMPARE(textFor("login"), "待登录");
-        QCOMPARE(textFor("other"), "有草稿");
+        // The focused row is shown immediately on refresh; its unfocused
+        // sibling can still be awaiting its deferred layout/show event.
+        QTRY_COMPARE(textFor("other"), "有草稿");
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(row("login")));
         QVERIFY(row("login")->accessibleName().contains("待登录"));
         QVERIFY(row("login")->accessibleDescription().contains("2001年1月2日 12:00"));
