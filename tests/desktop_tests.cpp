@@ -4089,6 +4089,8 @@ private slots:
                            {QString("assistant"), QString("可以先区分会议记录、素材和最终交付件，再对照缺失文件。"), {}, {}}};
         profile.save(recent);
         Controller controller(profile);
+        // Capture the settled composer, not the Workbench-to-session overlay.
+        controller.setSetting("reduceMotion", "true");
         applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
         window.resize(850, 630);
@@ -4108,8 +4110,9 @@ private slots:
         controller.setDraft(id, {"保留这段未发送的草稿", staged});
         auto *toggle = window.findChild<QPushButton *>("attachmentTrayToggle");
         auto *transcript = window.findChild<QWidget *>("transcript");
-        QVERIFY(toggle && transcript);
-        QTRY_VERIFY(transcript->isVisible() && transcript->height() > 0);
+        const auto *flip = window.findChild<QWidget *>("pageFlip");
+        QVERIFY(toggle && transcript && flip);
+        QTRY_VERIFY(transcript->isVisible() && transcript->height() > 0 && !flip->isVisible());
         const auto visible = [&window] {
             const auto chips = window.findChildren<QPushButton *>("stagedAttachment");
             return std::count_if(chips.cbegin(), chips.cend(), [](auto *chip) { return chip->isVisible(); });
