@@ -128,9 +128,10 @@ private:
 // Render two bounded snapshots, not two live widget hierarchies per frame.
 class PageFlip : public QWidget {
 public:
-    explicit PageFlip(QWidget *parent) : QWidget(parent)
+    explicit PageFlip(QWidget *parent) : QWidget(parent), timeline_(this)
     {
         setObjectName("pageFlip");
+        timeline_.setObjectName("pageFlipTimeline");
         parent->installEventFilter(this);
         setAttribute(Qt::WA_TransparentForMouseEvents);
         setAttribute(Qt::WA_OpaquePaintEvent);
@@ -138,7 +139,8 @@ public:
         timeline_.setStartValue(0.0);
         timeline_.setEndValue(1.0);
         timeline_.setDuration(180);
-        timeline_.setEasingCurve(QEasingCurve::InOutCubic);
+        // Keep the angular jump at the face swap smaller without adding frames or wait time.
+        timeline_.setEasingCurve(QEasingCurve::InOutSine);
         connect(&timeline_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
             progress_ = value.toReal();
             update();
@@ -192,16 +194,27 @@ protected:
         const auto &face = incoming ? to_ : from_;
         // Switch faces at the edge of the same rotating plane, with no mirrored text.
         const qreal angle = direction_ * (progress_ - (incoming ? 1.0 : 0.0)) * 180.0;
-        if (face.isNull() || qAbs(angle) >= 89.7)
+        if (face.isNull())
             return;
-        const QPointF center(width() * 0.5, height() * 0.5);
-        QTransform projection;
-        projection.translate(center.x(), center.y());
-        projection.rotate(angle, Qt::YAxis, qMax(1, width() * 2));
-        projection.translate(-center.x(), -center.y());
-        paint.setTransform(projection);
-        paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        paint.drawPixmap(QRectF(rect()), face, QRectF(face.rect()));
+        const qreal turn = qAbs(angle);
+        if (turn < 89.7) {
+            const QPointF center(width() * 0.5, height() * 0.5);
+            QTransform projection;
+            projection.translate(center.x(), center.y());
+            projection.rotate(angle, Qt::YAxis, qMax(1, width() * 2));
+            projection.translate(-center.x(), -center.y());
+            paint.setTransform(projection);
+            paint.setRenderHint(QPainter::SmoothPixmapTransform);
+            paint.drawPixmap(QRectF(rect()), face, QRectF(face.rect()));
+            paint.resetTransform();
+        }
+        // Give the plane a narrow visible edge through the singular projection,
+        // rather than flashing an empty surface as the two faces trade places.
+        if (turn > 84.0) {
+            auto edge = palette().color(QPalette::WindowText);
+            edge.setAlphaF(0.34 * (turn - 84.0) / 6.0);
+            paint.fillRect(QRect(width() / 2 - 1, 0, 2, height()), edge);
+        }
     }
 
 private:

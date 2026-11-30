@@ -49,6 +49,7 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QUuid>
+#include <QVariantAnimation>
 #include <QtTest>
 #include <algorithm>
 
@@ -1131,6 +1132,37 @@ private slots:
         probe.report("reverse");
         QVERIFY2(probe.paints.size() >= 2, "No intermediate frames were painted.");
         QCOMPARE(controller.thread(id)->draft.text, "unsent draft");
+
+        auto *timeline = flip->findChild<QVariantAnimation *>("pageFlipTimeline");
+        QVERIFY(timeline);
+        const auto checkEdge = [&] {
+            QVERIFY(flip->isVisible());
+            QCOMPARE(timeline->state(), QAbstractAnimation::Running);
+            timeline->pause();
+            const int centerTime = timeline->duration() / 2;
+            const auto bg = flip->palette().color(QPalette::Window);
+            for (const int offset : {-1, 0, 1}) {
+                timeline->setCurrentTime(centerTime + offset);
+                QImage frame(flip->size(), QImage::Format_RGB32);
+                flip->render(&frame);
+                const int x = frame.width() / 2, y = frame.height() / 2;
+                QCOMPARE(frame.pixelColor(8, y), bg);
+                QCOMPARE(frame.pixelColor(frame.width() - 9, y), bg);
+                QVERIFY2(frame.pixelColor(x, y) != bg, "The rotating edge disappeared.");
+                if (!offset) {
+                    QCOMPARE(frame.pixelColor(x - 2, y), bg);
+                    QCOMPARE(frame.pixelColor(x + 1, y), bg);
+                }
+            }
+            timeline->resume();
+            QTRY_VERIFY_WITH_TIMEOUT(!flip->isVisible(), 1200);
+        };
+        window.openPath(root);
+        checkEdge();
+        if (QTest::currentTestFailed())
+            return;
+        QTest::mouseClick(home, Qt::LeftButton);
+        checkEdge();
     }
 
     void workbenchFlipMeasuresHiDpiAndSidebarBudgetOnX11()
