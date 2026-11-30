@@ -344,6 +344,40 @@ private slots:
         QVERIFY(readPatch(sub, children.files.first()).contains("+nested change"));
     }
 
+    void historyReplayPreservesTextAndReportsOmissions()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        for (const QString remote : {"ordinary-history", "mixed-history", "image-only", "long-history"}) {
+            AcpClient client(fixture(), tmp.path());
+            QList<Message> replay;
+            connect(&client, &AcpClient::connected, &client, [&](const auto &, const auto &history) { replay = history; });
+            client.open(remote, true);
+            QTRY_VERIFY_WITH_TIMEOUT(client.ready(), 10000);
+            if (remote == "ordinary-history") {
+                QCOMPARE(replay.size(), 2);
+                QCOMPARE(replay.last().text, "旧回复");
+            } else if (remote == "long-history") {
+                QCOMPARE(replay.size(), 2);
+                QCOMPARE(replay.first().role, "assistant");
+                QCOMPARE(replay.first().text.size(), 8 * 1024 * 1024 - 1);
+                QVERIFY(replay.first().text.endsWith(QLatin1Char('a')));
+                QCOMPARE(replay.last().role, "system");
+                QVERIFY(replay.last().text.contains("只导入了开头"));
+            } else {
+                QCOMPARE(replay.size(), remote == "image-only" ? 1 : 3);
+                if (remote == "mixed-history") {
+                    QCOMPARE(replay.first().role, "user");
+                    QCOMPARE(replay.at(1).role, "assistant");
+                    QCOMPARE(replay.at(1).text, "前半段后半段");
+                }
+                QCOMPARE(replay.last().role, "system");
+                QVERIFY(replay.last().text.contains("非文本内容未导入"));
+                QVERIFY(!replay.last().text.contains("fixture-opaque-payload"));
+            }
+        }
+    }
+
     void historyPagination()
     {
         QTemporaryDir tmp;

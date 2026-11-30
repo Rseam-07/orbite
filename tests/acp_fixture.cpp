@@ -196,8 +196,29 @@ int main(int argc, char **argv)
         } else if (method == "session/new" || method == "session/load") {
             if (method == "session/load") {
                 session = params.value("sessionId").toString();
-                say(session, "旧问题", "user");
-                say(session, "旧回复");
+                const auto image = [&] {
+                    update(session, {{"sessionUpdate", "agent_message_chunk"},
+                                     {"content", QJsonObject{{"type", "image"}, {"mimeType", "image/png"},
+                                                              {"data", "fixture-opaque-payload"}}}});
+                };
+                if (session == "image-only") {
+                    image();
+                } else if (session == "mixed-history") {
+                    say(session, "旧问题", "user");
+                    say(session, "前半段");
+                    image();
+                    say(session, "后半段");
+                } else if (session == "long-history") {
+                    const QString chunk(512 * 1024, QLatin1Char('a'));
+                    for (int i = 0; i < 15; ++i)
+                        say(session, chunk);
+                    say(session, chunk.chopped(1));
+                    say(session, QString::fromUtf8("\xf0\x9f\x8c\x8c"));
+                    say(session, "z");
+                } else {
+                    say(session, "旧问题", "user");
+                    say(session, "旧回复");
+                }
             }
             update(session, {{"sessionUpdate", "available_commands_update"},
                              {"availableCommands", QJsonArray{QJsonObject{{"name", "plan"}, {"description", "Make a plan"}}}}});

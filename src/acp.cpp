@@ -128,6 +128,7 @@ void AcpClient::requestSession(bool useResume)
     opening_ = true;
     replay_.clear();
     replayLength_ = 0;
+    replayOmittedBlocks_ = replayTruncated_ = false;
     earlyUpdates_.clear();
     const auto method = resume ? "session/resume" : existing ? "session/load" : "session/new";
     rpc_.request(method, params, [this, resume, canLoad](const auto &data, const RpcError &error) {
@@ -151,6 +152,14 @@ void AcpClient::requestSession(bool useResume)
         for (const auto &[sender, change] : std::as_const(earlyUpdates_))
             update(sender, change);
         earlyUpdates_.clear();
+        if (replayOmittedBlocks_ || replayTruncated_) {
+            QStringList notices;
+            if (replayOmittedBlocks_)
+                notices << "图片等非文本内容未导入。";
+            if (replayTruncated_)
+                notices << "历史过长，只导入了开头的文本。";
+            replay_.append({QString("system"), notices.join(QString(" ")), {}, {}});
+        }
         emit connected(remote_, std::exchange(replay_, {}));
     }, existing ? 60000 : 25000);
 }
@@ -369,14 +378,32 @@ void AcpClient::update(const QString &sender, const QJsonObject &change)
     if (opening_ && wantsReplay_ && !requested_.isEmpty() && sender == requested_ &&
         (kind == "agent_message_chunk" || kind == "user_message_chunk")) {
         const auto block = change.value("content").toObject();
+        const auto type = block.value("type").toString();
+        if (type != "text") {
+            replayOmittedBlocks_ |= !type.isEmpty();
+            return;
+        }
+        if (replayTruncated_)
+            return;
         const auto text = block.value("text").toString();
-        if (block.value("type").toString() != "text" || text.isEmpty() || replayLength_ + text.size() > 8 * 1024 * 1024)
+        if (text.isEmpty())
+            return;
+        // Keep a contiguous prefix of the text, without dropping a crossing
+        // chunk and then accepting a later one into the remaining space.
+        constexpr qsizetype replayLimit = 8 * 1024 * 1024;
+        auto keep = qMin(text.size(), replayLimit - replayLength_);
+        if (keep < text.size()) {
+            replayTruncated_ = true;
+            if (keep > 0 && text.at(keep - 1).isHighSurrogate() && text.at(keep).isLowSurrogate())
+                --keep;
+        }
+        if (!keep)
             return;
         const auto role = kind == "agent_message_chunk" ? QString("assistant") : QString("user");
         if (replay_.isEmpty() || replay_.last().role != role)
             replay_.append({role, {}, {}, {}});
-        replay_.last().text += text;
-        replayLength_ += text.size();
+        replay_.last().text += QStringView(text).left(keep);
+        replayLength_ += keep;
         return;
     }
     if (sender != remote_ || !ready_)

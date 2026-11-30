@@ -101,6 +101,8 @@ private:
     QList<RemoteThread> remoteThreads_;
     QSet<QString> cursors_;
     qsizetype replayLength_ = 0;
+    bool replayOmittedBlocks_ = false;
+    bool replayTruncated_ = false;
     QString stopReason_;
     QString promptError_;
     bool authAvailable_ = false;

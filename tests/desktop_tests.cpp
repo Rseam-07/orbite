@@ -852,6 +852,48 @@ private slots:
         QVERIFY(profile.threads().value(imported).messages.isEmpty());
     }
 
+    void importedHistoryKeepsOmissionNoticeAndUnsentDraftAcrossRestart()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        const auto dbPath = root + "/profile";
+        const QString id = "imported";
+        const QString unsent = "Keep this unsent draft";
+        {
+            Profile profile(dbPath);
+            profile.save(Project{"test", root});
+            Thread thread;
+            thread.id = id;
+            thread.project = "test";
+            thread.remote = "mixed-history";
+            thread.draft.text = unsent;
+            profile.save(thread);
+            Controller controller(profile, fixture);
+            controller.connectThread(id);
+            QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+            QCOMPARE(controller.thread(id)->messages.size(), 3);
+            QCOMPARE(controller.thread(id)->draft.text, unsent);
+        }
+        Profile profile(dbPath);
+        Controller reopened(profile, fixture);
+        const auto saved = reopened.thread(id);
+        QVERIFY(saved);
+        QCOMPARE(saved->draft.text, unsent);
+        QCOMPARE(saved->messages.size(), 3);
+        QCOMPARE(saved->messages.at(1).text, "前半段后半段");
+        QCOMPARE(saved->messages.last().role, "system");
+        QVERIFY(saved->messages.last().text.contains("非文本内容未导入"));
+        reopened.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(reopened.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(reopened.thread(id)->messages.size(), 3);
+        QCOMPARE(reopened.thread(id)->draft.text, unsent);
+    }
+
     void workbenchFolderDropOpensProjectWithoutSending()
     {
         QTemporaryDir temp;
