@@ -3590,6 +3590,73 @@ private slots:
         QVERIFY(QFileInfo::exists(file) && QFileInfo::exists(alternate));
     }
 
+    void attachmentPickerRejectsDraftsMovedThroughTheQueue_data()
+    {
+        QTest::addColumn<bool>("replace");
+        QTest::newRow("late add on a new draft") << false;
+        QTest::newRow("late replacement after queue round trip") << true;
+    }
+
+    void attachmentPickerRejectsDraftsMovedThroughTheQueue()
+    {
+        QFETCH(bool, replace);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/picker queue";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto original = workspace + "/original.txt";
+        const auto alternate = workspace + "/alternate.txt";
+        for (const auto &path : {original, alternate}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("fixture"), 7);
+        }
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Running, 6000);
+        const QStringList sources{QFileInfo(original).canonicalFilePath()};
+        controller.setDraft(id, {"queued fixture", sources});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        auto *action = window.findChild<QAction *>(replace ? "replaceAttachmentFile" : "chooseAttachmentFiles");
+        QVERIFY(action);
+        action->trigger();
+        auto *picker = window.findChild<QFileDialog *>(replace ? "replaceAttachmentPicker" : "addAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        const auto messages = controller.thread(id)->messages.size();
+        controller.queueDraft(id);
+        QCOMPARE(controller.thread(id)->queued.files, sources);
+        if (replace) {
+            controller.restoreQueue(id);
+            QCOMPARE(controller.thread(id)->draft.files, sources);
+        } else {
+            controller.setDraft(id, {"new independent draft", {}});
+        }
+        QCOMPARE(controller.thread(id)->messages.size(), messages);
+        picker->selectFile(alternate);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QVERIFY(window.statusBar()->currentMessage().contains(replace ? "未替换附件" : "未添加附件"));
+        QCOMPARE(controller.thread(id)->draft.files, replace ? sources : QStringList{});
+        QCOMPARE(controller.thread(id)->draft.text, replace ? "queued fixture" : "new independent draft");
+        QCOMPARE(controller.thread(id)->queued.files, replace ? QStringList{} : sources);
+        QVERIFY(QFileInfo::exists(original) && QFileInfo::exists(alternate));
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.thread(id)->messages.size(), messages);
+    }
+
     void removedAttachmentCanBeRestoredOnlyToItsUnsentDraft()
     {
         QTemporaryDir temp;

@@ -239,6 +239,8 @@ void Controller::queueDraft(const QString &id)
         thread.draft = std::exchange(thread.queued, {});
         saveLater(id);
         emit statusMessage("未能保存排队消息，内容仍在草稿中。");
+    } else {
+        ++run.draftTransfer;
     }
     emit threadChanged(id);
 }
@@ -266,6 +268,8 @@ void Controller::restoreQueue(const QString &id)
         thread.queued = std::exchange(thread.draft, {});
         saveLater(id);
         emit statusMessage("未能取回排队消息，内容仍在队列中，不会自动运行。");
+    } else {
+        ++run.draftTransfer;
     }
     emit threadChanged(id);
 }

@@ -27,6 +27,7 @@ struct Runtime {
     std::shared_ptr<std::atomic_bool> cancelStaging;
     bool autoRunQueued = false;
     quint64 queueWithdrawal = 0;
+    quint64 draftTransfer = 0;
     bool queueInFlight = false;
     SendSource source = SendSource::None;
     Draft outbound;
