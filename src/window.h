@@ -169,6 +169,7 @@ private:
     QMenu *commandMenu_ = nullptr;
     QMenu *effortMenu_ = nullptr;
     QFrame *queuedCard_ = nullptr;
+    QLabel *queueState_ = nullptr;
     QLabel *queuedText_ = nullptr;
     QPushButton *runQueued_ = nullptr;
     QPushButton *restoreQueued_ = nullptr;

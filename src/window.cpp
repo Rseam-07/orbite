@@ -89,6 +89,49 @@ namespace {
 
 Q_LOGGING_CATEGORY(pageMotionLog, "orbite.motion", QtWarningMsg)
 
+// The queue preview can shrink, but its state and actions stay readable.
+class QueuePreviewLabel final : public QLabel {
+public:
+    explicit QueuePreviewLabel(QWidget *parent) : QLabel(parent)
+    {
+        setObjectName("queuePreview");
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    }
+
+    void setPreview(const QString &preview, const QString &original)
+    {
+        preview_ = preview;
+        setAccessibleName(preview);
+        setToolTip(original.isEmpty() ? preview : original);
+        updateText();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QLabel::resizeEvent(event);
+        updateText();
+    }
+
+    void changeEvent(QEvent *event) override
+    {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+            updateText();
+    }
+
+private:
+    void updateText()
+    {
+        const auto shown = fontMetrics().elidedText(preview_, Qt::ElideRight, contentsRect().width());
+        if (text() != shown)
+            setText(shown);
+    }
+
+    QString preview_;
+};
+
 // Keep the actual filename as the button's text for accessibility and layout.
 class AttachmentChip final : public QPushButton {
 public:
@@ -1113,12 +1156,21 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     queuedCard_ = new QFrame(work);
     queuedCard_->setObjectName("queueCard");
     auto *queued = new QHBoxLayout(queuedCard_);
-    queued->setContentsMargins(9, 5, 9, 5);
-    queuedText_ = label("", "status", queuedCard_);
-    queuedText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    runQueued_ = button("运行排队消息", queuedCard_);
+    queued->setContentsMargins(10, 4, 8, 4);
+    queued->setSpacing(6);
+    queueState_ = label("", "queueState", queuedCard_);
+    queueState_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    queuedText_ = new QueuePreviewLabel(queuedCard_);
+    runQueued_ = button("运行", queuedCard_);
+    runQueued_->setObjectName("runQueuedDraft");
+    runQueued_->setAccessibleName("运行排队消息");
+    runQueued_->setToolTip("运行排队消息，不发送编辑框里的草稿");
+    runQueued_->setProperty("small", true);
     restoreQueued_ = button("取回草稿", queuedCard_);
     restoreQueued_->setObjectName("restoreQueuedDraft");
+    restoreQueued_->setProperty("small", true);
+    restoreQueued_->setProperty("ghost", true);
+    queued->addWidget(queueState_);
     queued->addWidget(queuedText_, 1);
     queued->addWidget(restoreQueued_);
     queued->addWidget(runQueued_);
@@ -2201,10 +2253,12 @@ void Window::syncThread()
     editor->setWorkspace(current_, !editable ? QString() : thread->isolated ? run.scope.cwd : project.root);
     composer_->setVisible(!thread->archived);
     queuedCard_->setVisible(!thread->archived && !thread->queued.empty());
-    const auto queuedLabel = thread->queued.text.simplified().left(55);
-    queuedText_->setText(QString("%1 · %2").arg(run.autoRunQueued ? "下一轮" : "已暂停",
-                                              queuedLabel.isEmpty() ? "附件消息" : queuedLabel));
-    queuedText_->setToolTip(thread->queued.text);
+    queueState_->setText(run.autoRunQueued ? "下一轮" : "已暂停");
+    const auto queuedLabel = thread->queued.text.simplified();
+    const auto files = thread->queued.files.size();
+    const auto summary = queuedLabel.isEmpty() ? QString("附件消息") : queuedLabel;
+    static_cast<QueuePreviewLabel *>(queuedText_)->setPreview(
+        files ? QString("%1 项附件 · %2").arg(files).arg(summary) : summary, thread->queued.text);
     runQueued_->setEnabled(!run.busy() && run.phase != Phase::NeedAuth);
     restoreQueued_->setText(run.autoRunQueued && !thread->draft.empty() ? "暂停排队" : "取回草稿");
     restoreQueued_->setToolTip(thread->draft.empty() ? "把排队消息移回编辑框" :

@@ -2675,22 +2675,44 @@ private slots:
         Controller controller(profile, fixture);
         controller.setSetting("reduceMotion", "true");
         bool withdrew = false;
+        const auto capture = qEnvironmentVariable("ORBITE_QUEUE_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
+        window.resize(850, 630);
         window.show();
         window.openPath(workspace);
         const auto id = window.currentId();
         QVERIFY(!id.isEmpty());
         auto *restore = window.findChild<QPushButton *>("restoreQueuedDraft");
         auto *transcript = window.findChild<QTextBrowser *>("transcript");
-        QVERIFY(restore && transcript);
+        auto *state = window.findChild<QLabel *>("queueState");
+        auto *preview = window.findChild<QLabel *>("queuePreview");
+        auto *run = window.findChild<QPushButton *>("runQueuedDraft");
+        auto *card = window.findChild<QWidget *>("queueCard");
+        auto *review = window.findChild<QPushButton *>("reviewToggle");
+        QVERIFY(restore && transcript && state && preview && run && card && review);
+        const auto fit = [&] {
+            const auto inside = card->contentsRect();
+            return inside.contains(state->geometry()) && inside.contains(restore->geometry()) &&
+                   inside.contains(run->geometry()) && state->geometry().right() < preview->geometry().left() &&
+                   preview->geometry().right() < restore->geometry().left() &&
+                   restore->geometry().right() < run->geometry().left();
+        };
+        const QString queued = "Check the Windows, macOS and Linux test builds before preparing release notes. "
+                               "This is synthetic queue text for the compact layout test.";
         controller.setDraft(id, {"wait for queue release fixture", {}});
         controller.send(id);
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("fixture queue gate ready"), 6000);
-        controller.setDraft(id, {"queued fixture draft", {}});
+        controller.setDraft(id, {queued, {}});
         controller.queueDraft(id);
         QVERIFY(controller.runtime(id).autoRunQueued);
         controller.setDraft(id, {"different fixture draft", {}});
         QCOMPARE(restore->text(), "暂停排队");
+        QCOMPARE(state->text(), "下一轮");
+        QCOMPARE(preview->toolTip(), queued);
+        QCOMPARE(run->accessibleName(), "运行排队消息");
+        QTRY_VERIFY(fit() && !preview->text().isEmpty() && preview->text().endsWith("…"));
         QSignalSpy notices(&controller, &Controller::statusMessage);
         const auto withdraw = [&] {
             withdrew = true;
@@ -2710,19 +2732,29 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(withdrew && controller.runtime(id).phase == Phase::Ready, 6000);
         QVERIFY(!controller.runtime(id).autoRunQueued);
         QCOMPARE(restore->text(), "取回草稿");
+        QCOMPARE(state->text(), "已暂停");
+        if (!capture.isEmpty()) {
+            QTRY_VERIFY(fit());
+            const QFileInfo info(capture);
+            QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + ".png")));
+            review->click();
+            QCoreApplication::processEvents();
+            QTRY_VERIFY(fit());
+            QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-review.png")));
+        }
         QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
             return args.value(0).toString().contains("两条草稿均保留");
         }));
         QTest::qWait(250);
         QCOMPARE(controller.runtime(id).phase, Phase::Ready);
         QCOMPARE(controller.thread(id)->messages.size(), 2);
-        QCOMPARE(controller.thread(id)->queued.text, "queued fixture draft");
+        QCOMPARE(controller.thread(id)->queued.text, queued);
         QCOMPARE(controller.thread(id)->draft.text, "different fixture draft");
-        QCOMPARE(profile.threads().value(id).queued.text, "queued fixture draft");
+        QCOMPARE(profile.threads().value(id).queued.text, queued);
         QCOMPARE(profile.threads().value(id).draft.text, "different fixture draft");
         controller.setDraft(id, {});
         restore->click();
-        QCOMPARE(profile.threads().value(id).draft.text, "queued fixture draft");
+        QCOMPARE(profile.threads().value(id).draft.text, queued);
         QVERIFY(profile.threads().value(id).queued.empty());
     }
 
