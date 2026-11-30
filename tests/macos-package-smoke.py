@@ -74,6 +74,23 @@ def check_startup(executable, scratch):
                     app.wait(timeout=5)
 
 
+def detach_image(mount):
+    command = ["/usr/bin/hdiutil", "detach", str(mount)]
+    for attempt in range(4):
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, timeout=10)
+        if result.returncode == 0:
+            if result.stdout:
+                phase(result.stdout.rstrip())
+            return
+        # WindowServer or indexing can briefly hold the read-only image after
+        # the smoke process exits. Do not force unmount or hide other failures.
+        if attempt == 3 or "resource busy" not in result.stderr.casefold():
+            raise subprocess.CalledProcessError(result.returncode, command, result.stdout, result.stderr)
+        phase(f"Image still busy; retrying clean detach ({attempt + 1}/3)")
+        time.sleep(0.75 * (attempt + 1))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dist", type=Path)
@@ -121,8 +138,7 @@ def main():
         # A failed or timed-out attach can still leave a mounted volume. Never remove it recursively.
         if attached or mount.is_mount():
             phase("Detach the smoke-test image")
-            subprocess.run(["/usr/bin/hdiutil", "detach", str(mount)],
-                           stdin=subprocess.DEVNULL, check=True, timeout=30)
+            detach_image(mount)
         if mount.is_mount():
             raise RuntimeError(f"Image still mounted at {mount}; leaving temporary directory intact")
         shutil.rmtree(scratch)
