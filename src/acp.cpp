@@ -237,7 +237,7 @@ void AcpClient::steer(const QString &text)
         if (error.disconnected)
             return;
         steering_ = false;
-        emit steeringEnded(text, stopping_ ? "本轮已停止，补充内容保留为草稿。" : error.text);
+        emit steeringEnded(text, stopping_ ? "本轮已停止，补充未确认。" : error.text);
         completeTurnIfReady();
     }, 0);
 }

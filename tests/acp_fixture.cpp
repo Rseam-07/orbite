@@ -255,6 +255,11 @@ int main(int argc, char **argv)
                     return 19;
                 if (text == "Fixture supplement with no ACK")
                     continue;
+                if (text == "Fixture rejects this supplement") {
+                    write({{"id", id}, {"error", QJsonObject{{"code", -32602},
+                                                            {"message", "Fixture supplement request rejected"}}}});
+                    continue;
+                }
                 say(session, "收到补充");
                 result(id, {{"stopReason", "end_turn"}});
                 if (waitActivity)

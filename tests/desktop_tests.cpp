@@ -3052,6 +3052,72 @@ private slots:
         QCOMPARE(localCopies, editAfterSend ? 1 : 0);
     }
 
+    void rejectedSupplementDoesNotRewriteAnEditedDraft_data()
+    {
+        QTest::addColumn<QString>("edited");
+        QTest::newRow("keep unchanged") << QString("Fixture rejects this supplement");
+        QTest::newRow("separate draft") << QString("Unrelated next draft");
+        QTest::newRow("overlapping text") << QString("Quote: Fixture rejects this supplement, then continue");
+        QTest::newRow("intentionally cleared") << QString();
+    }
+
+    void rejectedSupplementDoesNotRewriteAnEditedDraft()
+    {
+        QFETCH(QString, edited);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/rejected supplement";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(!id.isEmpty() && editor && transcript);
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+
+        const QString supplement = "Fixture rejects this supplement";
+        const QString note = "补充未确认（仅本地保留，未自动重发）\n" + supplement;
+        QSignalSpy notices(&controller, &Controller::statusMessage);
+        editor->setPlainText(supplement);
+        controller.steer(id);
+        QCOMPARE(controller.runtime(id).steering, supplement);
+        if (edited != supplement)
+            editor->setPlainText(edited);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).steering.isEmpty(), 6000);
+        QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
+            return args.value(0).toString().contains("Fixture supplement request rejected");
+        }));
+        QCOMPARE(controller.runtime(id).phase, Phase::Running);
+        QCOMPARE(editor->toPlainText(), edited);
+        QCOMPARE(controller.thread(id)->draft.text, edited);
+        const auto saved = profile.threads().value(id);
+        QCOMPARE(saved.draft.text, edited);
+        QVERIFY(saved.queued.empty());
+        int localCopies = 0;
+        for (const auto &message : saved.messages) {
+            QVERIFY(message.role != "steer");
+            if (message.role == "system" && message.text == note)
+                ++localCopies;
+        }
+        QCOMPARE(localCopies, edited == supplement ? 0 : 1);
+        if (edited != supplement)
+            QTRY_VERIFY(transcript->toPlainText().contains(note));
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(profile.threads().value(id).draft.text, edited);
+    }
+
     void composerShortcutExplainsTheActualAction()
     {
         QTemporaryDir temp;

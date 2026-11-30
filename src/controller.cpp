@@ -19,6 +19,21 @@ bool sameDraft(const Draft &a, const Draft &b)
     return a.text == b.text && a.files == b.files;
 }
 
+bool preserveUnconfirmedSupplement(Thread &thread, const QString &text, qsizetype beforeReply = -1)
+{
+    if (thread.draft.text == text)
+        return false;
+    // The editor may now contain a different message, or have been cleared.
+    // Keep the exact supplement in history without inserting it into the next send.
+    const Message note{"system", QStringLiteral("补充未确认（仅本地保留，未自动重发）\n") +
+                       text, {}, {}};
+    if (beforeReply >= 0)
+        thread.messages.insert(beforeReply, note);
+    else
+        thread.messages.append(note);
+    return true;
+}
+
 QString terminalLoginCommand(const QString &program)
 {
     auto path = QDir::toNativeSeparators(program);
@@ -546,8 +561,8 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
             if (thread.draft.text == text)
                 thread.draft.text.clear();
         } else {
-            if (!thread.draft.text.contains(text))
-                thread.draft.text = text + (thread.draft.text.isEmpty() ? QString() : "\n\n" + thread.draft.text);
+            if (preserveUnconfirmedSupplement(thread, text, run.replyIndex) && run.replyIndex >= 0)
+                ++run.replyIndex;
             emit statusMessage(error);
         }
         saveNow(id);
@@ -851,13 +866,8 @@ void Controller::closeClient(const QString &id)
     }
     if (!run.steering.isEmpty()) {
         auto thread = threads_.find(id);
-        if (thread != threads_.end() && thread->draft.text != run.steering) {
-            // Transport closure does not tell us whether the supplement was
-            // delivered. Keep a local copy without changing or replaying the draft.
-            thread->messages.append({"system", QStringLiteral("补充未确认（仅本地保留，未自动重发）\n") +
-                                     run.steering, {}, {}});
+        if (thread != threads_.end() && preserveUnconfirmedSupplement(*thread, run.steering))
             saveLater(id);
-        }
     }
     if (run.client) {
         auto *client = run.client.data();
