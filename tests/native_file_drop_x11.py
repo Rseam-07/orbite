@@ -99,6 +99,11 @@ def read_project_threads(db):
     return projects, [(thread_id, root, json.loads(data)) for thread_id, root, data in rows]
 
 
+def read_thread(db):
+    # Shared by the standalone native attachment picker test.
+    state = read_project_threads(db)
+    return state[1][0][2] if state and len(state[1]) == 1 else None
+
 def main(package, root):
     file_source = root / "Native file fixture"
     file_source.mkdir()
