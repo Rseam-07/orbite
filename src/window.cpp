@@ -2433,7 +2433,9 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             inside.insertBlock(body, base);
             inside.insertText(message.text, base);
             const int skipped = message.role == "user" ? message.skippedAttachmentEntries : 0;
-            if (!message.attachments.isEmpty() || skipped > 0) {
+            const int embedded = message.role == "user" ? message.embeddedAttachmentImages : 0;
+            const int linked = message.role == "user" ? message.linkedAttachmentImages : 0;
+            if (!message.attachments.isEmpty() || skipped > 0 || embedded > 0 || linked > 0) {
                 inside.insertBlock(body, base);
                 if (!message.attachments.isEmpty())
                     inside.insertHtml(QString("<span style='color:%1; font-size:10pt'>附件  %2</span>")
@@ -2446,6 +2448,12 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
                     inside.insertHtml(QString(" &nbsp; <a href='%1' style='color:%2; font-size:10pt'>"
                                               "查看本轮副本</a>").arg(link, c.accent.name()));
                 }
+                if (embedded > 0)
+                    inside.insertHtml(QString(" &nbsp; <span style='color:%1; font-size:10pt'>"
+                                              "%2 张图片随消息发送</span>").arg(c.muted.name()).arg(embedded));
+                if (linked > 0)
+                    inside.insertHtml(QString(" &nbsp; <span style='color:%1; font-size:10pt'>"
+                                              "%2 张图片仅附文件链接</span>").arg(c.muted.name()).arg(linked));
                 if (skipped > 0)
                     inside.insertHtml(QString(" &nbsp; <span style='color:%1; font-size:10pt'>"
                                               "已跳过 %2 个条目</span>").arg(c.muted.name()).arg(skipped));

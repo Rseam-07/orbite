@@ -41,6 +41,10 @@ QJsonObject serialize(const Thread &thread)
             row.insert("attachmentBatch", message.attachmentBatch);
         if (message.skippedAttachmentEntries > 0)
             row.insert("skippedAttachmentEntries", message.skippedAttachmentEntries);
+        if (message.embeddedAttachmentImages > 0)
+            row.insert("embeddedAttachmentImages", message.embeddedAttachmentImages);
+        if (message.linkedAttachmentImages > 0)
+            row.insert("linkedAttachmentImages", message.linkedAttachmentImages);
         messages.append(row);
     }
     return {{"title", thread.title}, {"remote", thread.remote}, {"isolated", thread.isolated},
@@ -74,7 +78,9 @@ Thread deserialize(const QString &id, const QString &project, const QJsonObject 
         thread.messages.append({row.value("role").toString(), row.value("text").toString(),
                                 stringList(row.value("attachments")), row.value("tools").toArray(),
                                 row.value("attachmentBatch").toString(),
-                                qBound(0, row.value("skippedAttachmentEntries").toInt(), 1000)});
+                                qBound(0, row.value("skippedAttachmentEntries").toInt(), 1000),
+                                qBound(0, row.value("embeddedAttachmentImages").toInt(), 16),
+                                qBound(0, row.value("linkedAttachmentImages").toInt(), 16)});
     }
     return thread;
 }

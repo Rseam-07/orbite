@@ -195,8 +195,10 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
     return batch;
 }
 
-QJsonArray promptContent(QString text, const QString &root, const AttachmentBatch &batch, bool allowImages)
+QJsonArray promptContent(QString text, const QString &root, const AttachmentBatch &batch,
+                         bool allowImages, PromptImageDelivery *delivery)
 {
+    PromptImageDelivery images;
     QJsonArray blocks;
     qint64 imageBudget = 8 * 1024 * 1024;
     if (!batch.files.isEmpty())
@@ -219,13 +221,18 @@ QJsonArray promptContent(QString text, const QString &root, const AttachmentBatc
                 throw Failure("暂存的图片发生变化。");
             blocks.append(QJsonObject{{"type", "image"}, {"mimeType", mime}, {"data", QString::fromLatin1(bytes.toBase64())}});
             imageBudget -= bytes.size();
+            ++images.embedded;
         } else {
+            if (!mime.isEmpty())
+                ++images.linked;
             blocks.append(QJsonObject{{"type", "resource_link"}, {"name", file.name},
                                        {"uri", QUrl::fromLocalFile(file.path).toString(QUrl::FullyEncoded)},
                                        {"size", file.size}});
         }
     }
     blocks.prepend(QJsonObject{{"type", "text"}, {"text", text}});
+    if (delivery)
+        *delivery = images;
     return blocks;
 }
 

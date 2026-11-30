@@ -194,6 +194,33 @@ private slots:
                 .contains(".orbit-attachments/turn-"));
     }
 
+    void imageDeliveryMatchesWireWhenBudgetRunsOut()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto first = root + "/first.png";
+        const auto second = root + "/second.jpg";
+        const auto notes = root + "/notes.txt";
+        // The packer budgets actual bytes, independently of image decoding.
+        createFile(first, QByteArray(5 * 1024 * 1024, 'p'));
+        createFile(second, QByteArray(4 * 1024 * 1024, 'j'));
+        createFile(notes, "fixture");
+        const auto batch = stageAttachments(root, {first, second, notes});
+        PromptImageDelivery delivery;
+        const auto blocks = promptContent("image budget", root, batch, true, &delivery);
+        QCOMPARE(blocks.size(), 4);
+        QCOMPARE(blocks.at(1).toObject().value("type").toString(), "image");
+        QCOMPARE(blocks.at(2).toObject().value("type").toString(), "resource_link");
+        QCOMPARE(blocks.at(3).toObject().value("type").toString(), "resource_link");
+        QCOMPARE(delivery.embedded, 1);
+        QCOMPARE(delivery.linked, 1);
+        const auto onlyLinks = promptContent("image budget", root, batch, false, &delivery);
+        QCOMPARE(onlyLinks.at(1).toObject().value("type").toString(), "resource_link");
+        QCOMPARE(delivery.embedded, 0);
+        QCOMPARE(delivery.linked, 2);
+    }
+
     void abandonedAttachmentBatchesCleanUpWithoutTouchingHistory()
     {
         QTemporaryDir directory;

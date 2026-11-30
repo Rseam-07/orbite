@@ -27,6 +27,8 @@ struct Message {
     QJsonArray tools;
     QString attachmentBatch;
     int skippedAttachmentEntries = 0;
+    int embeddedAttachmentImages = 0;
+    int linkedAttachmentImages = 0;
 };
 
 struct Thread {

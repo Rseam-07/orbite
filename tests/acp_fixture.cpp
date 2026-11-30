@@ -162,7 +162,7 @@ int main(int argc, char **argv)
                             {"authMethods", terminalOnly ? QJsonArray{} :
                                 QJsonArray{QJsonObject{{"id", "oauth-personal"}}}},
                             {"agentCapabilities", QJsonObject{{"loadSession", true},
-                                {"promptCapabilities", QJsonObject{{"image", true}}},
+                                {"promptCapabilities", QJsonObject{{"image", projectName != "image-links-only"}}},
                                 {"sessionCapabilities", QJsonObject{{"list", QJsonObject{}}, {"resume", QJsonObject{}}}}}}});
             }
         } else if (method == "tools/list") {
@@ -310,6 +310,15 @@ int main(int argc, char **argv)
                     continue;
                 }
                 say(session, QString::fromUtf8(first.read(64)) + " | " + QString::fromUtf8(second.read(64)));
+                result(id, {{"stopReason", "end_turn"}});
+            } else if (text.startsWith("Inspect fixture image delivery")) {
+                if (blocks.size() != 2 || blocks.at(1).toObject().value("type") !=
+                    (projectName == "image-links-only" ? "resource_link" : "image")) {
+                    write({{"id", id}, {"error", QJsonObject{{"code", -32602},
+                           {"message", "Unexpected fixture image delivery"}}}});
+                    continue;
+                }
+                say(session, "Fixture image delivery verified");
                 result(id, {{"stopReason", "end_turn"}});
             } else if (text.startsWith("Read recovered fixture attachments")) {
                 const auto stage = QDir(cwd).canonicalPath() + "/.orbit-attachments/";

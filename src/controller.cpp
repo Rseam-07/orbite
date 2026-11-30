@@ -48,6 +48,7 @@ struct PreparedPrompt {
     AttachmentBatch batch;
     QJsonArray blocks;
     bool gitListsCopies = false;
+    PromptImageDelivery images;
 };
 
 }
@@ -645,13 +646,14 @@ void Controller::beginSend(const QString &id)
     runJob(this, [outbound, cwd, images, cancelStaging] {
         auto batch = stageAttachments(cwd, outbound.files, cancelStaging.get());
         const auto text = outbound.text.trimmed().isEmpty() ? QString("请查看我附带的资料。") : outbound.text;
-        auto blocks = promptContent(text, cwd, batch, images);
+        PromptImageDelivery delivery;
+        auto blocks = promptContent(text, cwd, batch, images, &delivery);
         if (cancelStaging->load(std::memory_order_relaxed))
             throw Failure("附件准备已取消。");
         const bool gitListsCopies = gitListsAttachmentCopies(cwd, batch.directory);
         if (cancelStaging->load(std::memory_order_relaxed))
             throw Failure("附件准备已取消。");
-        return PreparedPrompt{std::move(batch), std::move(blocks), gitListsCopies};
+        return PreparedPrompt{std::move(batch), std::move(blocks), gitListsCopies, delivery};
     }, [this, id, outbound, cancelStaging](const JobResult<PreparedPrompt> &result) {
         auto &run = runtime_[id];
         const bool current = run.cancelStaging == cancelStaging;
@@ -672,7 +674,8 @@ void Controller::beginSend(const QString &id)
         auto &thread = threads_[id];
         const bool queued = run.source == SendSource::Queue;
         Message message{"user", outbound.text, {}, {}, result.value->batch.directory,
-                        result.value->batch.skipped};
+                        result.value->batch.skipped, result.value->images.embedded,
+                        result.value->images.linked};
         for (const auto &file : result.value->batch.files)
             message.attachments << file.name;
         const auto oldTitle = thread.title;

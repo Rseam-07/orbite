@@ -40,7 +40,12 @@ Attachment describeAttachment(const QString &path);
 AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
                                  const std::atomic_bool *cancelled = nullptr,
                                  const AttachmentProgress &progress = {});
+struct PromptImageDelivery {
+    int embedded = 0;
+    int linked = 0;
+};
+
 QJsonArray promptContent(QString text, const QString &root, const AttachmentBatch &attachments,
-                         bool allowImages);
+                         bool allowImages, PromptImageDelivery *delivery = nullptr);
 
 }

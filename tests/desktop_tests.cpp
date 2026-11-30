@@ -4252,6 +4252,69 @@ private slots:
         QCOMPARE(reopened.thread(id)->messages.last().skippedAttachmentEntries, 0);
     }
 
+    void attachmentImageDeliveryIsVisibleAfterReopen_data()
+    {
+        QTest::addColumn<bool>("embed");
+        QTest::newRow("embedded") << true;
+        QTest::newRow("link-only") << false;
+    }
+
+    void attachmentImageDeliveryIsVisibleAfterReopen()
+    {
+        QFETCH(bool, embed);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + (embed ? "/image-inline" : "/image-links-only");
+        QVERIFY(QDir().mkdir(workspace));
+        const auto path = root + "/fixture.png";
+        QImage image(32, 16, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QVERIFY(image.save(path, "PNG"));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        const QString expected = embed ? "1 张图片随消息发送" : "1 张图片仅附文件链接";
+        const QString unexpected = embed ? "仅附文件链接" : "随消息发送";
+        QString id;
+        {
+            Controller controller(profile, fixture);
+            controller.setSetting("reduceMotion", "true");
+            Window window(controller);
+            window.show();
+            window.openPath(workspace);
+            id = window.currentId();
+            QVERIFY(!id.isEmpty());
+            controller.connectThread(id);
+            QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+            controller.setDraft(id, {"Inspect fixture image delivery", {path}});
+            auto *send = window.findChild<QPushButton *>("sendPrompt");
+            auto *transcript = window.findChild<QTextBrowser *>("transcript");
+            QVERIFY(send && transcript && send->isEnabled());
+            QTest::mouseClick(send, Qt::LeftButton);
+            QTRY_VERIFY(transcript->toPlainText().contains("Fixture image delivery verified"));
+            QVERIFY(transcript->toPlainText().contains(expected));
+            QVERIFY(!transcript->toPlainText().contains(unexpected));
+            QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+            const auto messages = profile.threads().value(id).messages;
+            QCOMPARE(messages.size(), 2);
+            QCOMPARE(messages.first().embeddedAttachmentImages, int(embed));
+            QCOMPARE(messages.first().linkedAttachmentImages, int(!embed));
+            controller.stopAll();
+        }
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(transcript);
+        QTRY_VERIFY(transcript->toPlainText().contains(expected));
+        QVERIFY(!transcript->toPlainText().contains(unexpected));
+    }
+
     void attachmentTrayCollapsesLongDraftsAndKeepsStaleCount()
     {
         QTemporaryDir temp;
