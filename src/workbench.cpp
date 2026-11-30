@@ -2,6 +2,7 @@
 #include "controller.h"
 #include "theme.h"
 
+#include <QApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFrame>
@@ -83,6 +84,7 @@ QPushButton *row(QWidget *table, QVBoxLayout *layout, const QString &title, int 
     cellLayout->setContentsMargins(0, 0, 0, 0);
     auto *button = new QPushButton(cell);
     button->setProperty("homeRow", true);
+    button->setFocusPolicy(Qt::StrongFocus);
     button->setAccessibleName(title);
     button->setCursor(Qt::PointingHandCursor);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -141,11 +143,13 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     auto *heading = new QHBoxLayout;
     heading->setSpacing(12);
     heading->addWidget(label("工作区", "homeTitle", content), 1);
-    auto *open = new QPushButton("打开项目", content);
-    open->setCursor(Qt::PointingHandCursor);
-    open->setProperty("primary", true);
-    heading->addWidget(open);
-    connect(open, &QPushButton::clicked, this, &Workbench::openProject);
+    openProject_ = new QPushButton("打开项目", content);
+    openProject_->setObjectName("workbenchOpenProject");
+    openProject_->setCursor(Qt::PointingHandCursor);
+    openProject_->setFocusPolicy(Qt::StrongFocus);
+    openProject_->setProperty("primary", true);
+    heading->addWidget(openProject_);
+    connect(openProject_, &QPushButton::clicked, this, &Workbench::openProject);
     layout->addLayout(heading);
     layout->addSpacing(8);
 
@@ -172,6 +176,14 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
 
 void Workbench::rebuild(const QString &project)
 {
+    // Background navigation updates replace row widgets. Keep the keyboard
+    // target by identity, even when the row moves or two titles are identical.
+    QString focusedProject, focusedThread;
+    if (auto *focused = QApplication::focusWidget(); focused && isAncestorOf(focused)) {
+        focusedProject = focused->property("workbenchProjectId").toString();
+        focusedThread = focused->property("workbenchThreadId").toString();
+    }
+    QPushButton *replacement = nullptr;
     clear(projects_);
     clear(recent_);
     auto ordered = controller_.projects().values();
@@ -197,6 +209,9 @@ void Workbench::rebuild(const QString &project)
             const auto name = projectName(item);
             auto *button = row(projectTable_, projects_, name, 52);
             button->setProperty("workspaceRow", true);
+            button->setProperty("workbenchProjectId", item.id);
+            if (!focusedProject.isEmpty() && focusedProject == item.id)
+                replacement = button;
             button->setToolTip(item.root);
             auto *layout = new QHBoxLayout(button);
             layout->setContentsMargins(10, 0, 9, 0);
@@ -262,6 +277,9 @@ void Workbench::rebuild(const QString &project)
         const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
         auto *button = row(recentTable_, recent_, accessible, 40);
         button->setObjectName("workbenchRecentRow");
+        button->setProperty("workbenchThreadId", thread->id);
+        if (!focusedThread.isEmpty() && focusedThread == thread->id)
+            replacement = button;
         button->setToolTip(state.isEmpty() ? thread->title : thread->title + " · " + state + " · " + time);
         auto *layout = new QHBoxLayout(button);
         layout->setContentsMargins(10, 0, 11, 0);
@@ -274,6 +292,15 @@ void Workbench::rebuild(const QString &project)
         metadata->setProperty("tone", tone);
         layout->addWidget(metadata);
         connect(button, &QPushButton::clicked, this, [this, id = thread->id] { emit threadSelected(id); });
+    }
+
+    if (replacement) {
+        // A newly added layout item may not have received its deferred show yet.
+        replacement->parentWidget()->show();
+        replacement->show();
+        replacement->setFocus();
+    } else if (!focusedProject.isEmpty() || !focusedThread.isEmpty()) {
+        openProject_->setFocus();
     }
 }
 

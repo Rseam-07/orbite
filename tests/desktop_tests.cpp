@@ -683,6 +683,99 @@ private slots:
         QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
     }
 
+    void workbenchKeepsKeyboardTargetAcrossBackgroundNavigationUpdates()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/workspace";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        profile.save(Project{"fixture", workspace});
+        Thread target;
+        target.id = "keyboard-target";
+        target.project = "fixture";
+        target.title = "Same session title";
+        target.draft.text = "untouched draft";
+        target.updated = QDateTime::currentDateTime().addDays(-2);
+        profile.save(target);
+        Thread background = target;
+        background.id = "background";
+        background.draft.text = "activity wait";
+        background.updated = target.updated.addDays(-1);
+        profile.save(background);
+        profile.setSetting("reduceMotion", "true");
+
+        Controller controller(profile, fixture);
+        Window window(controller);
+        window.resize(1050, 720);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        auto *workbench = window.findChild<Workbench *>("workbench");
+        auto *home = window.findChild<QPushButton *>("workbenchButton");
+        auto *search = window.findChild<QLineEdit *>("projectSearch");
+        QVERIFY(workbench && home && search);
+        home->click();
+        QVERIFY(window.currentId().isEmpty());
+        const auto visibleRows = [&] {
+            QList<QPushButton *> rows;
+            for (auto *row : workbench->findChildren<QPushButton *>("workbenchRecentRow"))
+                if (row->isVisible())
+                    rows << row;
+            return rows;
+        };
+        QTRY_COMPARE(visibleRows().size(), 2);
+        auto rows = visibleRows();
+        QVERIFY(rows[0]->mapTo(workbench, QPoint()).y() < rows[1]->mapTo(workbench, QPoint()).y());
+        for (auto *row : rows) {
+            const auto *title = row->findChild<QLabel *>("homeRecentName");
+            QVERIFY(title);
+            QCOMPARE(title->text(), target.title);
+        }
+        QCOMPARE(rows[0]->property("workbenchThreadId").toString(), target.id);
+        rows[0]->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows[0]));
+
+        controller.send(background.id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(background.id).phase, Phase::Running, 6000);
+        controller.stop(background.id);
+        QTRY_COMPARE(controller.runtime(background.id).phase, Phase::Ready);
+        QVERIFY(window.currentId().isEmpty());
+        QTRY_COMPARE(visibleRows().size(), 2);
+        rows = visibleRows();
+        QCOMPARE(rows[0]->property("workbenchThreadId").toString(), background.id);
+        QCOMPARE(rows[1]->property("workbenchThreadId").toString(), target.id);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows[1]));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
+        QTRY_COMPARE(window.currentId(), target.id);
+        QCOMPARE(controller.thread(target.id)->draft.text, target.draft.text);
+        QVERIFY(controller.thread(target.id)->messages.isEmpty());
+
+        home->click();
+        QTRY_COMPARE(visibleRows().size(), 2);
+        auto *open = workbench->findChild<QPushButton *>("workbenchOpenProject");
+        QVERIFY(open);
+        auto *backgroundRow = visibleRows().first();
+        QCOMPARE(backgroundRow->property("workbenchThreadId").toString(), background.id);
+        backgroundRow->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(backgroundRow));
+        controller.setArchived(background.id, true);
+        QTRY_COMPARE(visibleRows().size(), 1);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(open));
+        QVERIFY(window.currentId().isEmpty());
+
+        search->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+        controller.setArchived(background.id, false);
+        QTRY_COMPARE(visibleRows().size(), 2);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+        QVERIFY(window.currentId().isEmpty());
+    }
+
     void workbenchFlipPaintsBothDirectionsOnX11()
     {
         if (!qEnvironmentVariableIsSet("ORBITE_VERIFY_X11_FLIP"))

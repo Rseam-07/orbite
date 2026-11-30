@@ -4,6 +4,7 @@
 #include <QWidget>
 
 class QFrame;
+class QPushButton;
 class QVBoxLayout;
 
 namespace orbite {
@@ -31,6 +32,7 @@ signals:
 
 private:
     Controller &controller_;
+    QPushButton *openProject_ = nullptr;
     QFrame *projectTable_ = nullptr;
     QFrame *recentTable_ = nullptr;
     QLabel *recentTitle_ = nullptr;
