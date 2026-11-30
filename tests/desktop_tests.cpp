@@ -1607,6 +1607,55 @@ private slots:
         QVERIFY(restored.findChild<QAction *>("reduceMotion")->isChecked());
     }
 
+    void reviewKeepsItsFullWidthInCompactWindows()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/review-layout";
+        QVERIFY(QDir().mkdir(workspace));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.resize(850, 630);
+        window.show();
+        window.openPath(workspace);
+        QVERIFY(!window.currentId().isEmpty());
+        auto *rail = window.findChild<QWidget *>("rail");
+        auto *panel = window.findChild<QWidget *>("reviewPanel");
+        auto *title = window.findChild<QLabel *>("reviewTitle");
+        auto *refresh = window.findChild<QPushButton *>("refreshReview");
+        auto *sidebar = window.findChild<QPushButton *>("sidebarToggle");
+        auto *review = window.findChild<QPushButton *>("reviewToggle");
+        QVERIFY(rail && panel && title && refresh && sidebar && review);
+        const auto fits = [&] {
+            return panel->isVisible() &&
+                   window.rect().contains(QRect(panel->mapTo(&window, QPoint()), panel->size())) &&
+                   title->visibleRegion().contains(title->rect()) &&
+                   refresh->visibleRegion().contains(refresh->rect());
+        };
+        QVERIFY(rail->isVisible());
+        review->click();
+        QTRY_VERIFY(!rail->isVisible() && !sidebar->isChecked() && fits());
+        window.resize(1120, 630);
+        QTRY_VERIFY(rail->isVisible() && sidebar->isChecked() && fits());
+        window.resize(850, 630);
+        QTRY_VERIFY(!rail->isVisible() && fits());
+        review->click();
+        QTRY_VERIFY(rail->isVisible() && !panel->isVisible());
+        review->click();
+        QTRY_VERIFY(!rail->isVisible() && fits());
+        sidebar->click();
+        QTRY_VERIFY(rail->isVisible() && !panel->isVisible());
+        sidebar->click();
+        QTRY_VERIFY(!rail->isVisible());
+        review->click();
+        QTRY_VERIFY(fits());
+        review->click();
+        QVERIFY(!rail->isVisible());
+    }
+
     void sidebarToggleFreesSpaceAndSearchRestoresIt()
     {
         QTemporaryDir temp;
@@ -2738,8 +2787,12 @@ private slots:
             const QFileInfo info(capture);
             QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + ".png")));
             review->click();
-            QCoreApplication::processEvents();
-            QTRY_VERIFY(fit());
+            auto *panel = window.findChild<QWidget *>("reviewPanel");
+            auto *title = window.findChild<QLabel *>("reviewTitle");
+            QVERIFY(panel && title);
+            QTRY_VERIFY(fit() && panel->isVisible() &&
+                        window.rect().contains(QRect(panel->mapTo(&window, QPoint()), panel->size())) &&
+                        title->visibleRegion().contains(title->rect()));
             QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-review.png")));
         }
         QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {

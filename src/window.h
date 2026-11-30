@@ -43,6 +43,7 @@ signals:
 protected:
     bool event(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
     void chooseProject();
@@ -77,6 +78,7 @@ private:
     void importLegacy();
     void applyAppearance(const QString &choice);
     void displayReview(bool open);
+    void updateSidebarForReview(bool reviewing, int availableWidth);
     void info(const QString &message);
     void action(const std::function<void()> &execute);
 
@@ -103,6 +105,8 @@ private:
     qsizetype transcriptFirstMessage_ = -1;
     int transcriptFirstPosition_ = 0;
     int sidebarWidth_ = 222;
+    QAction *sidebarAction_ = nullptr;
+    bool sidebarSuppressedForReview_ = false;
     QString reviewId_;
     QString reviewReturnId_;
     bool transcriptDeferred_ = false;

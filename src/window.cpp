@@ -1380,6 +1380,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     auto *viewMenu = menuBar()->addMenu("视图");
     viewMenu->addAction("工作台", QKeySequence(Qt::CTRL | Qt::Key_1), this, &Window::showHome);
     auto *showSidebar = viewMenu->addAction("显示项目侧栏");
+    sidebarAction_ = showSidebar;
     showSidebar->setObjectName("showProjectSidebar");
     showSidebar->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
     showSidebar->setCheckable(true);
@@ -1393,6 +1394,11 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connect(sidebarButton, &QPushButton::toggled, showSidebar, &QAction::setChecked);
     connect(showSidebar, &QAction::toggled, this,
             [this, splitter, rail, sidebarButton, updateSidebarTooltip](bool show) {
+        if (show && sidebarSuppressedForReview_) {
+            // An explicit sidebar request in a two-pane layout takes priority.
+            sidebarSuppressedForReview_ = false;
+            displayReview(false);
+        }
         const QSignalBlocker guard(sidebarButton);
         sidebarButton->setChecked(show);
         updateSidebarTooltip(show);
@@ -3720,7 +3726,11 @@ void Window::displayReview(bool open)
                              focus && (focus == review_ || review_->isAncestorOf(focus));
     if (!show)
         reviewReturnId_.clear();
+    if (show)
+        updateSidebarForReview(true, width());
     review_->setVisible(show);
+    if (!show)
+        updateSidebarForReview(false, width());
     if (returnFocus)
         transcript_->setFocus(Qt::OtherFocusReason);
     if (opening) {
@@ -3738,6 +3748,31 @@ void Window::displayReview(bool open)
             review_->refresh();
         }
     }
+}
+
+void Window::updateSidebarForReview(bool reviewing, int availableWidth)
+{
+    if (!sidebarAction_ || !review_)
+        return;
+    const auto *split = qobject_cast<QSplitter *>(centralWidget());
+    if (!split)
+        return;
+    const int threePanes = split->widget(0)->minimumWidth() + split->widget(1)->minimumWidth() +
+                           review_->minimumWidth() + 2 * split->handleWidth();
+    if (reviewing && availableWidth < threePanes && sidebarAction_->isChecked()) {
+        sidebarSuppressedForReview_ = true;
+        sidebarAction_->setChecked(false);
+    } else if (sidebarSuppressedForReview_ && (!reviewing || availableWidth >= threePanes)) {
+        sidebarSuppressedForReview_ = false;
+        sidebarAction_->setChecked(true);
+    }
+}
+
+void Window::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (review_ && !review_->isHidden())
+        updateSidebarForReview(true, event->size().width());
 }
 
 bool Window::event(QEvent *event)
