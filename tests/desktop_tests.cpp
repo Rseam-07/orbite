@@ -4007,6 +4007,12 @@ private slots:
         QVERIFY(QDir().mkpath(workspace));
         QVERIFY(QDir().mkpath(QFileInfo(left).path()));
         QVERIFY(QDir().mkpath(QFileInfo(right).path()));
+        QVERIFY(QDir().mkpath(folder + "/node_modules"));
+        {
+            QFile excluded(folder + "/node_modules/skipped-fixture.txt");
+            QVERIFY(excluded.open(QIODevice::WriteOnly));
+            QCOMPARE(excluded.write("not included"), 12);
+        }
         for (const auto &entry : QList<QPair<QString, QByteArray>>{
                  {left, "left-47a"}, {right, "right-9bf"}}) {
             QFile file(entry.first);
@@ -4063,7 +4069,10 @@ private slots:
         QVERIFY(controller.thread(id)->draft.empty());
         QVERIFY(controller.runtime(id).scope.cwd != QFileInfo(workspace).canonicalFilePath());
         QVERIFY(!QFileInfo::exists(workspace + "/.orbit-attachments"));
-        const auto batch = profile.threads().value(id).messages.first().attachmentBatch;
+        const auto saved = profile.threads().value(id).messages.first();
+        QCOMPARE(saved.skippedAttachmentEntries, 1);
+        QVERIFY(transcript->toPlainText().contains("已跳过 1 个条目"));
+        const auto batch = saved.attachmentBatch;
         QVERIFY(batch.startsWith(controller.runtime(id).scope.cwd + "/.orbit-attachments/turn-"));
         QCOMPARE(controller.retainedAttachmentDirectory(id, batch), batch);
         QFile originalLeft(left);
@@ -4071,7 +4080,21 @@ private slots:
         QVERIFY(originalLeft.open(QIODevice::ReadOnly) && originalRight.open(QIODevice::ReadOnly));
         QCOMPARE(originalLeft.readAll(), QByteArray("left-47a"));
         QCOMPARE(originalRight.readAll(), QByteArray("right-9bf"));
+        QVERIFY(QFileInfo::exists(folder + "/node_modules/skipped-fixture.txt"));
+        QVERIFY(!QFileInfo::exists(batch + "/1/" + QFileInfo(folder).fileName() + "/node_modules"));
         controller.stopAll();
+
+        Controller reopened(profile, fixture);
+        Window reopenedWindow(reopened);
+        reopenedWindow.show();
+        reopenedWindow.openPath(workspace);
+        QCOMPARE(reopenedWindow.currentId(), id);
+        auto *history = reopenedWindow.findChild<QTextBrowser *>("transcript");
+        QVERIFY(history);
+        QTRY_VERIFY(history->toPlainText().contains("已跳过 1 个条目"));
+        QVERIFY(history->toPlainText().contains("查看本轮副本"));
+        QCOMPARE(reopened.thread(id)->messages.first().skippedAttachmentEntries, 1);
+        QCOMPARE(reopened.thread(id)->messages.last().skippedAttachmentEntries, 0);
     }
 
     void attachmentTrayCollapsesLongDraftsAndKeepsStaleCount()
@@ -4109,10 +4132,11 @@ private slots:
         QVERIFY(QFile::remove(staged.last()));
         controller.setDraft(id, {"保留这段未发送的草稿", staged});
         auto *toggle = window.findChild<QPushButton *>("attachmentTrayToggle");
-        auto *transcript = window.findChild<QWidget *>("transcript");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
         const auto *flip = window.findChild<QWidget *>("pageFlip");
         QVERIFY(toggle && transcript && flip);
         QTRY_VERIFY(transcript->isVisible() && transcript->height() > 0 && !flip->isVisible());
+        QTRY_VERIFY(transcript->toPlainText().contains(recent.messages.last().text));
         const auto visible = [&window] {
             const auto chips = window.findChildren<QPushButton *>("stagedAttachment");
             return std::count_if(chips.cbegin(), chips.cend(), [](auto *chip) { return chip->isVisible(); });

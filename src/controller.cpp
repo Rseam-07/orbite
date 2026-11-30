@@ -656,7 +656,8 @@ void Controller::beginSend(const QString &id)
         run.cancelStaging.reset();
         auto &thread = threads_[id];
         const bool queued = run.source == SendSource::Queue;
-        Message message{"user", outbound.text, {}, {}, result.value->batch.directory};
+        Message message{"user", outbound.text, {}, {}, result.value->batch.directory,
+                        result.value->batch.skipped};
         for (const auto &file : result.value->batch.files)
             message.attachments << file.name;
         const auto oldTitle = thread.title;
