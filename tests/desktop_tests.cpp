@@ -283,6 +283,77 @@ private slots:
         QVERIFY(profile.threads().value(id).messages.last().text.contains("已写入"));
     }
 
+    void reviewLabelsUnmergedGitPathsBeforeOrdinaryChanges()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/conflict";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto git = [&](const QStringList &args, int expected = 0) {
+            const auto result = runCommand(findTool("git"), args, workspace, 10000, 1024 * 1024);
+            if (result.code != expected)
+                throw Failure(QString::fromUtf8(result.error + result.output));
+            return result.output;
+        };
+        const auto write = [&](const QString &name, const QByteArray &contents) {
+            QFile file(workspace + "/" + name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                   file.write(contents) == contents.size();
+        };
+        git({"init", "-qb", "baseline"});
+        git({"config", "user.name", "Orbite QA"});
+        git({"config", "user.email", "orbite@example.test"});
+        git({"config", "commit.gpgSign", "false"});
+        git({"config", "rerere.enabled", "false"});
+        QVERIFY(write("changed-on-one-side.txt", "original\n"));
+        QVERIFY(write("ordinary-delete.txt", "tracked\n"));
+        git({"add", "."});
+        git({"commit", "-qm", "base"});
+        git({"checkout", "-qb", "other"});
+        QVERIFY(write("both-add.txt", "other version\n"));
+        git({"add", "both-add.txt"});
+        git({"rm", "-q", "changed-on-one-side.txt"});
+        git({"commit", "-qm", "other edits"});
+        git({"checkout", "-q", "baseline"});
+        QVERIFY(write("both-add.txt", "baseline version\n"));
+        QVERIFY(write("changed-on-one-side.txt", "baseline modified\n"));
+        git({"add", "."});
+        git({"commit", "-qm", "baseline edits"});
+        git({"merge", "--no-edit", "other"}, 1);
+        QVERIFY(write("ordinary-new.txt", "new\n"));
+        QVERIFY(QFile::remove(workspace + "/ordinary-delete.txt"));
+        const auto original = git({"status", "--porcelain=v1"});
+        QVERIFY(original.contains("AA both-add.txt"));
+        QVERIFY(original.contains("UD changed-on-one-side.txt"));
+        QVERIFY(original.contains(" D ordinary-delete.txt"));
+        QVERIFY(original.contains("?? ordinary-new.txt"));
+
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"keep this draft", {}});
+        auto *review = window.findChild<QPushButton *>("reviewToggle");
+        auto *files = window.findChild<QListWidget *>("changedFiles");
+        QVERIFY(review && files);
+        review->click();
+        QTRY_COMPARE_WITH_TIMEOUT(files->count(), 4, 6000);
+        QHash<QString, QString> labels;
+        for (int i = 0; i < files->count(); ++i)
+            labels.insert(files->item(i)->data(Qt::UserRole).toString(), files->item(i)->text());
+        QCOMPARE(labels.value("both-add.txt"), "冲突  both-add.txt");
+        QCOMPARE(labels.value("changed-on-one-side.txt"), "冲突  changed-on-one-side.txt");
+        QCOMPARE(labels.value("ordinary-delete.txt"), "删除  ordinary-delete.txt");
+        QCOMPARE(labels.value("ordinary-new.txt"), "新增  ordinary-new.txt");
+        QCOMPARE(git({"status", "--porcelain=v1"}), original);
+        QCOMPARE(controller.thread(id)->draft.text, "keep this draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void navigatesRealGitHunksWithoutEditingThePatchOrDraft()
     {
         QTemporaryDir temp;

@@ -415,9 +415,13 @@ void ReviewPanel::refresh()
                 files_->clear();
                 review_ = result.value.value_or(Review{});
                 for (const auto &change : std::as_const(review_.files)) {
-                    const auto kind = change.status == "??" || change.status.contains('A') ? QString("新增") :
-                                      change.status.contains('D') ? QString("删除") :
-                                      change.status.contains('U') ? QString("冲突") : QString("修改");
+                    const auto &status = change.status;
+                    // Unmerged index pairs take precedence over ordinary adds and deletes.
+                    const bool unmerged = status == "DD" || status == "AU" || status == "UD" ||
+                                          status == "UA" || status == "DU" || status == "AA" || status == "UU";
+                    const auto kind = unmerged ? QString("冲突") :
+                                      status == "??" || status.contains('A') ? QString("新增") :
+                                      status.contains('D') ? QString("删除") : QString("修改");
                     auto *item = new QListWidgetItem(kind + "  " + change.path, files_);
                     item->setData(Qt::UserRole, change.path);
                     item->setToolTip(change.path);
