@@ -109,10 +109,14 @@ protected:
         // In narrow panes preserve the tail (e.g. "-12.txt"), not a common
         // leading fragment. Keep source numbers and stale status at the front.
         const auto fm = fontMetrics();
-        const auto budget = qMax(0, available - fm.horizontalAdvance(prefix_));
-        option.text = prefix_ + fm.elidedText(name_, Qt::ElideLeft, budget);
+        auto prefix = prefix_;
+        const QString staleMark = QStringLiteral("失效 · ");
+        if (prefix.startsWith(staleMark) && fm.horizontalAdvance(prefix + name_) > available)
+            prefix.replace(0, staleMark.size(), QStringLiteral("! "));
+        const auto budget = qMax(0, available - fm.horizontalAdvance(prefix));
+        option.text = prefix + fm.elidedText(name_, Qt::ElideLeft, budget);
         if (fm.horizontalAdvance(option.text) > available)
-            option.text = fm.elidedText(prefix_.isEmpty() ? name_ : prefix_.trimmed(), Qt::ElideRight, available);
+            option.text = fm.elidedText(prefix.isEmpty() ? name_ : prefix.trimmed(), Qt::ElideRight, available);
         option.text.replace('&', "&&");
         QStylePainter painter(this);
         painter.drawControl(QStyle::CE_PushButton, option);
@@ -3042,6 +3046,11 @@ void Window::syncAttachmentTray()
     if (!hasMore)
         attachmentTrayExpanded_ = false;
     auto *layout = qobject_cast<QGridLayout *>(files_->layout());
+    // In the four-column tray, a long name in one column must not take
+    // all the room the other three need to show their filenames.
+    for (int column = 0; column < firstRowCount; ++column)
+        layout->setColumnStretch(column, hasMore ? 1 : 0);
+    layout->setColumnStretch(firstRowCount, hasMore ? 0 : 1);
     for (int i = 0; i < layout->count(); ++i) {
         auto *cell = layout->itemAt(i)->widget();
         if (cell == attachmentTrayToggle_)
