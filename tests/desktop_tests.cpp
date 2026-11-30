@@ -4217,6 +4217,17 @@ private slots:
         QVERIFY(toggle->text().contains("1 项失效"));
         QVERIFY(toggle->accessibleName().contains("展开其余 12 项附件"));
         QVERIFY(toggle->accessibleDescription().contains("共 16 项"));
+        const auto chips = window.findChildren<QPushButton *>("stagedAttachment");
+        QCOMPARE(chips.size(), 16);
+        for (int i = 0; i < 4; ++i) {
+            const auto name = QFileInfo(staged.at(i)).fileName();
+            QCOMPARE(chips.at(i)->text(), name);
+            QCOMPARE(chips.at(i)->accessibleName(), "文件选项：" + name);
+            QVERIFY(chips.at(i)->toolTip().contains(QDir::toNativeSeparators(staged.at(i))));
+            auto *remove = chips.at(i)->parentWidget()->findChild<QPushButton *>("removeStagedAttachment");
+            QVERIFY(remove && remove->isVisible());
+            QVERIFY(!chips.at(i)->geometry().intersects(remove->geometry()));
+        }
         toggle->setFocus(Qt::TabFocusReason);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
         // Settle the first layout and measure both collapsed states with the same focus.
@@ -4236,6 +4247,12 @@ private slots:
         if (!preview.isEmpty()) {
             const QFileInfo info(preview);
             QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-expanded.png")));
+            window.resize(1120, 630);
+            QTRY_COMPARE(window.size(), QSize(1120, 630));
+            QCoreApplication::processEvents();
+            QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-wide.png")));
+            window.resize(850, 630);
+            QTRY_COMPARE(window.size(), QSize(850, 630));
         }
         QTest::keyClick(toggle, Qt::Key_Space);
         QTRY_COMPARE(visible(), 4);

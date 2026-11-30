@@ -65,6 +65,8 @@
 #include <QStatusBar>
 #include <QStringListModel>
 #include <QStyle>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QStyleHints>
 #include <QTextBrowser>
 #include <QTextBlock>
@@ -86,6 +88,40 @@ namespace orbite {
 namespace {
 
 Q_LOGGING_CATEGORY(pageMotionLog, "orbite.motion", QtWarningMsg)
+
+// Keep the actual filename as the button's text for accessibility and layout.
+class AttachmentChip final : public QPushButton {
+public:
+    AttachmentChip(const QString &prefix, const QString &name, QWidget *parent)
+        : QPushButton(prefix + name, parent), prefix_(prefix), name_(name)
+    {
+        setMinimumWidth(1);
+        setMaximumWidth(166);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        const auto contents = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+        const auto available = qMax(0, contents.width() - (option.icon.isNull() ? 0 : option.iconSize.width() + 4));
+        // In narrow panes preserve the tail (e.g. "-12.txt"), not a common
+        // leading fragment. Keep source numbers and stale status at the front.
+        const auto fm = fontMetrics();
+        const auto budget = qMax(0, available - fm.horizontalAdvance(prefix_));
+        option.text = prefix_ + fm.elidedText(name_, Qt::ElideLeft, budget);
+        if (fm.horizontalAdvance(option.text) > available)
+            option.text = fm.elidedText(prefix_.isEmpty() ? name_ : prefix_.trimmed(), Qt::ElideRight, available);
+        option.text.replace('&', "&&");
+        QStylePainter painter(this);
+        painter.drawControl(QStyle::CE_PushButton, option);
+    }
+
+private:
+    QString prefix_;
+    QString name_;
+};
 
 // Keep the bounded original; fit mode never destroys detail needed at 1:1.
 class AttachmentImageCanvas final : public QWidget {
@@ -2749,9 +2785,8 @@ void Window::renderFiles(const Draft &draft)
         auto *parts = new QHBoxLayout(cell);
         parts->setContentsMargins(0, 0, 0, 0);
         parts->setSpacing(2);
-        auto *chip = button({}, cell);
-        chip->setObjectName("stagedAttachment");
-        chip->setMinimumWidth(1);
+        QString displayName = name;
+        QString prefix = stale ? QStringLiteral("失效 · ") : QString();
         if (ambiguous) {
             // Keep same-name chips distinct even when parent labels are identical
             // or elided. The tooltip and accessible name carry the full source.
@@ -2771,13 +2806,11 @@ void Window::renderFiles(const Draft &draft)
                     break;
                 }
             }
-            const auto badge = QString::number(++occurrences[key]) + " · ";
-            chip->setText(badge + chip->fontMetrics().elidedText(context, Qt::ElideMiddle, 72) + " ▾");
-        } else {
-            chip->setText(chip->fontMetrics().elidedText(name, Qt::ElideMiddle, 63) + " ▾");
+            prefix += QString::number(++occurrences[key]) + " · ";
+            displayName = context;
         }
-        if (stale)
-            chip->setText("失效 · " + chip->text());
+        auto *chip = new AttachmentChip(prefix, displayName, cell);
+        chip->setObjectName("stagedAttachment");
         chip->setProperty("small", true);
         chip->setProperty("staleAttachment", stale);
         setLineIcon(chip, info.isDir() ? Icon::Folder : Icon::Attachment);
@@ -2787,7 +2820,6 @@ void Window::renderFiles(const Draft &draft)
         chip->setAccessibleName(QStringLiteral("%1选项：%2").arg(kind, accessibleSource));
         chip->setToolTip(QStringLiteral("%1：%2\n点击文件名查看附件选项。").arg(kind, source) +
                          (stale ? QStringLiteral("\n此来源已移动或不可用，可从菜单替换。") : QString()));
-        chip->setMaximumWidth(chip->sizeHint().width());
         parts->addWidget(chip, 1);
         auto *remove = button("×", cell);
         remove->setObjectName("removeStagedAttachment");
@@ -2797,7 +2829,8 @@ void Window::renderFiles(const Draft &draft)
         remove->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, accessibleSource));
         remove->setToolTip("从草稿移除，不删除原件");
         parts->addWidget(remove);
-        cell->setMaximumWidth(chip->maximumWidth() + remove->width() + parts->spacing());
+        cell->setMaximumWidth(qMin(chip->sizeHint().width(), chip->maximumWidth()) +
+                              remove->width() + parts->spacing());
         chip->setContextMenuPolicy(Qt::CustomContextMenu);
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
