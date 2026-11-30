@@ -127,11 +127,12 @@ jobs:
           work="$RUNNER_TEMP/orbite-linux-package"
           stage="$work/stage"
           extracted="$work/extracted"
-          mkdir -p "$stage/bin" "$stage/lib" "$stage/plugins/platforms" "$stage/plugins/sqldrivers" "$extracted"
+          mkdir -p "$stage/bin" "$stage/lib" "$stage/plugins/platforms" "$stage/plugins/sqldrivers" "$stage/plugins/imageformats" "$extracted"
           install -m 755 build/Orbite "$stage/bin/Orbite"
           install -m 644 "$QT_ROOT_DIR/plugins/platforms/libqxcb.so" "$stage/plugins/platforms/"
           install -m 644 "$QT_ROOT_DIR/plugins/sqldrivers/libqsqlite.so" "$stage/plugins/sqldrivers/"
-          install -m 644 LICENSE licenses/Qt-LGPL-3.0.txt licenses/Qt-GPL-3.0.txt "$stage/"
+          install -m 644 "$QT_ROOT_DIR/plugins/imageformats/libqjpeg.so" "$stage/plugins/imageformats/"
+          install -m 644 LICENSE licenses/Qt-LGPL-3.0.txt licenses/Qt-GPL-3.0.txt licenses/JPEG-NOTICE.txt "$stage/"
           install -m 644 docs/ubuntu-qa-readme.txt "$stage/README-FIRST.txt"
           test "$("$QT_ROOT_DIR/bin/qmake" -query QT_VERSION)" = 6.8.3
           for lib in data i18n uc; do
@@ -154,6 +155,7 @@ jobs:
             ldd build/Orbite
             ldd "$QT_ROOT_DIR/plugins/platforms/libqxcb.so"
             ldd "$QT_ROOT_DIR/plugins/sqldrivers/libqsqlite.so"
+            ldd "$QT_ROOT_DIR/plugins/imageformats/libqjpeg.so"
           } > "$work/linked-libraries"
           cat "$work/linked-libraries"
           if grep -F 'not found' "$work/linked-libraries"; then exit 1; fi
@@ -194,6 +196,7 @@ jobs:
             ldd "$extracted/bin/Orbite"
             ldd "$extracted/plugins/platforms/libqxcb.so"
             ldd "$extracted/plugins/sqldrivers/libqsqlite.so"
+            ldd "$extracted/plugins/imageformats/libqjpeg.so"
           } > "$work/extracted-libraries"
           cat "$work/extracted-libraries"
           if grep -E 'not found|/Qt/6\.' "$work/extracted-libraries"; then exit 1; fi
@@ -353,7 +356,7 @@ jobs:
           New-Item -ItemType Directory -Path (Join-Path $work 'stage'), (Join-Path $work 'extracted') -ErrorAction Stop | Out-Null
           $exe = Join-Path $work 'stage/Orbite.exe'
           Copy-Item ./build/Release/Orbite.exe -Destination $exe
-          Copy-Item ./LICENSE, ./licenses/Qt-LGPL-3.0.txt, ./licenses/Qt-GPL-3.0.txt -Destination (Split-Path $exe)
+          Copy-Item ./LICENSE, ./licenses/Qt-LGPL-3.0.txt, ./licenses/Qt-GPL-3.0.txt, ./licenses/JPEG-NOTICE.txt -Destination (Split-Path $exe)
           Copy-Item ./docs/windows-qa-readme.txt -Destination (Join-Path (Split-Path $exe) 'README-FIRST.txt')
           # The profile uses QSQLITE exclusively; keep the platform and SQLite plugins.
           & (Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe') --release --no-translations --no-compiler-runtime --no-system-d3d-compiler --exclude-plugins 'qsqlmimer,qsqlodbc,qsqlpsql' $exe
@@ -361,7 +364,7 @@ jobs:
           $zip = Join-Path $work 'Orbite-0.8.0-beta.2-windows-x64.zip'
           Compress-Archive -Path (Join-Path $work 'stage/*') -DestinationPath $zip
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'extracted')
-          foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'README-FIRST.txt') {
+          foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'JPEG-NOTICE.txt', 'README-FIRST.txt') {
             if (-not (Test-Path -LiteralPath (Join-Path $work "extracted/$file") -PathType Leaf)) { throw "Package is missing $file" }
           }
           $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
@@ -372,6 +375,7 @@ jobs:
             if (Test-Path -LiteralPath (Join-Path $extracted "sqldrivers/$plugin")) { throw "Unexpected SQL driver in ZIP: $plugin" }
           }
           if (Test-Path -LiteralPath (Join-Path $extracted 'D3Dcompiler_47.dll')) { throw 'Unexpected system Direct3D compiler in ZIP' }
+          if (-not (Test-Path -LiteralPath (Join-Path $extracted 'imageformats/qjpeg.dll'))) { throw 'JPEG decoder missing from Windows ZIP' }
           Write-Output 'Windows package file inventory:'
           Get-ChildItem -LiteralPath $extracted -File -Recurse -ErrorAction Stop |
             ForEach-Object { [IO.Path]::GetRelativePath($extracted, $_.FullName) } |

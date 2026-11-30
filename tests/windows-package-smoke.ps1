@@ -51,6 +51,17 @@ $root = Join-Path $TempRoot ("orbite-smoke-" + [Guid]::NewGuid().ToString('N'))
 $normal = Join-Path $root 'fresh profile'
 $future = Join-Path $root 'unsupported profile'
 try {
+    $codec = Start-Process -FilePath $Executable -ArgumentList '--check-jpeg-decoder' -PassThru -WorkingDirectory (Split-Path $Executable)
+    try {
+        if (-not $codec.WaitForExit(20000)) {
+            $codec.Kill()
+            throw 'Windows ZIP JPEG decoder probe timed out.'
+        }
+        if ($codec.ExitCode -ne 0) { throw "Windows ZIP could not decode the JPEG fixture (exit $($codec.ExitCode))." }
+        Write-Output 'Windows ZIP decoded the JPEG fixture without Qt SDK paths.'
+    } finally {
+        $codec.Dispose()
+    }
     $lock = Join-Path $normal 'workspace.lock'
     Test-Launch $normal 'Orbite' {
         param($first)

@@ -1,0 +1,8 @@
+This software is based in part on the work of the Independent JPEG Group.
+
+Qt's qjpeg plugin uses libjpeg-turbo. See the Qt attribution for the
+Independent JPEG Group License and the modified BSD license:
+https://doc.qt.io/qt-6.8/qtgui-attribution-libjpeg.html
+
+Matching upstream Qt Base source and notices are identified in the
+Qt distribution information included with this package.

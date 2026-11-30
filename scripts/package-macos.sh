@@ -40,14 +40,17 @@ esac
 
 platform_plugin="$app/Contents/PlugIns/platforms/libqcocoa.dylib"
 sqlite_plugin="$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
-mkdir -p "$(dirname "$platform_plugin")" "$(dirname "$sqlite_plugin")"
+jpeg_plugin="$app/Contents/PlugIns/imageformats/libqjpeg.dylib"
+mkdir -p "$(dirname "$platform_plugin")" "$(dirname "$sqlite_plugin")" "$(dirname "$jpeg_plugin")"
 install -m 755 "$qt_prefix/plugins/platforms/libqcocoa.dylib" "$platform_plugin"
 install -m 755 "$qt_prefix/plugins/sqldrivers/libqsqlite.dylib" "$sqlite_plugin"
+install -m 755 "$qt_prefix/plugins/imageformats/libqjpeg.dylib" "$jpeg_plugin"
 resources="$app/Contents/Resources"
 printf '[Paths]\nPlugins=PlugIns\n' > "$resources/qt.conf"
 mkdir "$resources/Licenses"
 install -m 644 "$repo/LICENSE" "$resources/Licenses/Orbite-MIT.txt"
-install -m 644 "$repo/licenses/"Qt-*.txt "$resources/Licenses/"
+install -m 644 "$repo/licenses/"Qt-*.txt "$repo/licenses/JPEG-NOTICE.txt" "$resources/Licenses/"
+install -m 644 "$repo/licenses/JPEG-NOTICE.txt" "$stage/disk/"
 qt_version="$("$qt_prefix/bin/qtpaths" --qt-version)"
 cat > "$resources/Licenses/Third-Party-Notices.txt" <<NOTICE
 Orbite dynamically links to Qt Base $qt_version.
@@ -64,14 +67,15 @@ You can rebuild Orbite from its tagged source with a compatible Qt SDK, or
 replace the dynamic Qt components in a local copy and sign that modified copy.
 NOTICE
 install -m 644 "$resources/Licenses/Third-Party-Notices.txt" "$stage/disk/Third-Party-Notices.txt"
-deploy_args=(-no-plugins "-executable=$platform_plugin" "-executable=$sqlite_plugin" "-codesign=$identity")
+deploy_args=(-no-plugins "-executable=$platform_plugin" "-executable=$sqlite_plugin" "-executable=$jpeg_plugin" "-codesign=$identity")
 if [[ "$identity" != "-" ]]; then
     deploy_args+=(-hardened-runtime -timestamp)
 fi
 printf '%s\n' 'Deploy Qt frameworks and plugins'
 "$macdeployqt" "$app" "${deploy_args[@]}"
 test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
-test -f "$app/Contents/PlugIns/sqldrivers/libqsqlite.dylib"
+test -f "$sqlite_plugin"
+test -f "$jpeg_plugin"
 printf '%s\n' 'Verify the staged app signature'
 codesign --verify --deep --strict "$app"
 

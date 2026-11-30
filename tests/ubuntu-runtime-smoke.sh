@@ -21,7 +21,7 @@ if [[ "$probe" == loader ]]; then
     dpkg-query -W | LC_ALL=C sort
     (
         export LD_LIBRARY_PATH="$pkg/lib"
-        for elf in "$pkg/bin/Orbite" "$pkg"/plugins/platforms/*.so "$pkg"/plugins/sqldrivers/*.so; do
+        for elf in "$pkg/bin/Orbite" "$pkg"/plugins/platforms/*.so "$pkg"/plugins/sqldrivers/*.so "$pkg"/plugins/imageformats/libqjpeg.so; do
             echo "Checking ${elf#"$pkg/"}"
             ldd "$elf"
         done
@@ -78,6 +78,9 @@ fi
 if [[ "$probe" != desktop ]]; then exit 2; fi
 xvfb-run -a -e /dev/stderr -s '-screen 0 1440x900x24' bash -euo pipefail -s -- "$pkg/Orbite" "$expected" <<'DESKTOP'
 app="$1"
+test "$("$app" --check-jpeg-decoder --profile "$HOME/check-jpeg-no-profile")" = 'JPEG decoder OK'
+test ! -e "$HOME/check-jpeg-no-profile"
+echo 'Decoded the JPEG fixture using the extracted archive without the Qt SDK.'
 actual=$("$app" --build-info --profile "$HOME/identity-only")
 test "$actual" = "$2"
 test ! -e "$HOME/identity-only"

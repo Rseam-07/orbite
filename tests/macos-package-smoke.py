@@ -43,6 +43,9 @@ def check_startup(executable, scratch):
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
         "QT_QPA_PLATFORM": "cocoa",
     }
+    phase("Decode an independent JPEG fixture using the mounted Orbite executable")
+    subprocess.run([str(executable), "--check-jpeg-decoder"], check=True, timeout=20,
+                   cwd=home, env=env, stdin=subprocess.DEVNULL)
     phase("Launch mounted Orbite on Cocoa without Qt SDK paths")
     db = profile / "orbite.sqlite3"
     with subprocess.Popen([str(executable), "--profile", str(profile)], env=env, cwd=home,

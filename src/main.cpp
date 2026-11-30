@@ -2,9 +2,12 @@
 #include "window.h"
 
 #include <QApplication>
+#include <QByteArray>
+#include <QColor>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QLockFile>
 #include <QMessageBox>
 #include <QStandardPaths>
@@ -27,10 +30,27 @@ int main(int argc, char **argv)
     parser.addOption(profile);
     const QCommandLineOption buildInfo("build-info", "Print the build identity without opening a profile.");
     parser.addOption(buildInfo);
+    const QCommandLineOption jpegProbe("check-jpeg-decoder", "Verify the packaged JPEG decoder without opening a profile.");
+    parser.addOption(jpegProbe);
     parser.addPositionalArgument("project", "Open this project in the workbench.", "[project]");
     parser.process(app);
     if (parser.isSet(buildInfo)) {
         QTextStream(stdout) << orbite::buildIdentity() << Qt::endl;
+        return 0;
+    }
+
+    if (parser.isSet(jpegProbe)) {
+        // Fixed 11 × 7 grayscale JPEG produced independently of Qt.
+        const auto bytes = QByteArray::fromBase64(
+            "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQ"
+            "DQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAAHAAsBAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/"
+            "xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/ALwP/9k=");
+        const auto image = QImage::fromData(bytes, "JPEG");
+        if (image.size() != QSize(11, 7) || qAbs(image.pixelColor(5, 3).red() - 173) > 2) {
+            QTextStream(stderr) << "JPEG decoder failed the bundled fixture" << Qt::endl;
+            return 1;
+        }
+        QTextStream(stdout) << "JPEG decoder OK" << Qt::endl;
         return 0;
     }
 
