@@ -59,6 +59,9 @@ private:
     QLabel *headingDescription_ = nullptr;
     QLabel *projectDropHint_ = nullptr;
     QPushButton *openProject_ = nullptr;
+    QFrame *pinnedTable_ = nullptr;
+    QLabel *pinnedTitle_ = nullptr;
+    QVBoxLayout *pinned_ = nullptr;
     QFrame *projectTable_ = nullptr;
     QFrame *recentTable_ = nullptr;
     QLabel *recentTitle_ = nullptr;

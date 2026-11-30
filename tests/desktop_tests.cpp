@@ -685,6 +685,86 @@ private slots:
         QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
     }
 
+    void workbenchKeepsOlderPinnedSessionsSeparateFromRecents()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir().mkpath(root + "/release") && QDir().mkpath(root + "/design"));
+        Profile profile(root + "/profile");
+        profile.save(Project{"release", root + "/release"});
+        profile.save(Project{"design", root + "/design"});
+        const auto add = [&](const QString &id, const QString &title, const QString &project,
+                             int age, bool pinned = false, bool archived = false) {
+            Thread thread;
+            thread.id = id;
+            thread.title = title;
+            thread.project = project;
+            thread.updated = QDateTime::fromString("2026-11-29T12:00:00Z", Qt::ISODate).addDays(-age);
+            thread.pinned = pinned;
+            thread.archived = archived;
+            if (id == "kept")
+                thread.draft.text = "This draft is private";
+            profile.save(thread);
+        };
+        add("kept", "跨平台发布验收", "release", 60, true);
+        add("other", "整理工作台配色", "design", 40, true);
+        add("archived", "已经归档的会话", "release", 65, true, true);
+        const QStringList titles{"检查 Windows 安装包", "补 Linux 启动说明", "梳理预览边距", "检查附件错误反馈",
+                                 "确认历史导入", "整理回归测试", "验证图片预览", "早期笔记", "旧草稿"};
+        for (int i = 0; i < titles.size(); ++i)
+            add(QString("recent-%1").arg(i), titles[i], "release", i);
+        const auto capture = qEnvironmentVariable("ORBITE_WORKBENCH_PINNED_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Controller controller(profile);
+        Workbench view(controller, nullptr);
+        view.resize(760, 650);
+        view.rebuild({});
+        view.show();
+        QApplication::setActiveWindow(&view);
+        const auto rowFor = [&](const QString &kind, const QString &id) -> QPushButton * {
+            for (auto *row : view.findChildren<QPushButton *>(kind)) {
+                if (row->property("workbenchThreadId").toString() == id)
+                    return row;
+            }
+            return nullptr;
+        };
+        QCOMPARE(view.findChildren<QPushButton *>("workbenchPinnedRow").size(), 2);
+        QCOMPARE(view.findChildren<QPushButton *>("workbenchRecentRow").size(), 7);
+        QVERIFY(!rowFor("workbenchRecentRow", "kept"));
+        QVERIFY(!rowFor("workbenchPinnedRow", "archived"));
+        auto *pin = rowFor("workbenchPinnedRow", "kept");
+        QVERIFY(pin && rowFor("workbenchPinnedRow", "other"));
+        QVERIFY(pin->accessibleName().contains("有草稿"));
+        QVERIFY(!pin->toolTip().contains("This draft is private"));
+        if (!capture.isEmpty())
+            QVERIFY(view.grab().save(capture));
+        auto *open = view.findChild<QPushButton *>("workbenchOpenProject");
+        QVERIFY(open);
+        open->setFocus();
+        QTest::keyClick(open, Qt::Key_Tab);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rowFor("workbenchPinnedRow", "other")));
+        pin->setFocus();
+        view.rebuild("release");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(view.findChildren<QPushButton *>("workbenchPinnedRow").size(), 1);
+        QVERIFY(!rowFor("workbenchPinnedRow", "other"));
+        pin = rowFor("workbenchPinnedRow", "kept");
+        QVERIFY(pin);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(pin));
+        QSignalSpy selected(&view, &Workbench::threadSelected);
+        QTest::keyClick(pin, Qt::Key_Space);
+        QTRY_COMPARE(selected.size(), 1);
+        QCOMPARE(selected.first().first().toString(), QString("kept"));
+        controller.setPinned("kept", false);
+        view.rebuild("release");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(view.findChildren<QPushButton *>("workbenchPinnedRow").isEmpty());
+        QCOMPARE(view.findChildren<QPushButton *>("workbenchRecentRow").size(), 7);
+        QCOMPARE(profile.threads().value("kept").draft.text, "This draft is private");
+    }
+
     void workbenchShowsLoginForTheCorrectSessionAndClearsItOnReady()
     {
         QTemporaryDir temp;

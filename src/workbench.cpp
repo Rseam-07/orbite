@@ -206,6 +206,17 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     layout->addLayout(heading_);
     layout->addSpacing(8);
 
+    pinnedTitle_ = label("置顶会话", "sectionTitle", content);
+    layout->addWidget(pinnedTitle_);
+    pinnedTable_ = new QFrame(content);
+    pinnedTable_->setObjectName("homeTable");
+    pinned_ = new QVBoxLayout(pinnedTable_);
+    pinned_->setContentsMargins(0, 0, 0, 0);
+    pinned_->setSpacing(0);
+    layout->addWidget(pinnedTable_);
+    pinnedTitle_->hide();
+    pinnedTable_->hide();
+
     projectTitle_ = label("项目", "sectionTitle", content);
     layout->addWidget(projectTitle_);
     projectTable_ = new QFrame(content);
@@ -317,7 +328,9 @@ void Workbench::rebuild(const QString &project)
         focusedThread = focused->property("workbenchThreadId").toString();
     }
     QPushButton *replacement = nullptr;
+    QList<QPushButton *> pinnedButtons, projectButtons, recentButtons;
     clear(projects_);
+    clear(pinned_);
     clear(recent_);
     auto ordered = controller_.projects().values();
     std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
@@ -338,6 +351,7 @@ void Workbench::rebuild(const QString &project)
         for (const auto &item : ordered) {
             const auto name = projectName(item);
             auto *button = row(projectTable_, projects_, name, 52);
+            projectButtons.append(button);
             button->setProperty("workspaceRow", true);
             button->setProperty("workbenchProjectId", item.id);
             if (!focusedProject.isEmpty() && focusedProject == item.id)
@@ -376,8 +390,14 @@ void Workbench::rebuild(const QString &project)
         }
     }
 
+    const bool hasPinned = std::any_of(threads.cbegin(), threads.cend(),
+                                       [](const auto *thread) { return thread->pinned; });
+    pinnedTitle_->setVisible(hasPinned);
+    pinnedTable_->setVisible(hasPinned);
     recentTitle_->setText(project.isEmpty() ? "最近会话" : projectName(controller_.projects().value(project)) + " 的最近会话");
-    const bool showRecent = !threads.isEmpty() || !project.isEmpty();
+    const bool hasRecent = std::any_of(threads.cbegin(), threads.cend(),
+                                       [](const auto *thread) { return !thread->pinned; });
+    const bool showRecent = hasRecent || (threads.isEmpty() && !project.isEmpty());
     recentTitle_->setVisible(showRecent);
     recentTable_->setVisible(showRecent);
     if (threads.isEmpty() && showRecent) {
@@ -385,8 +405,15 @@ void Workbench::rebuild(const QString &project)
         empty->setContentsMargins(12, 15, 12, 15);
         recent_->addWidget(empty);
     }
-    const auto visible = threads.mid(0, 7);
-    for (const auto *thread : visible) {
+    int recentCount = 0;
+    for (const auto *thread : threads) {
+        if (!thread->pinned) {
+            if (recentCount == 7)
+                continue;
+            ++recentCount;
+        }
+        auto *table = thread->pinned ? pinnedTable_ : recentTable_;
+        auto *section = thread->pinned ? pinned_ : recent_;
         const auto run = controller_.runtime(thread->id);
         const auto status = sessionRowStatus(*thread, run);
         auto state = status.text;
@@ -400,8 +427,9 @@ void Workbench::rebuild(const QString &project)
         const auto updated = thread->updated.isValid()
             ? QString("最近更新：") + thread->updated.toLocalTime().toString("yyyy年M月d日 HH:mm") : QString();
         const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
-        auto *button = row(recentTable_, recent_, accessible, 40);
-        button->setObjectName("workbenchRecentRow");
+        auto *button = row(table, section, accessible, 40);
+        (thread->pinned ? pinnedButtons : recentButtons).append(button);
+        button->setObjectName(thread->pinned ? "workbenchPinnedRow" : "workbenchRecentRow");
         button->setProperty("workbenchThreadId", thread->id);
         if (!focusedThread.isEmpty() && focusedThread == thread->id)
             replacement = button;
@@ -420,6 +448,13 @@ void Workbench::rebuild(const QString &project)
         connect(button, &QPushButton::clicked, this, [this, id = thread->id] { emit threadSelected(id); });
     }
 
+    auto *previous = openProject_;
+    for (const auto *group : {&pinnedButtons, &projectButtons, &recentButtons}) {
+        for (auto *button : *group) {
+            QWidget::setTabOrder(previous, button);
+            previous = button;
+        }
+    }
     if (replacement) {
         // A newly added layout item may not have received its deferred show yet.
         replacement->parentWidget()->show();
