@@ -1655,10 +1655,13 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
             if (batch.isEmpty())
                 return;
             const auto directory = controller_.retainedAttachmentDirectory(current_, batch);
-            if (directory.isEmpty())
+            if (directory.isEmpty()) {
+                transcriptAttachmentAvailability_.insert(batch, false);
                 info("此轮的附件副本目录已不可用，未打开原件。");
-            else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory)))
+                scheduleTranscript();
+            } else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(directory))) {
                 info("无法在文件管理器中打开附件副本目录。");
+            }
         }
     });
     connect(static_cast<Transcript *>(transcript_)->latestButton(), &QPushButton::clicked,
@@ -2422,6 +2425,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     transcriptFirstPosition_ = 0;
     transcriptId_ = current_;
     transcriptAttachmentLinks_.clear();
+    if (!same)
+        transcriptAttachmentAvailability_.clear();
     transcriptActivityLinks_.clear();
     transcriptReplies_.clear();
     if (!thread) {
@@ -2528,12 +2533,24 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
                 if (!message.attachments.isEmpty())
                     cursor.insertText("附件  " + message.attachments.join(" · "), detail);
                 if (message.role == "user" && !message.attachmentBatch.isEmpty()) {
-                    // Only a link minted by this render can reach the desktop shell. Never
-                    // put a filesystem path in HTML or accept one from assistant Markdown.
-                    const auto link = "orbite:attachment-" + newId();
-                    transcriptAttachmentLinks_.insert(link, message.attachmentBatch);
-                    cursor.insertHtml(QString("&nbsp; · &nbsp; <a href='%1' style='color:%2; font-size:10pt'>"
-                                              "查看本轮副本</a>").arg(link, c.accent.name()));
+                    // Check each batch once per visit, not on every streaming redraw.
+                    // Activation still checks the current filesystem before handing off to the OS.
+                    const auto &batch = message.attachmentBatch;
+                    auto available = transcriptAttachmentAvailability_.constFind(batch);
+                    if (available == transcriptAttachmentAvailability_.cend()) {
+                        transcriptAttachmentAvailability_.insert(
+                            batch, !controller_.retainedAttachmentDirectory(current_, batch).isEmpty());
+                        available = transcriptAttachmentAvailability_.constFind(batch);
+                    }
+                    if (available.value()) {
+                        // Only a link minted by this render can reach the desktop shell.
+                        const auto link = "orbite:attachment-" + newId();
+                        transcriptAttachmentLinks_.insert(link, batch);
+                        cursor.insertHtml(QString("&nbsp; · &nbsp; <a href='%1' style='color:%2; font-size:10pt'>"
+                                                  "查看本轮副本</a>").arg(link, c.accent.name()));
+                    } else {
+                        cursor.insertText("  ·  副本已不可用", detail);
+                    }
                 }
                 if (embedded > 0)
                     cursor.insertHtml(QString("&nbsp; · &nbsp; <span style='color:%1; font-size:10pt'>"

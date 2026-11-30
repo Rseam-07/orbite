@@ -3984,6 +3984,20 @@ private slots:
         history->anchorClicked(link);
         QCOMPARE(probe.opened.size(), 1);
         QVERIFY(reopenedWindow.statusBar()->currentMessage().contains("副本目录已不可用"));
+        QTRY_VERIFY(history->toPlainText().contains("副本已不可用"));
+        QVERIFY(!history->toPlainText().contains("查看本轮副本"));
+        history->anchorClicked(link);
+        QCOMPARE(probe.opened.size(), 1);
+
+        Window afterRemoval(reopened);
+        afterRemoval.show();
+        afterRemoval.openPath(project);
+        QCOMPARE(afterRemoval.currentId(), id);
+        auto *missingHistory = afterRemoval.findChild<QTextBrowser *>("transcript");
+        QVERIFY(missingHistory);
+        QTRY_VERIFY(missingHistory->toPlainText().contains("副本已不可用"));
+        QVERIFY(!missingHistory->toPlainText().contains("查看本轮副本"));
+        QVERIFY(missingHistory->toPlainText().contains("source.txt"));
         QVERIFY(QFileInfo::exists(right));
         QVERIFY(reopened.thread(id)->draft.empty());
     }

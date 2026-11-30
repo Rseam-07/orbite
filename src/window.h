@@ -96,6 +96,7 @@ private:
     QString stageId_;
     QString transcriptId_;
     QMap<QString, QString> transcriptAttachmentLinks_;
+    QMap<QString, bool> transcriptAttachmentAvailability_;
     QMap<QString, qsizetype> transcriptActivityLinks_;
     static constexpr qsizetype transcriptPageSize_ = 120;
     qsizetype transcriptLimit_ = transcriptPageSize_;
