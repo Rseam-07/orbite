@@ -22,6 +22,7 @@
 #include <QTabWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QImage>
 #include <QInputMethodEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -2452,6 +2453,91 @@ private slots:
         QVERIFY(!window.findChild<QDialog *>("attachmentTextPreviewDialog"));
         QVERIFY(window.statusBar()->currentMessage().contains("UTF-8"));
         QCOMPARE(controller.thread(id)->draft.text, "review the file");
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{path}));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
+    void attachmentImagePreviewRendersBoundedLocalImages_data()
+    {
+        QTest::addColumn<QString>("extension");
+        QTest::addColumn<QByteArray>("format");
+        QTest::newRow("PNG") << QString("PNG") << QByteArray("PNG");
+        QTest::newRow("JPEG") << QString("jpeg") << QByteArray("JPEG");
+    }
+
+    void attachmentImagePreviewRendersBoundedLocalImages()
+    {
+        QFETCH(QString, extension);
+        QFETCH(QByteArray, format);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/preview";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto path = root + "/截图." + extension;
+        QImage image(720, 360, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(path, format.constData()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto original = file.readAll();
+        file.close();
+
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window window(controller);
+        window.resize(850, 610);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"check this screenshot", {path}});
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        QVERIFY(frame);
+        auto *chip = frame->findChild<QPushButton *>("stagedAttachment");
+        auto *menu = frame->findChild<QMenu *>("attachmentSourceMenu");
+        auto *preview = frame->findChild<QAction *>("previewAttachmentImage");
+        QVERIFY(chip && menu && preview);
+        QVERIFY(!frame->findChild<QAction *>("previewAttachmentText"));
+        QTRY_VERIFY(chip->isVisible());
+        QTest::mouseClick(chip, Qt::LeftButton);
+        QTRY_VERIFY(menu->isVisible());
+        menu->hide();
+        preview->trigger();
+        auto *dialog = window.findChild<QDialog *>("attachmentImagePreviewDialog");
+        QVERIFY(dialog && dialog->isVisible());
+        auto *surface = dialog->findChild<QLabel *>("attachmentImagePreview");
+        QVERIFY(surface && !surface->pixmap().isNull());
+        QCOMPARE(surface->pixmap().width(), 560);
+        QCOMPARE(surface->pixmap().height(), 280);
+        const auto pixel = surface->pixmap().toImage().pixelColor(0, 0);
+        QVERIFY(pixel.red() > 245 && pixel.green() < 10 && pixel.blue() < 10);
+        dialog->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), original);
+        file.close();
+
+        QImage wide(4097, 1, QImage::Format_RGB32);
+        wide.fill(Qt::red);
+        QVERIFY(wide.save(path, format.constData()));
+        preview->trigger();
+        QVERIFY(!window.findChild<QDialog *>("attachmentImagePreviewDialog"));
+        QVERIFY(window.statusBar()->currentMessage().contains("尺寸过大"));
+
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(file.write("not an image"), qint64(12));
+        file.close();
+        preview->trigger();
+        QVERIFY(!window.findChild<QDialog *>("attachmentImagePreviewDialog"));
+        QVERIFY(window.statusBar()->currentMessage().contains("无法预览"));
+
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.resize(8 * 1024 * 1024 + 1));
+        file.close();
+        preview->trigger();
+        QVERIFY(!window.findChild<QDialog *>("attachmentImagePreviewDialog"));
+        QVERIFY(window.statusBar()->currentMessage().contains("8 MB"));
+        QCOMPARE(controller.thread(id)->draft.text, "check this screenshot");
         QCOMPARE(controller.thread(id)->draft.files, (QStringList{path}));
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }

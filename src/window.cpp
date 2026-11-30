@@ -7,6 +7,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QBuffer>
 #include <QAction>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -33,6 +34,7 @@
 #include <QHideEvent>
 #include <QHeaderView>
 #include <QIcon>
+#include <QImageReader>
 #include <QPixmap>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -2737,6 +2739,67 @@ void Window::renderFiles(const Draft &draft)
                     preview->open();
                 });
             })->setObjectName("previewAttachmentText");
+        }
+        const auto suffix = info.suffix().toLower();
+        if (!stale && info.isFile() && (suffix == "png" || suffix == "jpg" || suffix == "jpeg")) {
+            const QByteArray format = suffix == "png" ? "png" : "jpeg";
+            sourceMenu->addAction("预览图片", this, [this, id, path, format] {
+                const auto *thread = controller_.thread(id);
+                if (id != current_ || !thread || !thread->draft.files.contains(path))
+                    return;
+                action([&] {
+                    const auto source = describeAttachment(path);
+                    if (source.directory || source.path != path)
+                        throw Failure("附件来源已变更，无法预览。");
+                    constexpr qint64 maxPreviewBytes = 8 * 1024 * 1024;
+                    QFile file(path);
+                    if (!file.open(QIODevice::ReadOnly))
+                        throw Failure("无法读取附件以预览。");
+                    QBuffer bytes;
+                    bytes.setData(file.read(maxPreviewBytes + 1));
+                    if (file.error() != QFileDevice::NoError)
+                        throw Failure("无法读取附件以预览。");
+                    if (bytes.size() > maxPreviewBytes)
+                        throw Failure("图片超过 8 MB，未打开预览；附件仍可发送。");
+                    if (!bytes.open(QIODevice::ReadOnly))
+                        throw Failure("无法读取附件以预览。");
+                    QImageReader reader(&bytes, format);
+                    reader.setAutoDetectImageFormat(false);
+                    reader.setAutoTransform(true);
+                    const auto size = reader.size();
+                    if (size.isEmpty())
+                        throw Failure("无法预览此 PNG 或 JPEG 图片；附件仍可发送。");
+                    constexpr qint64 maxPixels = 8'000'000;
+                    if (size.width() > 4096 || size.height() > 4096 ||
+                        qint64(size.width()) * size.height() > maxPixels)
+                        throw Failure("图片尺寸过大，未打开预览；附件仍可发送。");
+                    auto image = reader.read();
+                    if (image.isNull())
+                        throw Failure("无法预览此 PNG 或 JPEG 图片；附件仍可发送。");
+
+                    auto *preview = new QDialog(this);
+                    preview->setObjectName("attachmentImagePreviewDialog");
+                    preview->setAttribute(Qt::WA_DeleteOnClose);
+                    preview->setWindowTitle("附件预览 · " + source.name);
+                    auto caption = QStringLiteral("%1 × %2 · 只读预览").arg(image.width()).arg(image.height());
+                    constexpr int maxWidth = 560, maxHeight = 360;
+                    if (image.width() > maxWidth || image.height() > maxHeight)
+                        image = image.scaled(maxWidth, maxHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                    preview->resize(592, 424);
+                    auto *layout = new QVBoxLayout(preview);
+                    layout->addWidget(label(caption, "caption", preview));
+                    auto *surface = new QLabel(preview);
+                    surface->setObjectName("attachmentImagePreview");
+                    surface->setAccessibleName("附件图片，只读：" + source.name);
+                    surface->setAlignment(Qt::AlignCenter);
+                    surface->setPixmap(QPixmap::fromImage(image));
+                    layout->addWidget(surface, 1);
+                    auto *close = new QDialogButtonBox(QDialogButtonBox::Close, preview);
+                    layout->addWidget(close);
+                    connect(close, &QDialogButtonBox::rejected, preview, &QDialog::reject);
+                    preview->open();
+                });
+            })->setObjectName("previewAttachmentImage");
         }
         auto *reveal = sourceMenu->addAction("打开来源目录", this, [this, id, path] {
             const auto *thread = controller_.thread(id);
