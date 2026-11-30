@@ -43,6 +43,7 @@
 #include <QTextFragment>
 #include <QTextTable>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTextBrowser>
 #include <QTextBlock>
 #include <QToolButton>
@@ -2131,6 +2132,16 @@ private slots:
         const auto root = QDir(temp.path()).canonicalPath();
         const auto project = root + "/cua-detach";
         QVERIFY(QDir().mkdir(project));
+        const auto git = [&](const QStringList &args) {
+            const auto result = runCommand(findTool("git"), args, project, 10000, 1024 * 1024);
+            if (result.code)
+                throw Failure(QString::fromUtf8(result.error));
+            return result.output;
+        };
+        git({"init", "-q"});
+        git({"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test",
+             "commit", "--allow-empty", "-qm", "fixture"});
+        const auto initialWorktrees = git({"worktree", "list", "--porcelain"});
         const auto marker = root + "/probe-started";
         const auto restore = qScopeGuard([] {
             qunsetenv("ORBITE_TEST_DRIVER_STATUS");
@@ -2151,6 +2162,8 @@ private slots:
         const auto id = window.currentId();
         QVERIFY(!id.isEmpty());
         const QString draft = "Do not send this draft";
+        controller.setIsolated(id, true);
+        QVERIFY(controller.thread(id)->isolated);
         controller.setCua(id, true);
         controller.setDraft(id, {draft, {}});
         controller.connectThread(id);
@@ -2164,15 +2177,19 @@ private slots:
         QVERIFY(!controller.thread(id)->useCua && !controller.runtime(id).client);
         QCOMPARE(controller.thread(id)->draft.text, draft);
         QVERIFY(!profile.threads().value(id).useCua);
+        QFile release(marker + ".resume");
+        QVERIFY(release.open(QIODevice::WriteOnly));
+        release.close();
+        // Drain the worker without dispatching its Qt completion callback yet.
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(6000));
+        QVERIFY(!QFileInfo::exists(profile.directory() + "/worktrees/" + id));
+        QCOMPARE(git({"worktree", "list", "--porcelain"}), initialWorktrees);
 
+        controller.setIsolated(id, false);
         controller.connectThread(id);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
-        const auto ordinary = controller.runtime(id).client;
-        QVERIFY(ordinary);
-        // Let the obsolete synthetic probe return; it must not replace the ordinary connection.
-        QTest::qWait(900);
-        QCOMPARE(controller.runtime(id).client, ordinary);
-        QCOMPARE(controller.runtime(id).phase, Phase::Ready);
+        QVERIFY(controller.runtime(id).client);
+        QCOMPARE(controller.runtime(id).scope.cwd, QFileInfo(project).canonicalFilePath());
         QCOMPARE(controller.thread(id)->draft.text, draft);
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }

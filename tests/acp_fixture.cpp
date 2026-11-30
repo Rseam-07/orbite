@@ -83,7 +83,11 @@ int main(int argc, char **argv)
             if (started.open(QIODevice::WriteOnly))
                 started.write("checking");
             started.close();
-            QThread::msleep(650);
+            const auto release = started.fileName() + ".resume";
+            for (int i = 0; i < 100 && !QFileInfo::exists(release); ++i)
+                QThread::msleep(25);
+            if (!QFileInfo::exists(release))
+                return 2;
         }
         if (driverStatus == "stopped") {
             std::cerr << "Cua Driver daemon is not running\n";

@@ -360,7 +360,8 @@ void Controller::connectThread(const QString &id)
             throw Failure("找不到此会话启用的 Cua Driver。");
         auto &run = runtime_[id];
         run.phase = Phase::Connecting;
-        const auto attempt = ++run.connectionAttempt;
+        const auto attempt = std::make_shared<std::atomic_bool>(false);
+        run.connectionAttempt = attempt;
         run.recovery = ConnectionRecovery::None;
         run.terminalLogin.clear();
         run.status = thread.useCua ? "正在检查 Computer Use 桌面服务…" :
@@ -368,8 +369,16 @@ void Controller::connectThread(const QString &id)
         run.cancelPending = false;
         emit navigationChanged();
         emit threadChanged(id);
-        runJob(this, [root, directory = profile_.directory(), id, isolated = thread.isolated, extension] {
+        runJob(this, [root, directory = profile_.directory(), id, isolated = thread.isolated, extension, attempt] {
+            const auto checkCancelled = [&] {
+                if (attempt->load(std::memory_order_relaxed))
+                    throw Failure("已取消连接。");
+            };
+            checkCancelled();
             const auto target = extension.isEmpty() ? DriverTarget{} : resolveDriverTarget(extension);
+            // A detached probe may still finish. Do not start Git preparation
+            // for a conversation that has stopped waiting for it.
+            checkCancelled();
             return PreparedConnection{openScope(root, directory, id, isolated, true), target};
         }, [this, id, program, attempt](const JobResult<PreparedConnection> &result) {
             const auto run = runtime_.constFind(id);
@@ -743,6 +752,8 @@ void Controller::stop(const QString &id)
         emit threadChanged(id);
     } else if (run.phase == Phase::Preparing || (run.phase == Phase::Connecting && !run.client)) {
         run.cancelPending = true;
+        if (run.connectionAttempt)
+            run.connectionAttempt->store(true, std::memory_order_relaxed);
         if (run.cancelStaging)
             run.cancelStaging->store(true, std::memory_order_relaxed);
         run.status = "正在取消准备…";
@@ -813,7 +824,10 @@ void Controller::disconnected(const QString &id, const QString &error)
 void Controller::closeClient(const QString &id)
 {
     auto &run = runtime_[id];
-    ++run.connectionAttempt;
+    if (run.connectionAttempt) {
+        run.connectionAttempt->store(true, std::memory_order_relaxed);
+        run.connectionAttempt.reset();
+    }
     if (!run.steering.isEmpty()) {
         auto thread = threads_.find(id);
         if (thread != threads_.end() && thread->draft.text != run.steering) {

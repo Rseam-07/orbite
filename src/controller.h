@@ -22,7 +22,7 @@ struct Runtime {
     bool authAvailable = false;
     QString terminalLogin;
     ConnectionRecovery recovery = ConnectionRecovery::None;
-    quint64 connectionAttempt = 0;
+    std::shared_ptr<std::atomic_bool> connectionAttempt;
     bool cancelPending = false;
     std::shared_ptr<std::atomic_bool> cancelStaging;
     bool autoRunQueued = false;
