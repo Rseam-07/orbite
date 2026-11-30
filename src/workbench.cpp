@@ -116,6 +116,27 @@ QPushButton *row(QWidget *table, QVBoxLayout *layout, const QString &title, int 
 
 }
 
+SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
+{
+    if (run.client && !run.client->permissions().isEmpty())
+        return {"待审批", "attention"};
+    if (run.phase == Phase::Running)
+        return {"运行中", "active"};
+    if (run.phase == Phase::NeedAuth)
+        return {"待登录", "attention"};
+    if (run.phase == Phase::Preparing || run.phase == Phase::Connecting)
+        return {"准备中", "active"};
+    if (run.recovery == ConnectionRecovery::MissingCli)
+        return {"缺少 CLI", "attention"};
+    if (run.recovery == ConnectionRecovery::Failed)
+        return {"连接失败", "attention"};
+    if (run.recovery == ConnectionRecovery::TerminalLogin)
+        return {"需终端登录", "attention"};
+    if (thread.interrupted)
+        return {"已中断", "attention"};
+    return {};
+}
+
 ElidedLabel::ElidedLabel(const QString &text, QWidget *parent)
     : QLabel(text, parent)
 {
@@ -365,29 +386,25 @@ void Workbench::rebuild(const QString &project)
     const auto visible = threads.mid(0, 7);
     for (const auto *thread : visible) {
         const auto run = controller_.runtime(thread->id);
-        QString state, tone;
-        if (run.client && !run.client->permissions().isEmpty()) {
-            state = "待审批";
-            tone = "attention";
-        } else if (run.busy()) {
-            state = "运行中";
-            tone = "active";
-        } else if (thread->interrupted) {
-            state = "已中断";
-            tone = "attention";
-        } else if (!thread->queued.empty()) {
-            state = "有排队消息";
-        } else if (!thread->draft.empty()) {
-            state = "有草稿";
+        const auto status = sessionRowStatus(*thread, run);
+        auto state = status.text;
+        if (state.isEmpty()) {
+            if (!thread->queued.empty())
+                state = "有排队消息";
+            else if (!thread->draft.empty())
+                state = "有草稿";
         }
         const auto time = recentTime(thread->updated);
+        const auto updated = thread->updated.isValid()
+            ? QString("最近更新：") + thread->updated.toLocalTime().toString("yyyy年M月d日 HH:mm") : QString();
         const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
         auto *button = row(recentTable_, recent_, accessible, 40);
         button->setObjectName("workbenchRecentRow");
         button->setProperty("workbenchThreadId", thread->id);
         if (!focusedThread.isEmpty() && focusedThread == thread->id)
             replacement = button;
-        button->setToolTip(state.isEmpty() ? thread->title : thread->title + " · " + state + " · " + time);
+        button->setAccessibleDescription(updated);
+        button->setToolTip(updated.isEmpty() ? accessible : accessible + "\n" + updated);
         auto *layout = new QHBoxLayout(button);
         layout->setContentsMargins(10, 0, 11, 0);
         layout->setSpacing(10);
@@ -396,7 +413,7 @@ void Workbench::rebuild(const QString &project)
         if (project.isEmpty())
             layout->addWidget(label(projectName(controller_.projects().value(thread->project)), "homeMuted", button, true), 1);
         auto *metadata = label(state.isEmpty() ? time : state, "homeRecentState", button);
-        metadata->setProperty("tone", tone);
+        metadata->setProperty("tone", status.tone);
         layout->addWidget(metadata);
         connect(button, &QPushButton::clicked, this, [this, id = thread->id] { emit threadSelected(id); });
     }

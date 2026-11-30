@@ -423,6 +423,7 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
         saveNow(id);
         emit threadChanged(id);
         emit transcriptChanged(id);
+        emit navigationChanged();
         if (run.source != SendSource::None)
             beginSend(id);
     });
@@ -531,6 +532,7 @@ void Controller::authenticate(const QString &id)
     run.phase = Phase::Connecting;
     run.status = "正在等待浏览器确认登录…";
     emit threadChanged(id);
+    emit navigationChanged();
     run.client->authenticate();
 }
 

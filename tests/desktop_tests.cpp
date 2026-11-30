@@ -684,6 +684,81 @@ private slots:
         QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
     }
 
+    void workbenchShowsLoginForTheCorrectSessionAndClearsItOnReady()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/auth";
+        QVERIFY(QDir().mkdir(workspace));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        profile.save(Project{"auth-project", workspace});
+        for (const QString id : {"login", "other"}) {
+            Thread draft;
+            draft.id = id;
+            draft.project = "auth-project";
+            draft.title = "检查导出流程";
+            draft.draft.text = id + " private draft";
+            draft.updated = QDateTime::fromString("2001-01-02T12:00:00", Qt::ISODate);
+            profile.save(draft);
+        }
+        Controller controller(profile, fixture);
+        applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Window window(controller);
+        window.resize(850, 630);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        const auto row = [&](const QString &id) -> QPushButton * {
+            for (auto *button : window.findChildren<QPushButton *>("workbenchRecentRow")) {
+                if (button->isVisible() && button->property("workbenchThreadId").toString() == id)
+                    return button;
+            }
+            return nullptr;
+        };
+        const auto textFor = [&](const QString &id) -> QString {
+            const auto *button = row(id);
+            const auto *state = button ? button->findChild<QLabel *>("homeRecentState") : nullptr;
+            return state ? state->text() : QString();
+        };
+        QTRY_COMPARE(textFor("login"), "有草稿");
+        QTRY_COMPARE(textFor("other"), "有草稿");
+        const auto preview = qEnvironmentVariable("ORBITE_WORKBENCH_TRIAGE_SCREENSHOT");
+        if (!preview.isEmpty()) {
+            QCOMPARE(window.size(), QSize(850, 630));
+            const QFileInfo info(preview);
+            QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-before.png")));
+        }
+        QVERIFY(row("login"));
+        row("login")->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(row("login")));
+        controller.connectThread("login");
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime("login").phase, Phase::NeedAuth, 6000);
+        QTRY_COMPARE(textFor("login"), "待登录");
+        QCOMPARE(textFor("other"), "有草稿");
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(row("login")));
+        QVERIFY(row("login")->accessibleName().contains("待登录"));
+        QVERIFY(row("login")->accessibleDescription().contains("2001年1月2日 12:00"));
+        QVERIFY(row("login")->toolTip().contains("2001年1月2日 12:00"));
+        QVERIFY(!row("login")->toolTip().contains("private"));
+        if (!preview.isEmpty())
+            QVERIFY(window.grab().save(preview));
+
+        // The child fixture returns an immediate synthetic authentication response.
+        controller.authenticate("login");
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime("login").phase, Phase::Ready, 6000);
+        QTRY_COMPARE(textFor("login"), "有草稿");
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(row("login")));
+        QTest::keyClick(row("login"), Qt::Key_Space);
+        QCOMPARE(window.currentId(), "login");
+        QCOMPARE(controller.thread("login")->draft.text, "login private draft");
+        QCOMPARE(controller.thread("other")->draft.text, "other private draft");
+        QVERIFY(controller.thread("login")->messages.isEmpty());
+    }
+
     void remoteImportRollsBackTheBatchWhenTheSecondWriteFails()
     {
         QTemporaryDir temp;

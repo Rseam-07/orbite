@@ -118,7 +118,10 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_WORKBENCH_OPENING_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-workbench-opening.png" \
               build/orbite_desktop_tests workbenchFolderDropOpensProjectWithoutSending
-            for suffix in '' -new-session -workbench -workbench-opening -workbench-opening-narrow -switcher -history -activity -transcript -search-hit -missing-cli; do
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_WORKBENCH_TRIAGE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-workbench-triage.png" \
+              build/orbite_desktop_tests workbenchShowsLoginForTheCorrectSessionAndClearsItOnReady
+            for suffix in '' -new-session -workbench -workbench-opening -workbench-opening-narrow -workbench-triage -workbench-triage-before -switcher -history -activity -transcript -search-hit -missing-cli; do
               test -s "workspace-previews/orbite-$theme$suffix.png"
             done
           done

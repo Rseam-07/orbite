@@ -837,27 +837,6 @@ QString projectName(const Project &project)
     return name.isEmpty() ? project.root : name;
 }
 
-QString sessionSuffix(const Thread &thread, const Runtime &run)
-{
-    if (run.client && !run.client->permissions().isEmpty())
-        return "待审批";
-    if (run.phase == Phase::Running)
-        return "运行中";
-    if (run.phase == Phase::NeedAuth)
-        return "待登录";
-    if (run.phase == Phase::Preparing || run.phase == Phase::Connecting)
-        return "准备中";
-    if (run.recovery == ConnectionRecovery::MissingCli)
-        return "缺少 CLI";
-    if (run.recovery == ConnectionRecovery::Failed)
-        return "连接失败";
-    if (run.recovery == ConnectionRecovery::TerminalLogin)
-        return "需终端登录";
-    if (thread.interrupted)
-        return "已中断";
-    return {};
-}
-
 QString readableToolState(const QString &status)
 {
     if (status == "completed")
@@ -1756,7 +1735,7 @@ void Window::switchSession()
         if (id == current_)
             states.append("当前");
         if (thread) {
-            const auto active = sessionSuffix(*thread, controller_.runtime(id));
+            const auto active = sessionRowStatus(*thread, controller_.runtime(id)).text;
             if (!active.isEmpty())
                 states.append(active);
             else if (!thread->queued.empty())
@@ -1954,7 +1933,7 @@ void Window::rebuildNavigation()
             selection = root;
         for (const auto *thread : threads) {
             const auto text = (thread->pinned ? QString("★  ") : QString()) + thread->title;
-            const auto status = sessionSuffix(*thread, controller_.runtime(thread->id));
+            const auto status = sessionRowStatus(*thread, controller_.runtime(thread->id)).text;
             auto *item = new QTreeWidgetItem(root, {text, status});
             item->setForeground(1, colors().accent);
             item->setTextAlignment(1, Qt::AlignVCenter | Qt::AlignRight);
