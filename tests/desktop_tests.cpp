@@ -3416,6 +3416,89 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void attachmentPreviewReturnsFocusAfterTrayRebuild_data()
+    {
+        QTest::addColumn<bool>("originCollapsed");
+        QTest::newRow("same-name-visible") << false;
+        QTest::newRow("origin-now-collapsed") << true;
+    }
+
+    void attachmentPreviewReturnsFocusAfterTrayRebuild()
+    {
+        QFETCH(bool, originCollapsed);
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir(root).mkdir("left"));
+        QVERIFY(QDir(root).mkdir("right"));
+        const auto write = [&](const QString &relative) {
+            QFile file(root + "/" + relative);
+            if (!file.open(QIODevice::WriteOnly) || file.write(relative.toUtf8()) != relative.toUtf8().size())
+                return QString();
+            file.close();
+            return QFileInfo(file).canonicalFilePath();
+        };
+        const auto left = write("left/notes.txt");
+        const auto right = write("right/notes.txt");
+        const auto sibling = write("moved.txt");
+        const auto extra1 = write("one.txt");
+        const auto extra2 = write("two.txt");
+        QVERIFY(!left.isEmpty() && !right.isEmpty() && !sibling.isEmpty() &&
+                !extra1.isEmpty() && !extra2.isEmpty());
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(root);
+        const auto id = window.currentId();
+        const auto paths = originCollapsed ? QStringList{left, sibling, extra1, extra2, right}
+                                           : QStringList{left, sibling, right, extra1, extra2};
+        controller.setDraft(id, {"keep the draft", paths});
+        auto *toggle = window.findChild<QPushButton *>("attachmentTrayToggle");
+        QVERIFY(toggle);
+        QTRY_VERIFY(toggle->isVisible());
+        if (originCollapsed)
+            toggle->click();
+        const auto chipFor = [&](const QString &path) -> QPushButton * {
+            for (auto *chip : window.findChildren<QPushButton *>("stagedAttachment")) {
+                if (chip->accessibleName().endsWith(QDir::toNativeSeparators(path)))
+                    return chip;
+            }
+            return nullptr;
+        };
+        const QPointer<QPushButton> origin(chipFor(right));
+        QVERIFY(origin && origin->isVisible());
+        QApplication::setActiveWindow(&window);
+        origin->setFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(origin.data()));
+        QTest::keyClick(origin, Qt::Key_Return);
+        auto *dialog = window.findChild<QDialog *>("attachmentTextPreviewDialog");
+        QVERIFY(dialog && dialog->isVisible());
+        auto *text = dialog->findChild<QPlainTextEdit *>("attachmentTextPreview");
+        QVERIFY(text);
+        QCOMPARE(text->toPlainText(), "right/notes.txt");
+
+        // Only a different source becomes unavailable. Preserve the exact
+        // preview identity even though the old buttons no longer exist.
+        QVERIFY(QFile::remove(sibling));
+        QEvent activated(QEvent::WindowActivate);
+        QCoreApplication::sendEvent(&window, &activated);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(origin.isNull());
+        auto *replacement = chipFor(right);
+        QVERIFY(replacement && chipFor(left) && replacement != chipFor(left));
+        if (originCollapsed)
+            toggle->click();
+        QCOMPARE(replacement->isVisible(), !originCollapsed);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::focusWidget(),
+                     static_cast<QWidget *>(originCollapsed ? toggle : replacement));
+        QCOMPARE(controller.thread(id)->draft.files, paths);
+        QCOMPARE(controller.thread(id)->draft.text, "keep the draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void attachmentImagePreviewRendersBoundedLocalImages_data()
     {
         QTest::addColumn<QString>("extension");

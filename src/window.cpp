@@ -2815,6 +2815,7 @@ void Window::renderFiles(const Draft &draft)
         }
         auto *chip = new AttachmentChip(prefix, displayName, cell);
         chip->setObjectName("stagedAttachment");
+        chip->setProperty("attachmentSourcePath", path);
         chip->setProperty("small", true);
         chip->setProperty("staleAttachment", stale);
         setLineIcon(chip, info.isDir() ? Icon::Folder : Icon::Attachment);
@@ -2839,14 +2840,26 @@ void Window::renderFiles(const Draft &draft)
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
         QAction *quickPreview = nullptr;
-        const auto openPreview = [this, chip, id](QDialog *dialog) {
+        const auto openPreview = [this, id, path](QDialog *dialog) {
             const auto serial = sessionViewSerial_;
-            const QPointer<QPushButton> origin(chip);
-            connect(dialog, &QDialog::finished, this, [this, origin, id, serial] {
-                QTimer::singleShot(0, this, [this, origin, id, serial] {
-                    if (id == current_ && serial == sessionViewSerial_ && origin &&
-                        origin->isVisible() && origin->isEnabled())
-                        origin->setFocus(Qt::OtherFocusReason);
+            connect(dialog, &QDialog::finished, this, [this, id, serial, path] {
+                QTimer::singleShot(0, this, [this, id, serial, path] {
+                    if (id != current_ || serial != sessionViewSerial_)
+                        return;
+                    // Activation can rebuild the tray while the modal preview
+                    // is open. Find the current chip by its exact source, not
+                    // by a widget pointer or a possibly shared filename.
+                    for (auto *chip : files_->findChildren<QPushButton *>("stagedAttachment")) {
+                        if (chip->isVisible() && chip->isEnabled() &&
+                            chip->property("attachmentSourcePath").toString() == path) {
+                            chip->setFocus(Qt::OtherFocusReason);
+                            return;
+                        }
+                    }
+                    if (displayedFiles_.contains(path) && attachmentTrayToggle_->isVisible())
+                        attachmentTrayToggle_->setFocus(Qt::OtherFocusReason);
+                    else if (input_->isVisible())
+                        input_->setFocus(Qt::OtherFocusReason);
                 });
             });
             dialog->open();
