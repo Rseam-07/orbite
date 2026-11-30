@@ -328,11 +328,18 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     activity_->setObjectName("activityText");
     activity_->setAccessibleName("会话计划与工具状态");
     activity_->setOpenLinks(false);
+    activity_->setFocusPolicy(Qt::StrongFocus);
     activity_->setPlaceholderText("会话开始后，这里会显示计划和工具状态。");
     activity_->document()->setDocumentMargin(5);
     activityLayout->addWidget(activity_, 1);
     tabs_->addTab(activityPage, "计划与工具");
-    connect(activityAll_, &QPushButton::clicked, this, [this] { showActivity(0); });
+    connect(activityAll_, &QPushButton::clicked, this, [this] {
+        showActivity(0);
+        focusActivity(); // The "show all" button hides itself.
+    });
+    auto *closeActivity = new QShortcut(QKeySequence(Qt::Key_Escape), activityPage);
+    closeActivity->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(closeActivity, &QShortcut::activated, this, &ReviewPanel::dismissed);
     layout->addWidget(tabs_, 1);
 
     connect(refreshButton, &QPushButton::clicked, this, &ReviewPanel::refresh);
@@ -672,6 +679,11 @@ void ReviewPanel::showActivity(qsizetype turn)
         tabs_->setCurrentIndex(2);
     else
         updateActivity();
+}
+
+void ReviewPanel::focusActivity()
+{
+    activity_->setFocus(Qt::OtherFocusReason);
 }
 
 void ReviewPanel::findReference()

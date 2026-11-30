@@ -3068,7 +3068,10 @@ private slots:
         if (!preview.isEmpty())
             applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
         Window window(controller);
+        if (preview.isEmpty())
+            window.resize(850, 620);
         window.show();
+        QApplication::setActiveWindow(&window);
         window.openPath(workspace);
         const auto id = window.currentId();
         auto *transcript = window.findChild<QTextBrowser *>("transcript");
@@ -3103,8 +3106,22 @@ private slots:
         QVERIFY(!activity->isVisible());
         transcript->anchorClicked(QUrl("orbite:activity-forged"));
         QVERIFY(!activity->isVisible());
-        transcript->anchorClicked(initial.first());
-        QVERIFY(activity->isVisible() && showAll->isVisible());
+        transcript->moveCursor(QTextCursor::Start);
+        transcript->setFocus(Qt::OtherFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(transcript));
+        QTest::keyClick(transcript, Qt::Key_Tab);
+        QTest::keyClick(transcript, Qt::Key_Return);
+        QTRY_VERIFY(activity->isVisible() && showAll->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(activity));
+        QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
+        QTest::keyClick(activity, Qt::Key_Escape);
+        QTRY_VERIFY(!activity->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(transcript));
+        QVERIFY(controller.thread(id)->draft.text.isEmpty());
+        transcript->moveCursor(QTextCursor::Start);
+        QTest::keyClick(transcript, Qt::Key_Tab);
+        QTest::keyClick(transcript, Qt::Key_Return);
+        QTRY_VERIFY(activity->isVisible() && showAll->isVisible());
         QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
         QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool\n失败  ·  Earlier fixture check");
 
@@ -3119,6 +3136,7 @@ private slots:
         QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool\n失败  ·  Earlier fixture check");
         showAll->click();
         QCOMPARE(scope->text(), "本会话");
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(activity));
         QVERIFY(!showAll->isVisible());
         QTRY_VERIFY(activity->toPlainText().contains("完成  ·  Later fixture tool"));
         QTRY_VERIFY(transcript->toPlainText().contains("1 项工具操作 · 已完成 1"));

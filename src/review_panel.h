@@ -25,6 +25,7 @@ public:
     void updateActions();
     void updateTheme();
     void showActivity(qsizetype turn);
+    void focusActivity();
 
 signals:
     void reference(const QString &path, int line);

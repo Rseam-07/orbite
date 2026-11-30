@@ -1531,7 +1531,16 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         if (turn > 0) {
             if (review_->isHidden())
                 displayReview(true);
+            reviewReturnId_ = current_;
             review_->showActivity(turn);
+            // Qt selects the link during keyboard traversal; release this selection
+            // so streaming updates do not wait for the reader to leave the panel.
+            auto cursor = transcript_->textCursor();
+            if (cursor.hasSelection()) {
+                cursor.clearSelection();
+                transcript_->setTextCursor(cursor);
+            }
+            review_->focusActivity();
         } else if (url == QUrl("orbite:older") && transcriptId_ == current_ && transcriptFirst_ > 0) {
             renderTranscript(true);
         } else if (transcriptId_ == current_) {
@@ -3402,7 +3411,14 @@ void Window::displayReview(bool open)
     const bool show = open && !current_.isEmpty();
     reviewButton_->setChecked(show);
     const bool opening = show && review_->isHidden();
+    const auto *focus = QApplication::focusWidget();
+    const bool returnFocus = !show && !current_.isEmpty() && reviewReturnId_ == current_ &&
+                             focus && (focus == review_ || review_->isAncestorOf(focus));
+    if (!show)
+        reviewReturnId_.clear();
     review_->setVisible(show);
+    if (returnFocus)
+        transcript_->setFocus(Qt::OtherFocusReason);
     if (opening) {
         auto *split = qobject_cast<QSplitter *>(review_->parentWidget());
         auto sizes = split->sizes();

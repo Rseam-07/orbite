@@ -100,6 +100,7 @@ private:
     int transcriptFirstPosition_ = 0;
     int sidebarWidth_ = 222;
     QString reviewId_;
+    QString reviewReturnId_;
     bool transcriptDeferred_ = false;
     Phase lastPhase_ = Phase::Offline;
     QTimer transcriptTimer_;
