@@ -2,6 +2,7 @@
 #include "jobs.h"
 #include "theme.h"
 
+#include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QFontDatabase>
@@ -30,6 +31,11 @@
 
 namespace orbite {
 namespace {
+
+struct LoadedPatch {
+    QString text;
+    QByteArray fingerprint;
+};
 
 class DiffColors : public QSyntaxHighlighter {
 public:
@@ -384,8 +390,8 @@ void ReviewPanel::bind(const QString &id)
     ++refreshSequence_;
     ++fileSequence_;
     files_->clear();
-    patch_->clear();
-    patchPath_.clear();
+    patchPositions_.clear();
+    clearPatch();
     changes_->clear();
     sessionPaths_.clear();
     sessionDiff_->clear();
@@ -449,8 +455,8 @@ void ReviewPanel::refresh()
         });
     } catch (const Failure &error) {
         refreshing_ = false;
-        patch_->clear();
-        patchPath_.clear();
+        rememberPatchPosition();
+        clearPatch();
         summary_->setText(error.text);
         summary_->setToolTip(error.text);
     }
@@ -467,8 +473,8 @@ void ReviewPanel::filterWorkspace(bool reload)
     if (row < 0) {
         ++fileSequence_;
         patchReady_ = false;
-        patchPath_.clear();
-        patch_->clear();
+        rememberPatchPosition();
+        clearPatch();
         patch_->setPlaceholderText(filter.text.trimmed().isEmpty() ? "没有可审阅的改动。" : "没有匹配的文件。");
     } else if (reload || patchPath_ != files_->item(row)->data(Qt::UserRole).toString()) {
         loadFile(row);
@@ -483,20 +489,38 @@ void ReviewPanel::filterSession()
     setSessionDiff();
 }
 
+void ReviewPanel::rememberPatchPosition()
+{
+    if (patchPath_.isEmpty() || patchFingerprint_.isEmpty())
+        return;
+    patchPositions_.insert(patchPath_, new PatchPosition{
+        patchFingerprint_, patch_->textCursor().position(),
+        patch_->verticalScrollBar()->value(), patch_->horizontalScrollBar()->value()
+    });
+}
+
+void ReviewPanel::clearPatch()
+{
+    patch_->clear();
+    patchPath_.clear();
+    patchFingerprint_.clear();
+}
+
 void ReviewPanel::loadFile(int row)
 {
     const auto generation = ++fileSequence_;
     patchReady_ = false;
     updateActions();
     if (row < 0 || row >= review_.files.size()) {
-        patch_->clear();
-        patchPath_.clear();
+        rememberPatchPosition();
+        clearPatch();
         return;
     }
     const auto id = id_;
     const auto change = review_.files[row];
     if (patchPath_ != change.path) {
-        patch_->clear();
+        rememberPatchPosition();
+        clearPatch();
         patchPath_ = change.path;
     }
     patch_->setPlaceholderText("正在读取差异…");
@@ -507,22 +531,38 @@ void ReviewPanel::loadFile(int row)
         const auto path = controller_.profileDirectory();
         const auto isolated = controller_.thread(id)->isolated;
         runJob(this, [scope, path, id, isolated, change] {
-            return readPatch(openScope(scope.root, path, id, isolated, false), change);
-        }, [this, generation](const JobResult<QString> &result) {
+            auto text = readPatch(openScope(scope.root, path, id, isolated, false), change);
+            auto fingerprint = QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256);
+            return LoadedPatch{std::move(text), std::move(fingerprint)};
+        }, [this, generation](const JobResult<LoadedPatch> &result) {
             if (generation != fileSequence_)
                 return;
-            patchReady_ = result.value && !result.value->isEmpty();
+            patchReady_ = result.value && !result.value->text.isEmpty();
             if (patchReady_) {
-                if (patch_->toPlainText() != *result.value)
-                    patch_->setPlainText(*result.value);
+                if (patchFingerprint_ != result.value->fingerprint) {
+                    const bool entering = patchFingerprint_.isEmpty();
+                    patchFingerprint_ = result.value->fingerprint;
+                    patch_->setPlainText(result.value->text);
+                    const auto *saved = entering ? patchPositions_.object(patchPath_) : nullptr;
+                    // A character offset and scroll position only belong to this exact patch.
+                    if (saved && saved->fingerprint == patchFingerprint_) {
+                        QTextCursor cursor(patch_->document());
+                        cursor.setPosition(qBound(0, saved->cursor, patch_->document()->characterCount() - 1));
+                        patch_->setTextCursor(cursor);
+                        patch_->verticalScrollBar()->setValue(saved->verticalScroll);
+                        patch_->horizontalScrollBar()->setValue(saved->horizontalScroll);
+                    }
+                }
             } else {
-                patch_->clear();
+                rememberPatchPosition();
+                clearPatch();
                 patch_->setPlaceholderText(result.value ? "没有可显示的文本差异。" : result.error);
             }
             updateActions();
         });
     } catch (const Failure &error) {
-        patch_->clear();
+        rememberPatchPosition();
+        clearPatch();
         patch_->setPlaceholderText(error.text);
     }
 }

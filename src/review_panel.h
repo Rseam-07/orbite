@@ -2,6 +2,7 @@
 
 #include "controller.h"
 
+#include <QCache>
 #include <QWidget>
 
 class QLabel;
@@ -40,6 +41,8 @@ private:
     void filterWorkspace(bool reload = false);
     void filterSession();
     void loadFile(int row);
+    void rememberPatchPosition();
+    void clearPatch();
     void setSessionDiff();
     void findReference();
     void buildDelivery(Delivery action);
@@ -51,7 +54,15 @@ private:
     Review review_;
     QHash<QString, Filter> workspaceFilters_;
     QHash<QString, Filter> sessionFilters_;
+    struct PatchPosition {
+        QByteArray fingerprint;
+        int cursor;
+        int verticalScroll;
+        int horizontalScroll;
+    };
+    QCache<QString, PatchPosition> patchPositions_{24};
     QString patchPath_;
+    QByteArray patchFingerprint_;
     QStringList sessionPaths_;
     qsizetype refreshSequence_ = 0;
     qsizetype fileSequence_ = 0;

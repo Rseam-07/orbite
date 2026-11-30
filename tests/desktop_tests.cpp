@@ -494,6 +494,7 @@ private slots:
         QVERIFY(context.movePosition(QTextCursor::NextBlock));
         QVERIFY(context.block().text().startsWith(' '));
         patch->setTextCursor(context);
+        const int contextBlock = context.blockNumber();
         reference->click();
         QVERIFY(composer->toPlainText().endsWith("请查看“LINES.txt:46”："));
 
@@ -515,7 +516,7 @@ private slots:
         QCOMPARE(composer->toPlainText(), unchanged);
         QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled(), 5000);
         QCOMPARE(patch->toPlainText(), originalPatch);
-        QCOMPARE(patch->textCursor().blockNumber(), context.blockNumber());
+        QCOMPARE(patch->textCursor().blockNumber(), contextBlock);
 
         QVERIFY(selectPath("Z-DELETED.txt"));
         QVERIFY(!reference->isEnabled());
@@ -533,6 +534,31 @@ private slots:
         QVERIFY(!next->isVisible());
         reference->click();
         QVERIFY(composer->toPlainText().endsWith("请查看“Z-OPAQUE.bin”："));
+
+        QVERIFY(selectPath("LINES.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled() && patch->toPlainText() == originalPatch, 6000);
+        QCOMPARE(patch->textCursor().blockNumber(), contextBlock);
+        QCOMPARE(counter->text(), "差异块 2 / 2");
+        auto *filter = window.findChild<QLineEdit *>("workspaceFilter");
+        QVERIFY(filter);
+        filter->setText("does-not-exist.fixture");
+        QTRY_VERIFY(patch->toPlainText().isEmpty());
+        filter->setText("LINES");
+        QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled() && patch->toPlainText() == originalPatch, 6000);
+        QCOMPARE(patch->textCursor().blockNumber(), contextBlock);
+
+        // A fresh diff of the same path must not inherit stale coordinates.
+        filter->clear();
+        QVERIFY(selectPath("Z-DELETED.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled() && patch->toPlainText().contains("-obsolete"), 6000);
+        QFile updated(workspace + "/LINES.txt");
+        QVERIFY(updated.open(QIODevice::Append));
+        QCOMPARE(updated.write("a new line after reviewing\n"), qint64(27));
+        updated.close();
+        QVERIFY(selectPath("LINES.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled() &&
+                                 patch->toPlainText().contains("+a new line after reviewing"), 6000);
+        QCOMPARE(patch->textCursor().blockNumber(), 0);
         QCOMPARE(controller.thread(id)->draft.text, composer->toPlainText());
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
