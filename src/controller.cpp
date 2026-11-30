@@ -948,7 +948,7 @@ int Controller::importRemote(const QString &projectId, const QList<RemoteThread>
         if (thread.project == projectId)
             known.insert(thread.remote);
     }
-    int count = 0;
+    QList<Thread> pending;
     for (const auto &session : sessions) {
         if (session.root != path || session.id.isEmpty() || known.contains(session.id))
             continue;
@@ -959,13 +959,16 @@ int Controller::importRemote(const QString &projectId, const QList<RemoteThread>
         thread.title = session.title.trimmed().isEmpty() ? QString("导入的会话") : session.title.left(120);
         if (session.updated.isValid())
             thread.updated = session.updated;
-        profile_.save(thread);
-        threads_.insert(thread.id, thread);
+        pending.append(thread);
         known.insert(session.id);
-        ++count;
     }
+    if (pending.isEmpty())
+        return 0;
+    profile_.saveImportedThreads(pending);
+    for (const auto &thread : std::as_const(pending))
+        threads_.insert(thread.id, thread);
     emit navigationChanged();
-    return count;
+    return static_cast<int>(pending.size());
 }
 
 int Controller::importLegacy(const QByteArray &json)

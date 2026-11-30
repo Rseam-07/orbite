@@ -683,6 +683,88 @@ private slots:
         QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
     }
 
+    void remoteImportRollsBackTheBatchWhenTheSecondWriteFails()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/target";
+        const auto elsewhere = root + "/elsewhere";
+        QVERIFY(QDir().mkdir(workspace));
+        QVERIFY(QDir().mkdir(elsewhere));
+        Profile profile(root + "/profile");
+        profile.save(Project{"target", workspace});
+        profile.save(Project{"elsewhere", elsewhere});
+        Thread existing;
+        existing.id = "retained";
+        existing.project = "target";
+        existing.remote = "already";
+        existing.draft.text = "keep the existing draft";
+        profile.save(existing);
+        Thread other;
+        other.id = "elsewhere-draft";
+        other.project = "elsewhere";
+        other.draft.text = "leave the other project alone";
+        profile.save(other);
+
+        Controller controller(profile);
+        const QString name = "import-failure-fixture-" + QUuid::createUuid().toString();
+        const auto remove = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+        QSqlQuery sql(db);
+        const auto block = "CREATE TRIGGER test_remote_import BEFORE INSERT ON threads "
+                           "WHEN NEW.project = 'target' AND "
+                           "(SELECT count(*) FROM threads WHERE project = NEW.project) = 2 "
+                           "BEGIN SELECT RAISE(FAIL, 'fixture rejects second new row'); END";
+        QVERIFY2(sql.exec(block), qPrintable(sql.lastError().text()));
+
+        const QList<RemoteThread> selected{
+            {"already", workspace, "existing remote", {}},
+            {"first", workspace, "first import", {}},
+            {"foreign", elsewhere, "different project", {}},
+            {"first", workspace, "duplicate", {}},
+            {"second", workspace, "second import", {}},
+        };
+        QSignalSpy navigation(&controller, &Controller::navigationChanged);
+        QString failure;
+        try {
+            controller.importRemote("target", selected);
+        } catch (const Failure &error) {
+            failure = error.text;
+        }
+        QVERIFY(failure.contains("fixture rejects second new row"));
+        QCOMPARE(navigation.size(), 0);
+        QCOMPARE(controller.threads().size(), 2);
+        const auto afterFailure = profile.threads();
+        QCOMPARE(afterFailure.size(), 2);
+        QCOMPARE(afterFailure.value(existing.id).draft.text, existing.draft.text);
+        QCOMPARE(afterFailure.value(other.id).draft.text, other.draft.text);
+
+        QVERIFY2(sql.exec("DROP TRIGGER test_remote_import"), qPrintable(sql.lastError().text()));
+        QCOMPARE(controller.importRemote("target", selected), 2);
+        QCOMPARE(navigation.size(), 1);
+        QCOMPARE(controller.threads().size(), 4);
+        const auto persisted = profile.threads();
+        QCOMPARE(persisted.size(), 4);
+        QSet<QString> newRemoteIds;
+        for (const auto &thread : persisted) {
+            if (thread.id == existing.id || thread.id == other.id)
+                continue;
+            QCOMPARE(thread.project, QString("target"));
+            QVERIFY(thread.draft.empty() && thread.messages.isEmpty());
+            QVERIFY(!newRemoteIds.contains(thread.remote));
+            newRemoteIds.insert(thread.remote);
+            QCOMPARE(controller.runtime(thread.id).phase, Phase::Offline);
+        }
+        QCOMPARE(newRemoteIds, (QSet<QString>{"first", "second"}));
+        QCOMPARE(persisted.value(existing.id).draft.text, existing.draft.text);
+        QCOMPARE(persisted.value(other.id).draft.text, other.draft.text);
+        QCOMPARE(controller.importRemote("target", selected), 0);
+        QCOMPARE(navigation.size(), 1);
+    }
+
     void remoteImportRemembersTheRequestingProjectAcrossNavigation()
     {
         QTemporaryDir temp;

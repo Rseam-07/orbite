@@ -58,6 +58,7 @@ public:
     QMap<QString, Thread> threads();
     void save(const Project &project);
     void save(const Thread &thread);
+    void saveImportedThreads(const QList<Thread> &threads);
     QString setting(const QString &key);
     void setSetting(const QString &key, const QString &value);
     int importOrbit07(const QByteArray &json);

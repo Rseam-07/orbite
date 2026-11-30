@@ -194,6 +194,23 @@ void Profile::save(const Thread &thread)
     execute(query);
 }
 
+void Profile::saveImportedThreads(const QList<Thread> &threads)
+{
+    if (threads.isEmpty())
+        return;
+    if (!db_.transaction())
+        throw Failure("无法启动 Antigravity 会话导入。");
+    try {
+        for (const auto &thread : threads)
+            save(thread);
+        if (!db_.commit())
+            throw Failure("无法提交导入的 Antigravity 会话。");
+    } catch (...) {
+        db_.rollback();
+        throw;
+    }
+}
+
 QString Profile::setting(const QString &key)
 {
     QSqlQuery query(db_);
