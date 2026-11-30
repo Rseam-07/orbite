@@ -2370,6 +2370,16 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     labelStyle.setForeground(c.muted);
     labelStyle.setFontWeight(QFont::DemiBold);
     labelStyle.setFontPointSize(10.0);
+    auto userLabel = labelStyle;
+    userLabel.setForeground(c.accent);
+    auto assistantLabel = labelStyle;
+    assistantLabel.setForeground(c.text);
+
+    QTextBlockFormat author;
+    author.setTopMargin(16);
+    author.setBottomMargin(3);
+    author.setLeftMargin(readingInset);
+    author.setRightMargin(readingInset);
     if (thread->messages.isEmpty()) {
         if (!thread->remote.isEmpty())
             cursor.insertHtml(QString("<span style='color:%1'>恢复会话以加载正文。</span>").arg(c.muted.name()));
@@ -2418,59 +2428,61 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         if (message.role == "assistant" && message.text.isEmpty() && message.tools.isEmpty())
             continue;
         if (message.role == "user" || message.role == "steer") {
-            QTextFrameFormat bubble;
-            bubble.setWidth(QTextLength(QTextLength::PercentageLength, 100));
-            bubble.setBackground(c.userMessage);
-            bubble.setTopMargin(5);
-            bubble.setPadding(readingInset);
-            auto *frame = cursor.insertFrame(bubble);
-            auto inside = frame->firstCursorPosition();
-            markMessage(index, inside.position());
-            inside.insertText(message.role == "steer" ? "你 · 补充" : "你", labelStyle);
+            const bool steering = message.role == "steer";
+            auto promptAuthor = author;
+            if (index == first || steering)
+                promptAuthor.setTopMargin(steering ? 10 : 4);
+            cursor.insertBlock(promptAuthor, userLabel);
+            markMessage(index, cursor.position());
+            cursor.insertText(steering ? "你 · 补充" : "你", userLabel);
+
             QTextBlockFormat body;
-            body.setTopMargin(3);
-            body.setLineHeight(116, QTextBlockFormat::ProportionalHeight);
-            inside.insertBlock(body, base);
-            inside.insertText(message.text, base);
+            body.setLeftMargin(readingInset);
+            body.setRightMargin(readingInset);
+            body.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
+            cursor.insertBlock(body, base);
+            cursor.insertText(message.text, base);
             const int skipped = message.role == "user" ? message.skippedAttachmentEntries : 0;
             const int embedded = message.role == "user" ? message.embeddedAttachmentImages : 0;
             const int linked = message.role == "user" ? message.linkedAttachmentImages : 0;
             if (!message.attachments.isEmpty() || skipped > 0 || embedded > 0 || linked > 0) {
-                inside.insertBlock(body, base);
+                auto receipt = body;
+                receipt.setTopMargin(4);
+                auto detail = labelStyle;
+                detail.setFontWeight(QFont::Normal);
+                detail.setFontPointSize(9.5);
+                cursor.insertBlock(receipt, detail);
                 if (!message.attachments.isEmpty())
-                    inside.insertHtml(QString("<span style='color:%1; font-size:10pt'>附件  %2</span>")
-                                          .arg(c.muted.name(), message.attachments.join(" · ").toHtmlEscaped()));
+                    cursor.insertText("附件  " + message.attachments.join(" · "), detail);
                 if (message.role == "user" && !message.attachmentBatch.isEmpty()) {
                     // Only a link minted by this render can reach the desktop shell. Never
                     // put a filesystem path in HTML or accept one from assistant Markdown.
                     const auto link = "orbite:attachment-" + newId();
                     transcriptAttachmentLinks_.insert(link, message.attachmentBatch);
-                    inside.insertHtml(QString(" &nbsp; <a href='%1' style='color:%2; font-size:10pt'>"
+                    cursor.insertHtml(QString("&nbsp; · &nbsp; <a href='%1' style='color:%2; font-size:10pt'>"
                                               "查看本轮副本</a>").arg(link, c.accent.name()));
                 }
                 if (embedded > 0)
-                    inside.insertHtml(QString(" &nbsp; <span style='color:%1; font-size:10pt'>"
+                    cursor.insertHtml(QString("&nbsp; · &nbsp; <span style='color:%1; font-size:10pt'>"
                                               "%2 张图片随消息发送</span>").arg(c.muted.name()).arg(embedded));
                 if (linked > 0)
-                    inside.insertHtml(QString(" &nbsp; <span style='color:%1; font-size:10pt'>"
+                    cursor.insertHtml(QString("&nbsp; · &nbsp; <span style='color:%1; font-size:10pt'>"
                                               "%2 张图片仅附文件链接</span>").arg(c.muted.name()).arg(linked));
                 if (skipped > 0)
-                    inside.insertHtml(QString(" &nbsp; <span style='color:%1; font-size:10pt'>"
+                    cursor.insertHtml(QString("&nbsp; · &nbsp; <span style='color:%1; font-size:10pt'>"
                                               "已跳过 %2 个条目</span>").arg(c.muted.name()).arg(skipped));
             }
-            cursor.movePosition(QTextCursor::End);
             continue;
         }
 
-        QTextBlockFormat heading;
-        heading.setTopMargin(10);
-        heading.setBottomMargin(5);
-        heading.setLeftMargin(readingInset);
-        heading.setRightMargin(readingInset);
-        cursor.insertBlock(heading, labelStyle);
+        const bool assistant = message.role == "assistant";
+        auto heading = author;
+        heading.setTopMargin(assistant ? 12 : 10);
+        const auto headingStyle = assistant ? assistantLabel : labelStyle;
+        cursor.insertBlock(heading, headingStyle);
         const auto replyStart = cursor.position();
         markMessage(index, replyStart);
-        cursor.insertText(message.role == "assistant" ? "Antigravity" : "会话状态", labelStyle);
+        cursor.insertText(assistant ? "Antigravity" : "会话状态", headingStyle);
         if (message.role == "assistant" && !message.tools.isEmpty()) {
             // A compact, linked summary keeps live state in the reading flow
             // without expanding every tool call into its own transcript card.

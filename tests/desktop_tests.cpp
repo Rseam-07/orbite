@@ -3851,11 +3851,15 @@ private slots:
         thread.project = "project";
         thread.title = "检查构建输出";
         const QString code = "cmake --build build --target orbite_desktop_tests";
-        thread.messages.append({"user", "帮我核对 Qt 测试包的构建步骤，并告诉我从哪里看测试结果。", {}, {}});
+        thread.messages.append({"user", "帮我核对 Qt 测试包的构建步骤，并告诉我从哪里看测试结果。",
+                                {"构建结果.png"}, {}, {}, 0, 0, 1});
+        const QJsonArray tools{
+            QJsonObject{{"toolCallId", "build"}, {"title", "读取构建记录"}, {"status", "completed"}}
+        };
         thread.messages.append({"assistant",
             "### 本地构建\n\n先构建测试目标，再运行桌面测试。以下命令不会修改项目源码。\n\n"
             "```sh\n" + code + "\nctest --test-dir build --output-on-failure\n```\n\n"
-            "- 一般测试结果会显示在终端中。\n- 失败时，先看第一条错误。\n", {}, {}});
+            "- 一般测试结果会显示在终端中。\n- 失败时，先看第一条错误。\n", {}, tools});
         profile.save(thread);
         profile.setSetting("selected", thread.id);
         profile.setSetting("reduceMotion", "true");
@@ -3885,14 +3889,32 @@ private slots:
         QVERIFY(!replyHeading.isNull() && !prompt.isNull());
         QCOMPARE(replyHeading.blockFormat().leftMargin(), qreal(12));
         QCOMPARE(prose.blockFormat().leftMargin(), qreal(12));
-        QCOMPARE(prompt.currentFrame()->frameFormat().padding(), qreal(12));
+        QCOMPARE(prompt.blockFormat().leftMargin(), qreal(12));
+        QCOMPARE(prompt.currentFrame(), view->document()->rootFrame());
+        QVERIFY(!prompt.blockFormat().hasProperty(QTextFormat::BackgroundBrush));
+        const auto receipt = view->document()->find("仅附文件链接");
+        auto activity = view->document()->find("1 项工具操作");
+        QVERIFY(!receipt.isNull() && !activity.isNull());
+        QCOMPARE(receipt.blockFormat().leftMargin(), qreal(12));
+        QCOMPARE(activity.blockFormat().leftMargin(), qreal(12));
+        QVERIFY(prompt.position() < receipt.position());
+        QVERIFY(receipt.position() < replyHeading.position());
+        QVERIFY(replyHeading.position() < activity.position());
+        QVERIFY(activity.position() < prose.position());
         prompt.setPosition(prompt.selectionStart());
         replyHeading.setPosition(replyHeading.selectionStart());
         QVERIFY(qAbs(view->cursorRect(prompt).left() -
                      view->cursorRect(replyHeading).left()) <= 2);
         QVERIFY(view->toPlainText().contains("失败时，先看第一条错误。"));
-        if (!capture.isEmpty())
+        if (!capture.isEmpty()) {
             QVERIFY(window.grab().save(capture));
+            const QFileInfo info(capture);
+            window.resize(850, 630);
+            QTRY_COMPARE(window.size(), QSize(850, 630));
+            QCoreApplication::processEvents();
+            view->verticalScrollBar()->setValue(0);
+            QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-compact.png")));
+        }
     }
 
     void transcriptCanReturnToLiveOutputWithoutMovingHistory()
