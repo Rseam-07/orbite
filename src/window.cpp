@@ -2501,6 +2501,8 @@ void Window::chooseAttachment(bool folder)
     }
     const auto id = thread->id;
     const auto project = thread->project;
+    const auto viewSerial = sessionViewSerial_;
+    const auto messageCount = thread->messages.size();
     auto start = attachmentPickerLocations_.value(project);
     if (start.isEmpty() || !QFileInfo(start).isDir())
         start = controller_.projects().value(project).root;
@@ -2510,12 +2512,15 @@ void Window::chooseAttachment(bool folder)
     picker->setAttribute(Qt::WA_DeleteOnClose);
     picker->setFileMode(folder ? QFileDialog::Directory : QFileDialog::ExistingFiles);
     picker->setOption(QFileDialog::ShowDirsOnly, folder);
-    connect(picker, &QFileDialog::accepted, this, [this, picker, id, project] {
-        // Native pickers can reply after navigation or a draft becoming
-        // read-only. Never attach their selection to a different draft.
+    connect(picker, &QFileDialog::accepted, this, [this, picker, id, project, viewSerial, messageCount] {
+        // Native pickers can return after leaving and re-entering a session,
+        // or after the original draft has been sent.
         const auto *target = controller_.thread(id);
-        if (current_ != id || !target || !input_->isEnabled())
+        if (current_ != id || sessionViewSerial_ != viewSerial || !target ||
+            target->messages.size() != messageCount || !input_->isEnabled()) {
+            info("草稿已切换或不再可编辑，未添加附件。请重新选择。");
             return;
+        }
         const auto paths = picker->selectedFiles();
         appendFiles(paths, {});
         target = controller_.thread(id);
@@ -2539,6 +2544,8 @@ void Window::replaceAttachment(const QString &id, const QString &path, bool fold
     const auto *thread = controller_.thread(id);
     if (id != current_ || !thread || !input_->isEnabled() || !thread->draft.files.contains(path))
         return;
+    const auto viewSerial = sessionViewSerial_;
+    const auto messageCount = thread->messages.size();
     const auto parent = QFileInfo(path).absolutePath();
     const auto start = QFileInfo(parent).isDir() ? parent : controller_.projects().value(project_).root;
     auto *picker = new QFileDialog(this, folder ? "替换为文件夹" : "替换为文件", start);
@@ -2546,10 +2553,13 @@ void Window::replaceAttachment(const QString &id, const QString &path, bool fold
     picker->setAttribute(Qt::WA_DeleteOnClose);
     picker->setFileMode(folder ? QFileDialog::Directory : QFileDialog::ExistingFile);
     picker->setOption(QFileDialog::ShowDirsOnly, folder);
-    connect(picker, &QFileDialog::accepted, this, [this, picker, id, path, folder] {
+    connect(picker, &QFileDialog::accepted, this, [this, picker, id, path, folder, viewSerial, messageCount] {
         const auto *thread = controller_.thread(id);
-        if (id != current_ || !thread || !input_->isEnabled() || !thread->draft.files.contains(path))
+        if (id != current_ || sessionViewSerial_ != viewSerial || !thread ||
+            thread->messages.size() != messageCount || !input_->isEnabled() || !thread->draft.files.contains(path)) {
+            info("草稿或附件已变更，未替换附件。请重新选择。");
             return;
+        }
         const auto selection = picker->selectedFiles();
         if (selection.size() != 1)
             return;

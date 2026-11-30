@@ -2050,8 +2050,52 @@ private slots:
         QVERIFY(picker && picker->isVisible());
         QCOMPARE(picker->directory().canonicalPath(), other);
         picker->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(controller.thread(second)->messages.isEmpty());
-        QVERIFY(QFileInfo::exists(file));
+
+        const auto alternate = other + "/alternate.txt";
+        QFile replacement(alternate);
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        QCOMPARE(replacement.write("alternate"), 9);
+        replacement.close();
+        const QStringList original{QFileInfo(file).canonicalFilePath()};
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        choose->trigger();
+        picker = window.findChild<QFileDialog *>("addAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->directory().canonicalPath(), sources);
+        window.openPath(other);
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        picker->selectFile(alternate);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QCOMPARE(controller.thread(id)->draft.files, original);
+        QVERIFY(window.statusBar()->currentMessage().contains("未添加附件"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        auto *replaceFile = window.findChild<QAction *>("replaceAttachmentFile");
+        QVERIFY(replaceFile);
+        replaceFile->trigger();
+        picker = window.findChild<QFileDialog *>("replaceAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        window.openPath(other);
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        picker->selectFile(alternate);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QCOMPARE(controller.thread(id)->draft.files, original);
+        QCOMPARE(controller.thread(id)->draft.text, "first draft");
+        QVERIFY(window.statusBar()->currentMessage().contains("未替换附件"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        choose->trigger();
+        picker = window.findChild<QFileDialog *>("addAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->directory().canonicalPath(), sources);
+        picker->reject();
+        QVERIFY(QFileInfo::exists(file) && QFileInfo::exists(alternate));
     }
 
     void removedAttachmentCanBeRestoredOnlyToItsUnsentDraft()
