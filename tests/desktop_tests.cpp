@@ -4083,16 +4083,63 @@ private slots:
         Window window(controller);
         window.show();
         window.openPath(root);
+        const auto id = window.currentId();
+        QStringList staged;
+        for (int i = 0; i < 15; ++i) {
+            QFile file(root + QString("/preview-%1.txt").arg(i));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("fixture"), 7);
+            file.close();
+            staged << QFileInfo(file).canonicalFilePath();
+        }
+        const auto folder = root + "/notes";
+        QVERIFY(QDir().mkdir(folder));
+        const auto folderPath = QFileInfo(folder).canonicalFilePath();
+        const auto overflow = root + "/overflow.txt";
+        QFile extra(overflow);
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        extra.close();
+        const QString text = "Keep the unsent draft";
+        controller.setDraft(id, {text, staged});
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        QVERIFY(frame);
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(staged.first()), QUrl::fromLocalFile(folderPath),
+                      QUrl::fromLocalFile(overflow)});
+        QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(frame, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(QPoint(5, 5), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(frame, &drop);
+        QVERIFY(drop.isAccepted());
+        const auto full = staged + QStringList{folderPath};
+        QCOMPARE(controller.thread(id)->draft.files, full);
+        QVERIFY(window.statusBar()->currentMessage().contains("已添加 1 项附件"));
+        QVERIFY(window.statusBar()->currentMessage().contains("其余附件未加入"));
+
         QImage image(24, 18, QImage::Format_RGB32);
         image.fill(Qt::green);
         qApp->clipboard()->setImage(image);
         auto *input = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(input);
+        const auto cache = profile.directory() + "/clipboard";
+        QVERIFY(!QFileInfo::exists(cache));
         input->paste();
-        const auto id = window.currentId();
+        QCOMPARE(controller.thread(id)->draft.files, full);
+        QCOMPARE(controller.thread(id)->draft.text, text);
+        QVERIFY(window.statusBar()->currentMessage().contains("截图未加入"));
+        QVERIFY(!QFileInfo::exists(cache));
+
+        controller.setDraft(id, {text, staged});
+        input->paste();
         const auto files = controller.thread(id)->draft.files;
-        QCOMPARE(files.size(), 1);
-        QVERIFY(QFileInfo(files.first()).isFile());
-        QCOMPARE(QImage(files.first()).size(), image.size());
+        QCOMPARE(files.size(), 16);
+        QCOMPARE(files.mid(0, 15), staged);
+        QVERIFY(QFileInfo(files.last()).isFile());
+        QCOMPARE(QImage(files.last()).size(), image.size());
+        QVERIFY(window.statusBar()->currentMessage().contains("已添加 1 项附件"));
+        QCOMPARE(controller.thread(id)->draft.text, text);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
         window.close();
         QCOMPARE(profile.threads().value(id).draft.files, files);
     }

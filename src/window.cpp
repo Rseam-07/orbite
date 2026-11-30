@@ -2548,11 +2548,19 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     const auto *thread = controller_.thread(current_);
     if (!thread || !input_->isEnabled())
         return;
+    constexpr int maxAttachments = 16;
     Draft draft = thread->draft;
+    const auto before = draft.files.size();
     QStringList rejected;
+    bool skippedAtLimit = false;
+    bool screenshotAtLimit = false;
     for (const auto &path : paths) {
-        if (draft.files.size() >= 16) {
-            rejected << "每次最多添加 16 个附件。";
+        // Known paths are harmless even at capacity. Stop inspecting new
+        // paths once the draft is full, regardless of the drop payload size.
+        if (draft.files.contains(path))
+            continue;
+        if (draft.files.size() >= maxAttachments) {
+            skippedAtLimit = true;
             break;
         }
         try {
@@ -2563,7 +2571,9 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
             rejected << error.text;
         }
     }
-    if (!image.isNull() && draft.files.size() < 16) {
+    if (!image.isNull() && draft.files.size() >= maxAttachments) {
+        skippedAtLimit = screenshotAtLimit = true;
+    } else if (!image.isNull()) {
         const auto dir = controller_.profileDirectory() + "/clipboard";
         if (qint64(image.width()) * image.height() > 32 * 1024 * 1024) {
             rejected << "剪贴板截图过大。";
@@ -2581,8 +2591,19 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
             }
         }
     }
-    controller_.setDraft(current_, draft);
-    info(rejected.join("  "));
+    const auto added = draft.files.size() - before;
+    QStringList feedback;
+    if (added) {
+        controller_.setDraft(current_, draft);
+        feedback << QString("已添加 %1 项附件。").arg(added);
+    }
+    if (skippedAtLimit) {
+        feedback << QString("草稿最多容纳 %1 项附件。").arg(maxAttachments);
+        feedback << (screenshotAtLimit ? QString("截图未加入，移除一项后可重新粘贴。")
+                                       : QString("其余附件未加入，移除一项后可重试。"));
+    }
+    feedback.append(rejected);
+    info(feedback.join(" "));
 }
 
 void Window::chooseAttachment(bool folder)
