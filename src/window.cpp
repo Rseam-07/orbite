@@ -1095,6 +1095,15 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     fileGrid->setContentsMargins(3, 0, 3, 0);
     fileGrid->setSpacing(4);
     fileGrid->setColumnStretch(4, 1);
+    attachmentTrayToggle_ = button({}, files_);
+    attachmentTrayToggle_->setObjectName("attachmentTrayToggle");
+    attachmentTrayToggle_->setProperty("ghost", true);
+    attachmentTrayToggle_->setProperty("small", true);
+    attachmentTrayToggle_->hide();
+    connect(attachmentTrayToggle_, &QPushButton::clicked, this, [this] {
+        attachmentTrayExpanded_ = !attachmentTrayExpanded_;
+        syncAttachmentTray();
+    });
     composerLayout->addWidget(files_);
     undoAttachment_ = button("撤销移除附件", composer_);
     undoAttachment_->setObjectName("undoAttachmentRemoval");
@@ -1840,6 +1849,7 @@ void Window::selectThread(const QString &id)
     }
     if (id != current_) {
         ++sessionViewSerial_;
+        attachmentTrayExpanded_ = false;
         clearSearchHighlight();
         searchHistoryEnd_ = 0;
         static_cast<Transcript *>(transcript_)->setHistorical(false);
@@ -2705,6 +2715,7 @@ void Window::renderFiles(const Draft &draft)
     displayedFiles_ = draft.files;
     unavailableFiles_.clear();
     auto *layout = qobject_cast<QGridLayout *>(files_->layout());
+    layout->removeWidget(attachmentTrayToggle_);
     while (auto *item = layout->takeAt(0)) {
         item->widget()->hide();
         item->widget()->deleteLater();
@@ -2977,7 +2988,38 @@ void Window::renderFiles(const Draft &draft)
             removeDraftAttachments(id, path);
         });
     }
+    layout->addWidget(attachmentTrayToggle_, 0, 4, Qt::AlignRight);
+    syncAttachmentTray();
     files_->setVisible(!draft.files.isEmpty());
+}
+
+void Window::syncAttachmentTray()
+{
+    constexpr int firstRowCount = 4;
+    const auto total = displayedFiles_.size();
+    const auto remaining = total - firstRowCount;
+    const bool hasMore = remaining > 0;
+    if (!hasMore)
+        attachmentTrayExpanded_ = false;
+    auto *layout = qobject_cast<QGridLayout *>(files_->layout());
+    for (int i = 0; i < layout->count(); ++i) {
+        auto *cell = layout->itemAt(i)->widget();
+        if (cell == attachmentTrayToggle_)
+            continue;
+        int row, column, rowSpan, columnSpan;
+        layout->getItemPosition(i, &row, &column, &rowSpan, &columnSpan);
+        cell->setVisible(attachmentTrayExpanded_ || row == 0);
+    }
+    const auto stale = unavailableFiles_.size();
+    const auto suffix = stale ? QString(" · %1 项失效").arg(stale) : QString();
+    attachmentTrayToggle_->setText((attachmentTrayExpanded_ ? QString("收起 ▴")
+                                                              : QString("+%1 ▾").arg(remaining)) + suffix);
+    attachmentTrayToggle_->setAccessibleName((attachmentTrayExpanded_ ? QString("收起附件")
+                                                                        : QString("展开其余 %1 项附件").arg(remaining)) + suffix);
+    const auto description = QString("草稿共 %1 项附件").arg(total) + suffix;
+    attachmentTrayToggle_->setAccessibleDescription(description);
+    attachmentTrayToggle_->setToolTip(description);
+    attachmentTrayToggle_->setVisible(hasMore);
 }
 
 void Window::removeDraftAttachments(const QString &id, const QString &path)

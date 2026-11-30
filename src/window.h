@@ -64,6 +64,7 @@ private:
     void chooseAttachment(bool folder);
     void replaceAttachment(const QString &id, const QString &path, bool folder);
     void renderFiles(const Draft &draft);
+    void syncAttachmentTray();
     void removeDraftAttachments(const QString &id, const QString &path = {});
     void restoreRemovedAttachment();
     void buildModelMenu();
@@ -146,7 +147,9 @@ private:
     QWidget *files_ = nullptr;
     QPointer<QFileDialog> attachmentPicker_;
     QHash<QString, QString> attachmentPickerLocations_;
+    QPushButton *attachmentTrayToggle_ = nullptr;
     QPushButton *undoAttachment_ = nullptr;
+    bool attachmentTrayExpanded_ = false;
     QAction *clearAttachments_ = nullptr;
     QPushButton *isolated_ = nullptr;
     QPushButton *add_ = nullptr;

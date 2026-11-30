@@ -4074,6 +4074,68 @@ private slots:
         controller.stopAll();
     }
 
+    void attachmentTrayCollapsesLongDraftsAndKeepsStaleCount()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Window window(controller);
+        window.resize(850, 630);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        window.openPath(root);
+        const auto id = window.currentId();
+        QStringList staged;
+        for (int i = 0; i < 16; ++i) {
+            QFile file(root + QString("/项目资料-%1.txt").arg(i + 1));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.close();
+            staged << QFileInfo(file).canonicalFilePath();
+        }
+        QVERIFY(QFile::remove(staged.last()));
+        controller.setDraft(id, {"保留这段未发送的草稿", staged});
+        auto *toggle = window.findChild<QPushButton *>("attachmentTrayToggle");
+        auto *transcript = window.findChild<QWidget *>("transcript");
+        QVERIFY(toggle && transcript);
+        const auto visible = [&window] {
+            const auto chips = window.findChildren<QPushButton *>("stagedAttachment");
+            return std::count_if(chips.cbegin(), chips.cend(), [](auto *chip) { return chip->isVisible(); });
+        };
+        QTRY_VERIFY(toggle->isVisible());
+        QTRY_COMPARE(visible(), 4);
+        QVERIFY(toggle->text().contains("+12"));
+        QVERIFY(toggle->text().contains("1 项失效"));
+        QVERIFY(toggle->accessibleName().contains("展开其余 12 项附件"));
+        QVERIFY(toggle->accessibleDescription().contains("共 16 项"));
+        const auto preview = qEnvironmentVariable("ORBITE_ATTACHMENT_TRAY_SCREENSHOT");
+        if (!preview.isEmpty()) {
+            QCOMPARE(window.size(), QSize(850, 630));
+            QVERIFY(window.grab().save(preview));
+        }
+        const auto collapsedHeight = transcript->height();
+        toggle->setFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
+        QTest::keyClick(toggle, Qt::Key_Space);
+        QTRY_COMPARE(visible(), 16);
+        QTRY_VERIFY(transcript->height() + 45 < collapsedHeight);
+        QVERIFY(toggle->accessibleName().contains("收起附件"));
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
+        if (!preview.isEmpty()) {
+            const QFileInfo info(preview);
+            QVERIFY(window.grab().save(info.dir().filePath(info.completeBaseName() + "-expanded.png")));
+        }
+        QTest::keyClick(toggle, Qt::Key_Space);
+        QTRY_COMPARE(visible(), 4);
+        QTRY_COMPARE(transcript->height(), collapsedHeight);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
+        QCOMPARE(controller.thread(id)->draft.files, staged);
+        QCOMPARE(controller.thread(id)->draft.text, "保留这段未发送的草稿");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void clipboardScreenshotPersistsWithDraft()
     {
         QTemporaryDir temp;
