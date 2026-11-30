@@ -2398,6 +2398,39 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         const auto replyStart = cursor.position();
         markMessage(index, replyStart);
         cursor.insertText(message.role == "assistant" ? "Antigravity" : "会话状态", labelStyle);
+        if (message.role == "assistant" && !message.tools.isEmpty()) {
+            // A compact, linked summary keeps live state in the reading flow
+            // without expanding every tool call into its own transcript card.
+            QTextBlockFormat toolRow;
+            toolRow.setLeftMargin(readingInset);
+            toolRow.setRightMargin(readingInset);
+            toolRow.setBottomMargin(7);
+            cursor.insertBlock(toolRow, labelStyle);
+            qsizetype running = 0, failed = 0, pending = 0, done = 0;
+            for (const auto &entry : message.tools) {
+                const auto state = entry.toObject().value("status").toString();
+                running += state == "in_progress";
+                failed += state == "failed";
+                pending += state == "pending";
+                done += state == "completed";
+            }
+            QString states;
+            const auto appendState = [&](qsizetype count, const QString &name, const QColor &color) {
+                if (count)
+                    states += QString(" · <span style='color:%1'>%2 %3</span>").arg(color.name(), name).arg(count);
+            };
+            appendState(failed, "失败", c.removed);
+            appendState(running, "执行中", c.accent);
+            appendState(pending, "等待", c.muted);
+            if (!failed && !running && !pending && done == message.tools.size())
+                appendState(done, "已完成", c.muted);
+            const auto link = "orbite:activity-" + newId();
+            transcriptActivityLinks_.insert(link, turn);
+            cursor.insertHtml(QString("<a href='%1' style='color:%2; text-decoration:none; font-size:10pt'>"
+                                      "›  %3 项工具操作%4</a>").arg(link, c.muted.name()).arg(message.tools.size()).arg(states));
+            if (message.text.isEmpty())
+                continue;
+        }
         QTextBlockFormat paragraph;
         paragraph.setBottomMargin(5);
         paragraph.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
@@ -2434,15 +2467,6 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         }
         if (message.role == "assistant" && !message.text.isEmpty())
             transcriptReplies_.append({replyStart, cursor.position(), index});
-        if (message.role == "assistant" && !message.tools.isEmpty()) {
-            paragraph.setLeftMargin(readingInset);
-            paragraph.setRightMargin(readingInset);
-            cursor.insertBlock(paragraph, base);
-            const auto link = "orbite:activity-" + newId();
-            transcriptActivityLinks_.insert(link, turn);
-            cursor.insertHtml(QString("<a href='%1' style='color:%2; text-decoration:none; font-size:10pt'>"
-                                      "›  %3 项工具操作</a>").arg(link, c.muted.name()).arg(message.tools.size()));
-        }
     }
     const auto run = controller_.runtime(current_);
     if (searchHistoryEnd_ == 0 && thread->interrupted && run.phase != Phase::Running) {

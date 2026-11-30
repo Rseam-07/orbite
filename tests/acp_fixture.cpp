@@ -214,6 +214,8 @@ int main(int argc, char **argv)
             } else if (text == "activity first") {
                 update(session, {{"sessionUpdate", "tool_call"}, {"toolCallId", "earlier"},
                                  {"title", "Earlier fixture tool"}, {"status", "completed"}});
+                update(session, {{"sessionUpdate", "tool_call"}, {"toolCallId", "earlier-check"},
+                                 {"title", "Earlier fixture check"}, {"status", "failed"}});
                 say(session, "Earlier fixture answer");
                 result(id, {{"stopReason", "end_turn"}});
             } else if (text == "activity wait") {

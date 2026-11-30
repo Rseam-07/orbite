@@ -3091,9 +3091,14 @@ private slots:
         controller.send(id);
         QTRY_COMPARE_WITH_TIMEOUT(links().size(), 1, 6000);
         QTRY_COMPARE(controller.runtime(id).phase, Phase::Ready);
+        const QString failedSummary = "2 项工具操作 · 失败 1";
+        QTRY_VERIFY(transcript->toPlainText().contains(failedSummary));
+        QVERIFY(transcript->toPlainText().indexOf(failedSummary) <
+                transcript->toPlainText().indexOf("Earlier fixture answer"));
         controller.setDraft(id, {"activity wait", {}});
         controller.send(id);
         QTRY_COMPARE_WITH_TIMEOUT(links().size(), 2, 6000);
+        QTRY_VERIFY(transcript->toPlainText().contains("1 项工具操作 · 执行中 1"));
         const auto initial = links();
         QVERIFY(!activity->isVisible());
         transcript->anchorClicked(QUrl("orbite:activity-forged"));
@@ -3101,7 +3106,7 @@ private slots:
         transcript->anchorClicked(initial.first());
         QVERIFY(activity->isVisible() && showAll->isVisible());
         QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
-        QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool");
+        QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool\n失败  ·  Earlier fixture check");
 
         const auto statusStyle = activity->document()->begin().begin().fragment().charFormat();
         QCOMPARE(statusStyle.fontWeight(), int(QFont::DemiBold));
@@ -3111,11 +3116,13 @@ private slots:
         controller.steer(id);
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("steering text"), 6000);
         QCOMPARE(scope->text(), "第 1 轮 · 工具操作");
-        QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool");
+        QCOMPARE(activity->toPlainText(), "完成  ·  Earlier fixture tool\n失败  ·  Earlier fixture check");
         showAll->click();
         QCOMPARE(scope->text(), "本会话");
         QVERIFY(!showAll->isVisible());
         QTRY_VERIFY(activity->toPlainText().contains("完成  ·  Later fixture tool"));
+        QTRY_VERIFY(transcript->toPlainText().contains("1 项工具操作 · 已完成 1"));
+        QVERIFY(!transcript->toPlainText().contains("1 项工具操作 · 执行中 1"));
         const auto planHeading = activity->document()->begin();
         QCOMPARE(planHeading.text(), "会话计划");
         QCOMPARE(planHeading.begin().fragment().charFormat().fontWeight(), int(QFont::DemiBold));
