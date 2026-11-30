@@ -197,6 +197,9 @@ void applyTheme(const QString &choice)
         #sectionTitle { font-size: 14px; font-weight: 650; }
         #homeProjectName { font-size: 14px; font-weight: 650; }
         #homeRecentName { font-size: 13px; font-weight: 570; }
+        #homeRecentState { font-size: 12px; color: @muted@; }
+        #homeRecentState[tone="active"] { color: @accent@; font-weight: 650; }
+        #homeRecentState[tone="attention"] { color: @removed@; font-weight: 650; }
         #homeMuted, #sessionWorkspaceContext, #composerFootnote { font-size: 12px; color: @muted@; }
         #homePath { font-size: 11px; color: @muted@; }
         #homeTable { background: transparent; border: 0; }
@@ -297,7 +300,7 @@ void applyTheme(const QString &choice)
         QSlider::handle:horizontal { width: 13px; margin: -5px 0; border-radius: 7px; background: @hot@; }
     )";
     const QHash<QString, QString> values{{"text", c.text.name()}, {"muted", c.muted.name()}, {"accent", c.accent.name()},
-                                        {"tint", c.tint.name()}, {"bg", bg}, {"rail", rail}, {"panel", panel},
+                                        {"tint", c.tint.name()}, {"removed", c.removed.name()}, {"bg", bg}, {"rail", rail}, {"panel", panel},
                                         {"raised", raised}, {"line", line}, {"soft", soft}, {"hover", hover},
                                         {"selected", selected}, {"hot", hot}, {"hotHover", hotHover},
                                         {"hotText", hotText}, {"approval", approval}, {"scroll", scroll},

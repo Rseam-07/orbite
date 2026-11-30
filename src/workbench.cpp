@@ -242,8 +242,27 @@ void Workbench::rebuild(const QString &project)
     }
     const auto visible = threads.mid(0, 7);
     for (const auto *thread : visible) {
-        auto *button = row(recentTable_, recent_, thread->title, 40);
-        button->setToolTip(thread->title);
+        const auto run = controller_.runtime(thread->id);
+        QString state, tone;
+        if (run.client && !run.client->permissions().isEmpty()) {
+            state = "待审批";
+            tone = "attention";
+        } else if (run.busy()) {
+            state = "运行中";
+            tone = "active";
+        } else if (thread->interrupted) {
+            state = "已中断";
+            tone = "attention";
+        } else if (!thread->queued.empty()) {
+            state = "有排队消息";
+        } else if (!thread->draft.empty()) {
+            state = "有草稿";
+        }
+        const auto time = recentTime(thread->updated);
+        const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
+        auto *button = row(recentTable_, recent_, accessible, 40);
+        button->setObjectName("workbenchRecentRow");
+        button->setToolTip(state.isEmpty() ? thread->title : thread->title + " · " + state + " · " + time);
         auto *layout = new QHBoxLayout(button);
         layout->setContentsMargins(10, 0, 11, 0);
         layout->setSpacing(10);
@@ -251,10 +270,9 @@ void Workbench::rebuild(const QString &project)
         layout->addWidget(label(thread->title, "homeRecentName", button, true), 3);
         if (project.isEmpty())
             layout->addWidget(label(projectName(controller_.projects().value(thread->project)), "homeMuted", button, true), 1);
-        const auto run = controller_.runtime(thread->id);
-        const auto time = run.client && !run.client->permissions().isEmpty() ? QString("待审批") :
-                          run.busy() ? QString("运行中") : recentTime(thread->updated);
-        layout->addWidget(label(time, "homeMuted", button));
+        auto *metadata = label(state.isEmpty() ? time : state, "homeRecentState", button);
+        metadata->setProperty("tone", tone);
+        layout->addWidget(metadata);
         connect(button, &QPushButton::clicked, this, [this, id = thread->id] { emit threadSelected(id); });
     }
 }

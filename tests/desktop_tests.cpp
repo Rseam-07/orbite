@@ -1,5 +1,6 @@
 #include "theme.h"
 #include "window.h"
+#include "workbench.h"
 
 #include <QAbstractItemView>
 #include <QAbstractTextDocumentLayout>
@@ -155,9 +156,28 @@ private slots:
 #ifdef Q_OS_WIN
         fixture += ".exe";
 #endif
+        const auto capture = qEnvironmentVariable("ORBITE_SCREENSHOT");
+        if (!capture.isEmpty()) {
+            const auto notes = root + "/NotesKit";
+            QVERIFY(QDir().mkdir(notes));
+            profile.save(Project{"preview-notes", notes});
+            Thread review;
+            review.id = "preview-interrupted";
+            review.project = "preview-notes";
+            review.title = "查看导出流程";
+            review.interrupted = true;
+            review.updated = QDateTime::currentDateTime().addSecs(-3600);
+            profile.save(review);
+            Thread recent;
+            recent.id = "preview-draft";
+            recent.project = "preview-notes";
+            recent.title = "整理发布清单";
+            recent.draft.text = "待续草稿";
+            recent.updated = QDateTime::currentDateTime().addSecs(-7200);
+            profile.save(recent);
+        }
         Controller controller(profile, fixture);
         applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
-        const auto capture = qEnvironmentVariable("ORBITE_SCREENSHOT");
         const auto captureView = [&](Window &window, const QString &view) {
             if (capture.isEmpty())
                 return true;
@@ -171,14 +191,6 @@ private slots:
             return (!flip || !flip->isVisible()) &&
                    window.grab().save(info.dir().filePath(info.completeBaseName() + view + ".png"));
         };
-        if (!capture.isEmpty()) {
-            const auto notes = root + "/NotesKit";
-            QVERIFY(QDir().mkdir(notes));
-            const auto notesProject = controller.openProject(notes);
-            const auto previous = controller.newThread(notesProject);
-            controller.rename(previous, "查看导出流程");
-            controller.rename(controller.newThread(notesProject), "整理发布清单");
-        }
         Window window(controller);
         window.resize(1350, 820);
         window.show();
@@ -621,6 +633,55 @@ private slots:
         QCOMPARE(QFileInfo(controller.executable()).canonicalFilePath(), QFileInfo(onPath).canonicalFilePath());
     }
 #endif
+
+    void workbenchShowsUnfinishedStatesWithoutExposingDraftText()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        profile.save(Project{"fixture", root});
+        const auto add = [&](const QString &id, bool interrupted, bool queued, bool draft) {
+            Thread thread;
+            thread.id = id;
+            thread.project = "fixture";
+            thread.title = id;
+            thread.interrupted = interrupted;
+            if (queued)
+                thread.queued.text = "private queued fixture";
+            if (draft)
+                thread.draft.text = "private draft fixture";
+            thread.updated = QDateTime::fromString("2001-01-02T12:00:00", Qt::ISODate);
+            profile.save(thread);
+        };
+        add("Interrupted", true, true, true);
+        add("Queued", false, true, true);
+        add("Draft", false, false, true);
+        add("Idle", false, false, false);
+
+        Controller controller(profile);
+        Workbench view(controller);
+        view.resize(600, 500);
+        view.rebuild({});
+        view.show();
+        const auto rows = view.findChildren<QPushButton *>("workbenchRecentRow");
+        QCOMPARE(rows.size(), 4);
+        const QHash<QString, QString> expected{
+            {"Interrupted", "已中断"}, {"Queued", "有排队消息"}, {"Draft", "有草稿"}, {"Idle", "1月2日"}
+        };
+        for (auto *row : rows) {
+            const auto *title = row->findChild<QLabel *>("homeRecentName");
+            const auto *state = row->findChild<QLabel *>("homeRecentState");
+            QVERIFY(title && state && expected.contains(title->text()));
+            QCOMPARE(state->text(), expected.value(title->text()));
+            QVERIFY(row->accessibleName().startsWith(title->text()));
+            QVERIFY(!row->toolTip().contains("private"));
+            if (title->text() != "Idle")
+                QVERIFY(row->accessibleName().contains(state->text()));
+        }
+        QCOMPARE(profile.threads().value("Draft").draft.text, "private draft fixture");
+        QCOMPARE(profile.threads().value("Queued").queued.text, "private queued fixture");
+    }
 
     void workbenchFlipPaintsBothDirectionsOnX11()
     {
