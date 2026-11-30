@@ -53,6 +53,10 @@ private:
     void selectThread(const QString &id);
     void rebuildNavigation();
     bool revealSearchHit(const QString &id);
+    void revealTranscriptMatch(const QString &query, qsizetype hit, qsizetype size);
+    void showTranscriptFind();
+    void findInTranscript(int direction);
+    void closeTranscriptFind(bool restoreLatest);
     void returnToLatest();
     void clearSearchHighlight();
     void showTranscriptMenu(const QPoint &position);
@@ -103,6 +107,7 @@ private:
     qsizetype transcriptFirst_ = 0;
     qsizetype searchHistoryEnd_ = 0;
     qsizetype searchHighlightIndex_ = -1;
+    QString searchHighlightQuery_;
     qsizetype transcriptFirstMessage_ = -1;
     int transcriptFirstPosition_ = 0;
     int sidebarWidth_ = 222;
@@ -131,6 +136,11 @@ private:
     QCheckBox *archiveFilter_ = nullptr;
     QStackedWidget *pages_ = nullptr;
     QTextBrowser *transcript_ = nullptr;
+    QWidget *transcriptFind_ = nullptr;
+    QLineEdit *transcriptQuery_ = nullptr;
+    QLabel *transcriptFindCount_ = nullptr;
+    QPushButton *transcriptFindOlder_ = nullptr;
+    QPushButton *transcriptFindNewer_ = nullptr;
     QLabel *projectLabel_ = nullptr;
     QLabel *workspaceContext_ = nullptr;
     QLabel *title_ = nullptr;

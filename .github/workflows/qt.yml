@@ -113,6 +113,9 @@ jobs:
               ORBITE_SEARCH_HIT_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-search-hit.png" \
               build/orbite_desktop_tests sidebarSearchRevealsTheNewestOldHitWithoutLoadingTheLiveTail
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SESSION_FIND_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-session-find.png" \
+              build/orbite_desktop_tests sessionFindNavigatesOldMatchesWithoutChangingTheSidebarOrDraft
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_MISSING_CLI_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-missing-cli.png" \
               build/orbite_desktop_tests missingCliOffersSettingsAndDoesNotSendTheDraft
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \

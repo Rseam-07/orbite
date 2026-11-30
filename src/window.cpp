@@ -1120,6 +1120,32 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     welcomeLayout->addWidget(workspaceContext_);
     workLayout->addWidget(welcome_);
 
+    transcriptFind_ = new QWidget(lane);
+    transcriptFind_->setObjectName("transcriptFind");
+    auto *findRow = new QHBoxLayout(transcriptFind_);
+    findRow->setContentsMargins(12, 0, 12, 0);
+    findRow->setSpacing(5);
+    transcriptQuery_ = new QLineEdit(transcriptFind_);
+    transcriptQuery_->setObjectName("transcriptQuery");
+    transcriptQuery_->setPlaceholderText("在此会话中查找");
+    transcriptQuery_->setAccessibleName("在此会话中查找");
+    transcriptQuery_->setClearButtonEnabled(true);
+    findRow->addWidget(transcriptQuery_, 1);
+    transcriptFindCount_ = label({}, "caption", transcriptFind_);
+    transcriptFindCount_->setObjectName("transcriptFindCount");
+    findRow->addWidget(transcriptFindCount_);
+    transcriptFindOlder_ = button("较早", transcriptFind_);
+    transcriptFindNewer_ = button("较晚", transcriptFind_);
+    auto *closeFind = button("关闭", transcriptFind_);
+    closeFind->setAccessibleName("关闭会话查找");
+    for (auto *entry : {transcriptFindOlder_, transcriptFindNewer_, closeFind}) {
+        entry->setProperty("ghost", true);
+        entry->setProperty("small", true);
+        findRow->addWidget(entry);
+    }
+    workLayout->addWidget(transcriptFind_);
+    transcriptFind_->hide();
+
     transcript_ = new Transcript(work);
     transcript_->setObjectName("transcript");
     transcript_->setOpenLinks(false);
@@ -1512,12 +1538,32 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connect(settings, &QPushButton::clicked, this, &Window::showSettings);
     connect(extensions, &QPushButton::clicked, this, &Window::showExtension);
     connect(search_, &QLineEdit::textChanged, this, [this] {
+        closeTranscriptFind(true);
         clearSearchHighlight();
         rebuildNavigation();
     });
+    auto *openFind = new QShortcut(QKeySequence(QKeySequence::Find), this);
+    connect(openFind, &QShortcut::activated, this, &Window::showTranscriptFind);
+    connect(transcriptQuery_, &QLineEdit::textChanged, this, [this] { findInTranscript(0); });
+    connect(transcriptQuery_, &QLineEdit::returnPressed, this, [this] { findInTranscript(-1); });
+    connect(transcriptFindOlder_, &QPushButton::clicked, this, [this] { findInTranscript(-1); });
+    connect(transcriptFindNewer_, &QPushButton::clicked, this, [this] { findInTranscript(1); });
+    const auto leaveFind = [this] {
+        closeTranscriptFind(true);
+        transcript_->setFocus(Qt::ShortcutFocusReason);
+    };
+    connect(closeFind, &QPushButton::clicked, this, leaveFind);
+    auto *escapeFind = new QShortcut(QKeySequence(Qt::Key_Escape), transcriptFind_);
+    escapeFind->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escapeFind, &QShortcut::activated, this, leaveFind);
     auto *clearSearchMark = new QShortcut(QKeySequence(Qt::Key_Escape), transcript_);
     clearSearchMark->setContext(Qt::WidgetShortcut);
-    connect(clearSearchMark, &QShortcut::activated, this, &Window::clearSearchHighlight);
+    connect(clearSearchMark, &QShortcut::activated, this, [this, leaveFind] {
+        if (!transcriptFind_->isHidden())
+            leaveFind();
+        else
+            clearSearchHighlight();
+    });
     connect(search_, &QLineEdit::returnPressed, this, [this] {
         if (search_->text().trimmed().isEmpty())
             return;
@@ -1957,6 +2003,7 @@ void Window::selectThread(const QString &id)
     if (id != current_) {
         ++sessionViewSerial_;
         attachmentTrayExpanded_ = false;
+        closeTranscriptFind(false);
         clearSearchHighlight();
         searchHistoryEnd_ = 0;
         static_cast<Transcript *>(transcript_)->setHistorical(false);
@@ -2294,6 +2341,7 @@ bool Window::revealSearchHit(const QString &id)
     const auto *thread = controller_.thread(id);
     if (query.isEmpty() || id != current_ || !thread)
         return false;
+    closeTranscriptFind(true);
     const auto root = controller_.projects().value(thread->project).root;
     if (root.contains(query, Qt::CaseInsensitive) || thread->title.contains(query, Qt::CaseInsensitive)) {
         if (searchHistoryEnd_ > 0) {
@@ -2306,30 +2354,93 @@ bool Window::revealSearchHit(const QString &id)
     for (auto i = thread->messages.size(); i > 0; --i) {
         if (!thread->messages[i - 1].text.contains(query, Qt::CaseInsensitive))
             continue;
-        transcriptLimit_ = transcriptPageSize_;
-        const auto size = thread->messages.size();
-        const auto hit = i - 1;
-        searchHighlightIndex_ = hit;
-        // Keep a complete normal tail when it already includes the result.
-        // Otherwise take a bounded slice ending shortly after the hit.
-        searchHistoryEnd_ = hit < size - transcriptPageSize_ ?
-                                qMin(size, i + transcriptPageSize_ / 3) : 0;
-        transcriptTimer_.stop();
-        renderTranscript(false, hit);
+        revealTranscriptMatch(query, i - 1, thread->messages.size());
         transcript_->setFocus(Qt::ShortcutFocusReason);
         return true;
     }
     return false;
 }
 
+void Window::revealTranscriptMatch(const QString &query, qsizetype hit, qsizetype size)
+{
+    transcriptLimit_ = transcriptPageSize_;
+    searchHighlightIndex_ = hit;
+    searchHighlightQuery_ = query;
+    // Keep a complete normal tail when it already includes the result.
+    // Otherwise take a bounded slice ending shortly after the hit.
+    searchHistoryEnd_ = hit < size - transcriptPageSize_ ?
+                            qMin(size, hit + 1 + transcriptPageSize_ / 3) : 0;
+    transcriptTimer_.stop();
+    renderTranscript(false, hit);
+}
+
+void Window::showTranscriptFind()
+{
+    if (!transcript_->isVisible() || !controller_.thread(current_))
+        return;
+    if (transcriptFind_->isHidden()) {
+        transcriptFind_->show();
+        clearSearchHighlight();
+        findInTranscript(0);
+    }
+    transcriptQuery_->setFocus(Qt::ShortcutFocusReason);
+    transcriptQuery_->selectAll();
+}
+
+void Window::findInTranscript(int direction)
+{
+    const auto *thread = controller_.thread(current_);
+    const auto query = transcriptQuery_->text().trimmed();
+    QList<qsizetype> hits;
+    if (thread && !query.isEmpty()) {
+        for (qsizetype i = 0; i < thread->messages.size(); ++i) {
+            if (thread->messages[i].text.contains(query, Qt::CaseInsensitive))
+                hits.append(i);
+        }
+    }
+    transcriptFindOlder_->setEnabled(hits.size() > 1);
+    transcriptFindNewer_->setEnabled(hits.size() > 1);
+    if (hits.isEmpty()) {
+        transcriptFindCount_->setText(query.isEmpty() ? QString() : QString("无匹配"));
+        clearSearchHighlight();
+        if (searchHistoryEnd_ > 0) {
+            searchHistoryEnd_ = 0;
+            transcriptLimit_ = transcriptPageSize_;
+            renderTranscript(false, -1, true);
+        }
+        return;
+    }
+    const auto current = direction == 0 ? -1 : hits.indexOf(searchHighlightIndex_);
+    const auto index = current < 0 ? hits.size() - 1 : (current + direction + hits.size()) % hits.size();
+    transcriptFindCount_->setText(QString("%1 / %2 条").arg(index + 1).arg(hits.size()));
+    revealTranscriptMatch(query, hits[index], thread->messages.size());
+}
+
+void Window::closeTranscriptFind(bool restoreLatest)
+{
+    if (transcriptFind_->isHidden())
+        return;
+    transcriptFind_->hide();
+    const QSignalBlocker guard(transcriptQuery_);
+    transcriptQuery_->clear();
+    clearSearchHighlight();
+    if (restoreLatest && searchHistoryEnd_ > 0) {
+        searchHistoryEnd_ = 0;
+        transcriptLimit_ = transcriptPageSize_;
+        renderTranscript(false, -1, true);
+    }
+}
+
 void Window::clearSearchHighlight()
 {
     searchHighlightIndex_ = -1;
+    searchHighlightQuery_.clear();
     transcript_->setExtraSelections({});
 }
 
 void Window::returnToLatest()
 {
+    closeTranscriptFind(false);
     clearSearchHighlight();
     transcript_->setFocus(Qt::OtherFocusReason);
     if (searchHistoryEnd_ > 0) {
@@ -2361,6 +2472,14 @@ void Window::showTranscriptMenu(const QPoint &position)
         menu->setParent(transcript_, menu->windowFlags());
     menu->setObjectName("transcriptContextMenu");
     connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+    menu->addSeparator();
+    auto *find = menu->addAction("在此会话中查找\t" +
+        QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText));
+    const auto viewSerial = sessionViewSerial_;
+    connect(find, &QAction::triggered, this, [this, viewSerial] {
+        if (viewSerial == sessionViewSerial_)
+            showTranscriptFind();
+    });
     const auto at = transcript_->cursorForPosition(position);
     const auto line = transcript_->cursorRect(at);
     if (transcriptId_ == current_ && qAbs(line.center().y() - position.y()) <= line.height()) {
@@ -2477,7 +2596,7 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     int anchorPosition = -1;
     int matchStart = -1;
     int matchEnd = -1;
-    const auto query = search_->text().trimmed();
+    const auto &query = searchHighlightQuery_;
     const auto markedIndex = searchHighlightIndex_ >= first && searchHighlightIndex_ < end &&
                              !query.isEmpty() &&
                              thread->messages[searchHighlightIndex_].text.contains(query, Qt::CaseInsensitive)
@@ -2644,6 +2763,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             transcriptReplies_.append({replyStart, cursor.position(), index});
     }
     const auto run = controller_.runtime(current_);
+    if (matchStart >= 0 && matchEnd < 0)
+        matchEnd = cursor.position();
     if (searchHistoryEnd_ == 0 && thread->interrupted && run.phase != Phase::Running) {
         cursor.insertBlock();
         cursor.insertHtml(QString("<span style='color:%1'>上轮运行中断。请在审阅中核对工作区改动。</span>").arg(c.muted.name()));

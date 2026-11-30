@@ -2011,6 +2011,70 @@ private slots:
         QVERIFY(!controller.busy());
     }
 
+    void sessionFindNavigatesOldMatchesWithoutChangingTheSidebarOrDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        Profile profile(root + "/profile");
+        profile.save(Project{"project", root});
+        Thread thread;
+        thread.id = "history";
+        thread.project = "project";
+        thread.title = "Matching topic";
+        thread.draft.text = "unsent draft";
+        for (int i = 0; i < 230; ++i) {
+            auto message = QString("Message %1").arg(i);
+            if (i == 8 || i == 52)
+                message += " Matching topic 🐋";
+            thread.messages.append({"user", message, {}, {}});
+        }
+        profile.save(thread);
+        profile.setSetting("selected", thread.id);
+        profile.setSetting("reduceMotion", "true");
+        const auto capture = qEnvironmentVariable("ORBITE_SESSION_FIND_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Controller controller(profile);
+        Window window(controller);
+        window.resize(850, 630);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        auto *global = window.findChild<QLineEdit *>("projectSearch");
+        auto *view = window.findChild<QTextBrowser *>("transcript");
+        auto *query = window.findChild<QLineEdit *>("transcriptQuery");
+        auto *count = window.findChild<QLabel *>("transcriptFindCount");
+        auto *input = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(global && view && query && count && input);
+        global->setText("Matching topic");
+        QTRY_VERIFY(view->toPlainText().contains("Message 229"));
+        QVERIFY(!query->isVisible());
+        input->setFocus();
+        const auto shortcut = QKeySequence(QKeySequence::Find)[0];
+        QTest::keyClick(input, shortcut.key(), shortcut.keyboardModifiers());
+        QTRY_VERIFY(query->isVisible() && query->hasFocus());
+        query->setText("Matching topic 🐋");
+        QCOMPARE(count->text(), "2 / 2 条");
+        QCOMPARE(view->extraSelections().size(), 1);
+        QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 52"));
+        QVERIFY(!view->toPlainText().contains("Message 229"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "1 / 2 条");
+        QCOMPARE(view->extraSelections().size(), 1);
+        QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 8"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "2 / 2 条");
+        QCOMPARE(global->text(), "Matching topic");
+        if (!capture.isEmpty())
+            QVERIFY(window.grab().save(capture));
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTRY_VERIFY(!query->isVisible() && view->hasFocus());
+        QVERIFY(view->toPlainText().contains("Message 229"));
+        QVERIFY(view->extraSelections().isEmpty());
+        QCOMPARE(input->toPlainText(), thread.draft.text);
+        QVERIFY(!controller.busy());
+    }
+
     void transcriptRetainsHorizontalAccessForAnActuallyWideTable()
     {
         QTemporaryDir temp;
