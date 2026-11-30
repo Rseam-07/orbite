@@ -660,7 +660,7 @@ private slots:
         add("Idle", false, false, false);
 
         Controller controller(profile);
-        Workbench view(controller);
+        Workbench view(controller, nullptr);
         view.resize(600, 500);
         view.rebuild({});
         view.show();
