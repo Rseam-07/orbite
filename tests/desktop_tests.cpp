@@ -2124,6 +2124,59 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void computerUseCanBeRevokedWhileCheckingTheDriver()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/cua-detach";
+        QVERIFY(QDir().mkdir(project));
+        const auto marker = root + "/probe-started";
+        const auto restore = qScopeGuard([] {
+            qunsetenv("ORBITE_TEST_DRIVER_STATUS");
+            qunsetenv("ORBITE_TEST_DRIVER_PROBE_MARKER");
+        });
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", "delayed-ready"));
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_PROBE_MARKER", QFile::encodeName(marker)));
+        QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("driver", fixture);
+        Window window(controller);
+        window.show();
+        window.openPath(project);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        const QString draft = "Do not send this draft";
+        controller.setCua(id, true);
+        controller.setDraft(id, {draft, {}});
+        controller.connectThread(id);
+        QCOMPARE(controller.runtime(id).phase, Phase::Connecting);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker), 4000);
+        auto *disable = window.findChild<QAction *>("disableComposerCua");
+        QVERIFY(disable && disable->isEnabled());
+        QCOMPARE(disable->text(), "取消连接并停用");
+        disable->trigger();
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(!controller.thread(id)->useCua && !controller.runtime(id).client);
+        QCOMPARE(controller.thread(id)->draft.text, draft);
+        QVERIFY(!profile.threads().value(id).useCua);
+
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        const auto ordinary = controller.runtime(id).client;
+        QVERIFY(ordinary);
+        // Let the obsolete synthetic probe return; it must not replace the ordinary connection.
+        QTest::qWait(900);
+        QCOMPARE(controller.runtime(id).client, ordinary);
+        QCOMPARE(controller.runtime(id).phase, Phase::Ready);
+        QCOMPARE(controller.thread(id)->draft.text, draft);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void computerUseCanBeRevokedDuringAnActiveTurn()
     {
         QTemporaryDir temp;

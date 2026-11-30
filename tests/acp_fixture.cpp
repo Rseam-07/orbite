@@ -78,6 +78,13 @@ int main(int argc, char **argv)
 #endif
     const auto driverStatus = qEnvironmentVariable("ORBITE_TEST_DRIVER_STATUS");
     if (arguments.value(1) == "status") {
+        if (driverStatus == "delayed-ready" && arguments.size() == 2) {
+            QFile started(qEnvironmentVariable("ORBITE_TEST_DRIVER_PROBE_MARKER"));
+            if (started.open(QIODevice::WriteOnly))
+                started.write("checking");
+            started.close();
+            QThread::msleep(650);
+        }
         if (driverStatus == "stopped") {
             std::cerr << "Cua Driver daemon is not running\n";
             return 1;
@@ -137,6 +144,11 @@ int main(int argc, char **argv)
                 write({{"id", id}, {"error", QJsonObject{{"code", -32602}, {"message", "Unexpected driver registration"}}}});
                 continue;
             }
+        }
+        if (projectName == "cua-detach" && (method == "session/new" || method == "session/load") &&
+            !params.value("mcpServers").toArray().isEmpty()) {
+            write({{"id", id}, {"error", QJsonObject{{"code", -32602}, {"message", "Revoked driver was attached"}}}});
+            continue;
         }
         if (method == "initialize") {
             if (mcp) {

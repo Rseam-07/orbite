@@ -172,7 +172,8 @@ void Controller::setCua(const QString &id, bool use)
         return;
     auto &run = runtime_[id];
     const bool interrupt = !use && run.phase == Phase::Running;
-    if (run.busy() && !interrupt)
+    const bool cancelPreparation = !use && (run.phase == Phase::Connecting || run.phase == Phase::Preparing);
+    if (use && run.busy())
         return;
     if (use && driver().isEmpty())
         throw Failure("请先在设置中指定已安装的 Cua Driver。");
@@ -184,14 +185,16 @@ void Controller::setCua(const QString &id, bool use)
         // An action already handed to that driver may have completed.
         thread.interrupted = true;
         run.status = "已停用本会话的 Computer Use。本轮结果未确认，排队消息未发送。";
+    } else if (cancelPreparation) {
+        run.status = "已停用本会话的 Computer Use。已取消连接或准备，草稿和排队消息保留。";
     }
     saveNow(id);
     emit navigationChanged();
     emit threadChanged(id);
-    if (interrupt) {
+    if (interrupt)
         emit transcriptChanged(id);
+    if (interrupt || cancelPreparation)
         emit statusMessage(run.status);
-    }
 }
 
 void Controller::setDraft(const QString &id, const Draft &draft)
@@ -357,6 +360,7 @@ void Controller::connectThread(const QString &id)
             throw Failure("找不到此会话启用的 Cua Driver。");
         auto &run = runtime_[id];
         run.phase = Phase::Connecting;
+        const auto attempt = ++run.connectionAttempt;
         run.recovery = ConnectionRecovery::None;
         run.terminalLogin.clear();
         run.status = thread.useCua ? "正在检查 Computer Use 桌面服务…" :
@@ -367,8 +371,10 @@ void Controller::connectThread(const QString &id)
         runJob(this, [root, directory = profile_.directory(), id, isolated = thread.isolated, extension] {
             const auto target = extension.isEmpty() ? DriverTarget{} : resolveDriverTarget(extension);
             return PreparedConnection{openScope(root, directory, id, isolated, true), target};
-        }, [this, id, program](const JobResult<PreparedConnection> &result) {
-            if (shuttingDown_ || runtime_.value(id).phase != Phase::Connecting)
+        }, [this, id, program, attempt](const JobResult<PreparedConnection> &result) {
+            const auto run = runtime_.constFind(id);
+            if (shuttingDown_ || run == runtime_.cend() || run->phase != Phase::Connecting ||
+                run->connectionAttempt != attempt)
                 return;
             if (runtime_[id].cancelPending) {
                 abortConnection(id, "已取消连接。", ConnectionRecovery::None);
@@ -807,6 +813,7 @@ void Controller::disconnected(const QString &id, const QString &error)
 void Controller::closeClient(const QString &id)
 {
     auto &run = runtime_[id];
+    ++run.connectionAttempt;
     if (!run.steering.isEmpty()) {
         auto thread = threads_.find(id);
         if (thread != threads_.end() && thread->draft.text != run.steering) {
