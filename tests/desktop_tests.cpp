@@ -2751,7 +2751,23 @@ private slots:
         QVERIFY(fresh);
         probe = fresh->findChild<QPushButton *>("computerUseProbe");
         compose = fresh->findChild<QPushButton *>("computerUseComposeReadOnly");
-        QVERIFY(probe && compose);
+        output = fresh->findChild<QPlainTextEdit *>("computerUseDiagnosticText");
+        QVERIFY(probe && compose && output);
+        probe->click();
+        QVERIFY(!controller.driverCheckAllowed());
+        // Even an A -> B -> A setting change invalidates an in-flight result.
+        controller.setSetting("driver", fixture + "-unused");
+        controller.setSetting("driver", fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.driverCheckAllowed(), 6000);
+        QVERIFY(!compose->isEnabled());
+        QVERIFY(output->toPlainText().contains("请重新检测本机"));
+        QVERIFY(controller.thread(idA)->draft.empty());
+        probe->click();
+        QTRY_VERIFY_WITH_TIMEOUT(compose->isEnabled(), 6000);
+        controller.setSetting("driver", fixture + "-unused");
+        QVERIFY(!compose->isEnabled());
+        QVERIFY(output->toPlainText().contains("请重新检测本机"));
+        controller.setSetting("driver", fixture);
         probe->click();
         QTRY_VERIFY_WITH_TIMEOUT(compose->isEnabled(), 6000);
         controller.setDraft(idA, {"Existing Alpha draft", {}});

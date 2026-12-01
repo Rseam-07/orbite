@@ -95,7 +95,12 @@ QString Controller::setting(const QString &key)
 
 void Controller::setSetting(const QString &key, const QString &value)
 {
+    const bool changedDriver = key == "driver" && profile_.setting(key) != value;
     profile_.setSetting(key, value);
+    if (changedDriver) {
+        ++driverConfigurationRevision_;
+        emit driverConfigurationChanged();
+    }
 }
 
 QString Controller::executable()

@@ -55,6 +55,7 @@ public:
     void setSetting(const QString &key, const QString &value);
     QString executable();
     QString driver();
+    quint64 driverConfigurationRevision() const { return driverConfigurationRevision_; }
     QString openProject(const QString &directory);
     void confirmImportedProject(const QString &project);
     QString newThread(const QString &project, bool isolated = false);
@@ -90,6 +91,7 @@ public:
 
 signals:
     void navigationChanged();
+    void driverConfigurationChanged();
     void threadChanged(const QString &id);
     void transcriptChanged(const QString &id);
     void autosaveStateChanged(const QString &id);
@@ -126,6 +128,7 @@ private:
     QPointer<AcpClient> historyClient_;
     QString mutationTarget_;
     bool driverTesting_ = false;
+    quint64 driverConfigurationRevision_ = 0;
     bool shuttingDown_ = false;
 };
 

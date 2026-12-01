@@ -3925,6 +3925,11 @@ void Window::showExtension()
                 refreshCompose();
         });
         refreshCompose();
+        connect(&controller_, &Controller::driverConfigurationChanged, dialog, [text, readOnly, refreshCompose] {
+            readOnly->setProperty("driverCompatible", false);
+            refreshCompose();
+            text->setPlainText("驱动路径已更改。请重新检测本机，再填入只读联调指令。");
+        });
         connect(readOnly, &QPushButton::clicked, dialog, [this, dialog, readOnly, targetId, composeIssue, refreshCompose] {
             if (!composeIssue().isEmpty() || !readOnly->property("driverCompatible").toBool()) {
                 refreshCompose();
@@ -3954,11 +3959,12 @@ void Window::showExtension()
             const auto driver = allow();
             if (driver.isEmpty())
                 return;
+            const auto driverRevision = controller_.driverConfigurationRevision();
             runJob(this, [driver] { return inspectDriver(driver); },
-                   [this, output = QPointer<QPlainTextEdit>(text),
+                   [this, output = QPointer<QPlainTextEdit>(text), driverRevision,
                     compose = QPointer<QPushButton>(readOnly), refreshCompose](const JobResult<DriverReport> &result) {
                 controller_.setDriverTesting(false);
-                if (!output)
+                if (!output || driverRevision != controller_.driverConfigurationRevision())
                     return;
                 if (!result.value) {
                     output->setPlainText(result.error);
@@ -3995,19 +4001,22 @@ void Window::showExtension()
                 output->setPlainText(lines.join('\n'));
             });
         });
-        const auto invoke = [this, text, allow](bool selfTest) {
+        const auto invoke = [this, text, readOnly, allow, refreshCompose](bool selfTest) {
             const auto driver = allow();
             if (driver.isEmpty())
                 return;
+            readOnly->setProperty("driverCompatible", false);
+            refreshCompose();
+            const auto driverRevision = controller_.driverConfigurationRevision();
             runJob(this, [driver, selfTest] {
                 if (selfTest)
                     driverSelfTest(driver);
                 else
                     driverAuthorize(driver);
                 return true;
-            }, [this, output = QPointer<QPlainTextEdit>(text), selfTest](const JobResult<bool> &result) {
+            }, [this, output = QPointer<QPlainTextEdit>(text), driverRevision, selfTest](const JobResult<bool> &result) {
                 controller_.setDriverTesting(false);
-                if (output)
+                if (output && driverRevision == controller_.driverConfigurationRevision())
                     output->setPlainText(result.value ? selfTest ? "驱动官方自测通过。" : "授权流程已完成，请重新检测权限。" : result.error);
             });
         };
