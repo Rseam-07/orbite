@@ -259,6 +259,15 @@ int main(int argc, char **argv)
                     return 19;
                 if (text == "Fixture supplement with no ACK")
                     continue;
+                if (text == "Fixture supplement with a quiet ACK") {
+                    const auto gate = cwd + "/fixture-supplement-ack";
+                    for (int i = 0; i < 600 && !QFileInfo::exists(gate); ++i)
+                        QThread::msleep(15);
+                    if (!QFileInfo::exists(gate))
+                        return 23;
+                    result(id, {{"stopReason", "end_turn"}});
+                    continue; // No assistant delta can accidentally schedule a save.
+                }
                 if (text == "Fixture rejects this supplement") {
                     write({{"id", id}, {"error", QJsonObject{{"code", -32602},
                                                             {"message", "Fixture supplement request rejected"}}}});

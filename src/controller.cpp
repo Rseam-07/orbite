@@ -620,7 +620,10 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
                 ++run.replyIndex;
             emit statusMessage(error);
         }
-        saveNow(id);
+        // The engine may stay quiet after acknowledging a supplement. Keep
+        // local retry independent of further output or resending the request.
+        if (!saveNow(id))
+            saveLater(id);
         emit threadChanged(id);
         emit transcriptChanged(id);
     });

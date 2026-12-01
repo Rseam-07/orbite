@@ -3876,6 +3876,75 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.text, later);
     }
 
+    void quietSupplementAcknowledgementCanBeSavedWithoutResending()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/quiet-supplement";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        auto *retry = window.findChild<QPushButton *>("retryAutosave");
+        QVERIFY(transcript && retry && !id.isEmpty());
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+        const QString supplement = "Fixture supplement with a quiet ACK";
+        const QString separate = "Keep the next draft independently";
+        controller.setDraft(id, {supplement, {}});
+        controller.steer(id);
+        QCOMPARE(controller.runtime(id).steering, supplement);
+        controller.setDraft(id, {separate, {}});
+        // Wait for all earlier draft/output writes to finish while ACK is gated.
+        QTRY_COMPARE_WITH_TIMEOUT(profile.threads().value(id).draft.text, separate, 5000);
+
+        const QString name = "supplement-save-" + QUuid::createUuid().toString();
+        const auto cleanup = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+        QSqlQuery sql(db);
+        QVERIFY2(sql.exec("CREATE TRIGGER reject_supplement BEFORE UPDATE ON threads "
+                          "BEGIN SELECT RAISE(FAIL, 'fixture rejects the ACK write'); END"),
+                 qPrintable(sql.lastError().text()));
+        const auto countAcknowledgements = [&](const Thread &thread) {
+            return std::count_if(thread.messages.cbegin(), thread.messages.cend(), [&](const Message &message) {
+                return message.role == "steer" && message.text == supplement;
+            });
+        };
+        QFile ack(workspace + "/fixture-supplement-ack");
+        QVERIFY(ack.open(QIODevice::WriteOnly));
+        ack.close();
+        QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).steering.isEmpty(), 6000);
+        QCOMPARE(countAcknowledgements(*controller.thread(id)), 1);
+        QCOMPARE(countAcknowledgements(profile.threads().value(id)), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(retry->isVisible(), 5500);
+        QCOMPARE(controller.runtime(id).phase, Phase::Running);
+        QCOMPARE(controller.thread(id)->draft.text, separate);
+        QVERIFY2(sql.exec("DROP TRIGGER reject_supplement"), qPrintable(sql.lastError().text()));
+        retry->click();
+        QCOMPARE(countAcknowledgements(profile.threads().value(id)), 1);
+        QCOMPARE(profile.threads().value(id).draft.text, separate);
+        QTRY_VERIFY(!retry->isVisible());
+        QCOMPARE(controller.runtime(id).phase, Phase::Running);
+        QCOMPARE(transcript->toPlainText().count(supplement), 1);
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(countAcknowledgements(profile.threads().value(id)), 1);
+        QCOMPARE(profile.threads().value(id).draft.text, separate);
+    }
+
     void unconfirmedSupplementAndNewDraftBothSurvive_data()
     {
         QTest::addColumn<bool>("disconnect");
