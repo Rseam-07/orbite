@@ -1369,10 +1369,23 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connectionRow->addWidget(connectionSettings_, 0, Qt::AlignVCenter);
     composerLayout->addLayout(connectionRow);
     connect(connectionSettings_, &QPushButton::clicked, this, [this] {
-        if (controller_.runtime(current_).recovery == ConnectionRecovery::DriverUnavailable)
+        const auto recovery = controller_.runtime(current_).recovery;
+        if (recovery == ConnectionRecovery::DriverUnavailable)
             showExtension();
-        else
+        else if (recovery == ConnectionRecovery::ImportedProject) {
+            const auto *thread = controller_.thread(current_);
+            if (!thread)
+                return;
+            const auto project = thread->project;
+            action([this, project] {
+                controller_.confirmImportedProject(project);
+                if (connect_->isVisible())
+                    connect_->setFocus(Qt::OtherFocusReason);
+                info("已确认原项目目录。可以手动连接，会话和草稿仍保留。");
+            });
+        } else {
             showSettings();
+        }
     });
     workLayout->addWidget(composer_);
     auto *composerFeedback = new QStackedWidget(lane);
@@ -2238,14 +2251,17 @@ void Window::syncThread()
     const bool driverUnavailable = run.recovery == ConnectionRecovery::DriverUnavailable;
     const bool failed = missingCli || driverUnavailable || run.recovery == ConnectionRecovery::Failed;
     const bool terminal = run.recovery == ConnectionRecovery::TerminalLogin;
-    const bool recoveryVisible = thread && !thread->archived && (failed || terminal);
+    const bool importedProject = run.recovery == ConnectionRecovery::ImportedProject;
+    const bool recoveryVisible = thread && !thread->archived && (failed || terminal || importedProject);
     const auto explanation = recoveryVisible && !run.status.isEmpty() ? run.status :
                              recoveryVisible ? QString("未能连接。草稿已保留，可以重试。") : QString();
     connectionNotice_->setText(explanation);
     connectionNotice_->setVisible(recoveryVisible);
-    connectionSettings_->setText(driverUnavailable ? "驱动诊断…" : "设置 CLI 路径…");
+    connectionSettings_->setText(importedProject ? "确认原目录" :
+                                 driverUnavailable ? "驱动诊断…" : "设置 CLI 路径…");
     connectionSettings_->setVisible(recoveryVisible &&
-                                    (driverUnavailable || missingCli || (terminal && run.terminalLogin.isEmpty())));
+                                    (importedProject || driverUnavailable || missingCli ||
+                                     (terminal && run.terminalLogin.isEmpty())));
     // Recovery is a separate action from sending the draft. Keep Retry
     // next to its explanation so it cannot crowd the main action row.
     if (recoveryVisible && composerActions_->indexOf(connect_) >= 0) {
@@ -2260,7 +2276,7 @@ void Window::syncThread()
                         run.busy() || run.phase == Phase::NeedAuth ? run.status :
                         missingCli ? QString("缺少 CLI") : driverUnavailable ? QString("驱动未就绪") :
                         failed ? QString("连接失败") :
-                        terminal ? QString("需终端登录") :
+                        terminal ? QString("需终端登录") : importedProject ? QString("待确认目录") :
                         thread->interrupted ? QString("上轮未确认") :
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
     status_->setText(status.isEmpty() ? QString() : "•  " + status);
@@ -2339,7 +2355,8 @@ void Window::syncThread()
     }
     const bool running = run.phase == Phase::Running;
     const bool waiting = run.phase == Phase::Connecting || run.phase == Phase::Preparing;
-    connect_->setVisible(!thread->archived && (run.phase == Phase::Offline || run.phase == Phase::NeedAuth));
+    connect_->setVisible(!thread->archived && !importedProject &&
+                         (run.phase == Phase::Offline || run.phase == Phase::NeedAuth));
     loginHelp_->setVisible(recoveryVisible && terminal && run.phase == Phase::Offline && !run.terminalLogin.isEmpty());
     connect_->setText(run.phase == Phase::NeedAuth ? "Google 登录" :
                       terminal ? "重新连接" : failed ? "重试连接" :
@@ -2352,7 +2369,7 @@ void Window::syncThread()
                           !thread->draft.empty() && thread->queued.empty() && !run.queueInFlight;
     const bool canSteer = running && !run.cancelPending && run.client && run.client->canSteer() &&
                           thread->draft.files.isEmpty() && !thread->draft.text.trimmed().isEmpty();
-    const bool canSend = editable && !waiting && run.phase != Phase::NeedAuth &&
+    const bool canSend = editable && !waiting && !importedProject && run.phase != Phase::NeedAuth &&
                          !thread->draft.empty() && (!running || canSteer);
     queue_->setVisible(running);
     queue_->setEnabled(canQueue);
@@ -3975,7 +3992,7 @@ void Window::importLegacy()
             selectThread({});
         }
         rebuildNavigation();
-        info(QString("已导入 %1 个会话。首次使用旧项目时，请重新选择项目目录。").arg(count));
+        info(QString("已导入 %1 个会话。首次使用旧项目时，请打开导入前的原目录；打开其他目录不会迁移会话。").arg(count));
     });
 }
 

@@ -115,7 +115,8 @@ QString Controller::openProject(const QString &directory)
         throw Failure("请选择一个具体的项目目录。");
     for (const auto &project : std::as_const(projects_)) {
         if (project.root == root) {
-            setSetting("unconfirmedProject/" + project.id, "");
+            if (setting("unconfirmedProject/" + project.id) == "yes")
+                confirmImportedProject(project.id);
             return project.id;
         }
     }
@@ -124,6 +125,32 @@ QString Controller::openProject(const QString &directory)
     projects_.insert(project.id, project);
     emit navigationChanged();
     return project.id;
+}
+
+void Controller::confirmImportedProject(const QString &project)
+{
+    const auto key = "unconfirmedProject/" + project;
+    if (!projects_.contains(project) || setting(key) != "yes")
+        return;
+
+    const auto original = projects_.value(project).root;
+    if (original.isEmpty() || original == QDir::rootPath() || original == QDir::homePath() ||
+        canonicalDirectory(original) != original)
+        throw Failure("原项目目录仍不可用。请恢复原路径；打开其他目录只会创建或打开另一个项目。");
+
+    setSetting(key, "");
+    QStringList recovered;
+    for (auto it = runtime_.begin(); it != runtime_.end(); ++it) {
+        const auto *session = thread(it.key());
+        if (it->recovery != ConnectionRecovery::ImportedProject || !session || session->project != project)
+            continue;
+        it->recovery = ConnectionRecovery::None;
+        it->status.clear();
+        recovered.append(it.key());
+    }
+    emit navigationChanged();
+    for (const auto &id : recovered)
+        emit threadChanged(id);
 }
 
 QString Controller::newThread(const QString &project, bool isolated)
@@ -342,7 +369,7 @@ QString Controller::projectRoot(const QString &project)
         throw Failure("请先打开项目。");
     const auto path = projects_.value(project).root;
     if (setting("unconfirmedProject/" + project) == "yes")
-        throw Failure("这是从 0.7 导入的项目。首次使用前，请通过「打开项目」重新选择其目录。");
+        throw Failure("这是从 0.7 导入的项目。首次使用前，请通过「打开项目」打开导入前的原目录。");
     if (path.isEmpty() || canonicalDirectory(path) != path)
         throw Failure("项目目录不可用，请重新选择。");
     return path;
@@ -377,6 +404,12 @@ void Controller::connectThread(const QString &id)
         return;
     try {
         const auto &thread = threads_[id];
+        if (setting("unconfirmedProject/" + thread.project) == "yes") {
+            abortConnection(id, QString("这是 0.7 导入的会话，请确认原项目目录：%1。确认不会连接或发送草稿。")
+                                    .arg(QDir::toNativeSeparators(projects_.value(thread.project).root)),
+                            ConnectionRecovery::ImportedProject);
+            return;
+        }
         const auto root = projectRoot(thread.project);
         const auto program = executable();
         const auto extension = thread.useCua ? driver() : QString();

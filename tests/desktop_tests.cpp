@@ -26,6 +26,9 @@
 #include <QFileDialog>
 #include <QImage>
 #include <QInputMethodEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -49,6 +52,7 @@
 #include <QTextBlock>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QUrl>
 #include <QUuid>
 #include <QVariantAnimation>
@@ -863,6 +867,79 @@ private slots:
         QVERIFY(view.findChildren<QPushButton *>("workbenchPinnedRow").isEmpty());
         QCOMPARE(view.findChildren<QPushButton *>("workbenchRecentRow").size(), 7);
         QCOMPARE(profile.threads().value("kept").draft.text, "This draft is private");
+    }
+
+    void migratedSessionCanConfirmOnlyItsOriginalDirectoryWithoutConnecting()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto original = root + "/旧项目";
+        const auto moved = root + "/另一个目录";
+        QVERIFY(QDir().mkdir(moved));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        const auto thread = [&](const QString &id) {
+            return QJsonObject{{"id", id}, {"folder", original}, {"title", "已导入的会话"},
+                               {"remote", "fixture-remote"}, {"messages", QJsonArray{
+                                    QJsonObject{{"role", "assistant"}, {"text", "old fixture transcript"}}}}};
+        };
+        const QJsonObject legacy{{"projects", QJsonArray{QJsonObject{{"path", original}}}},
+                                 {"threads", QJsonArray{thread("legacy-1"), thread("legacy-2")}}};
+        QCOMPARE(controller.importLegacy(QJsonDocument(legacy).toJson()), 2);
+        const auto project = controller.thread("legacy-1")->project;
+        const auto flag = "unconfirmedProject/" + project;
+        const auto newProject = controller.openProject(moved);
+        QVERIFY(newProject != project);
+        QCOMPARE(controller.setting(flag), "yes");
+        QCOMPARE(controller.projects().value(project).root, original);
+        Window window(controller);
+        window.resize(950, 660);
+        window.show();
+        auto *nav = window.findChild<QTreeWidget *>("navigation");
+        auto *confirm = window.findChild<QPushButton *>("connectionSettings");
+        auto *connect = window.findChild<QPushButton *>("connectAntigravity");
+        auto *notice = window.findChild<QLabel *>("connectionNotice");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(nav && confirm && connect && notice && send && transcript);
+        QTreeWidgetItem *row = nullptr;
+        for (QTreeWidgetItemIterator it(nav); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole + 1).toString() == "legacy-1")
+                row = *it;
+        QVERIFY(row);
+        nav->setCurrentItem(row);
+        QCOMPARE(window.currentId(), "legacy-1");
+        QTRY_VERIFY(transcript->toPlainText().contains("old fixture transcript"));
+        controller.setDraft("legacy-1", {"keep this draft", {}});
+        connect->click();
+        controller.connectThread("legacy-2");
+        QCOMPARE(controller.runtime("legacy-1").recovery, ConnectionRecovery::ImportedProject);
+        QCOMPARE(controller.runtime("legacy-2").recovery, ConnectionRecovery::ImportedProject);
+        QVERIFY(confirm->isVisible() && notice->isVisible());
+        QCOMPARE(confirm->text(), "确认原目录");
+        QVERIFY(notice->text().contains(QDir::toNativeSeparators(original)));
+        QVERIFY(!send->isEnabled());
+        confirm->click();
+        QCOMPARE(controller.setting(flag), "yes");
+        QVERIFY(window.statusBar()->currentMessage().contains("原项目目录仍不可用"));
+        QVERIFY(!controller.runtime("legacy-1").client);
+        QVERIFY(QDir().mkdir(original));
+        confirm->click();
+        QVERIFY(controller.setting(flag).isEmpty());
+        QCOMPARE(controller.runtime("legacy-1").phase, Phase::Offline);
+        QCOMPARE(controller.runtime("legacy-1").recovery, ConnectionRecovery::None);
+        QCOMPARE(controller.runtime("legacy-2").recovery, ConnectionRecovery::None);
+        QVERIFY(!controller.runtime("legacy-1").client && !controller.runtime("legacy-2").client);
+        QVERIFY(!confirm->isVisible() && !notice->isVisible() && connect->isVisible());
+        QCOMPARE(controller.thread("legacy-1")->project, project);
+        QCOMPARE(controller.thread("legacy-1")->remote, "fixture-remote");
+        QCOMPARE(controller.thread("legacy-1")->draft.text, "keep this draft");
+        QCOMPARE(controller.thread("legacy-1")->messages.size(), 1);
+        QCOMPARE(controller.projects().value(project).root, original);
+        QCOMPARE(controller.openProject(original), project);
+        QCOMPARE(controller.projects().size(), 2);
     }
 
     void workbenchShowsLoginForTheCorrectSessionAndClearsItOnReady()

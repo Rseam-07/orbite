@@ -12,7 +12,7 @@ namespace orbite {
 
 enum class Phase { Offline, Connecting, NeedAuth, Ready, Preparing, Running };
 enum class SendSource { None, Composer, Queue };
-enum class ConnectionRecovery { None, Failed, MissingCli, DriverUnavailable, TerminalLogin };
+enum class ConnectionRecovery { None, Failed, MissingCli, DriverUnavailable, TerminalLogin, ImportedProject };
 
 struct Runtime {
     QPointer<AcpClient> client;
@@ -56,6 +56,7 @@ public:
     QString executable();
     QString driver();
     QString openProject(const QString &directory);
+    void confirmImportedProject(const QString &project);
     QString newThread(const QString &project, bool isolated = false);
     void rename(const QString &id, const QString &title);
     void setPinned(const QString &id, bool pinned);

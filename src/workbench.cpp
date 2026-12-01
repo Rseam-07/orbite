@@ -139,6 +139,8 @@ SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
         return {"连接失败", "attention"};
     if (run.recovery == ConnectionRecovery::TerminalLogin)
         return {"需终端登录", "attention"};
+    if (run.recovery == ConnectionRecovery::ImportedProject)
+        return {"待确认目录", "attention"};
     if (thread.interrupted)
         return {"已中断", "attention"};
     return {};
