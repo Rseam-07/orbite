@@ -5,6 +5,7 @@
 #include <QCache>
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
 class QListWidget;
 class QLineEdit;
@@ -80,6 +81,7 @@ private:
     QListWidget *changes_ = nullptr;
     QPlainTextEdit *patch_ = nullptr;
     QPlainTextEdit *sessionDiff_ = nullptr;
+    QComboBox *sessionViewMode_ = nullptr;
     struct ActivityRow {
         QString text;
         QString state;

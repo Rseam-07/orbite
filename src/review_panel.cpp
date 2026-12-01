@@ -2,6 +2,7 @@
 #include "jobs.h"
 #include "theme.h"
 
+#include <QComboBox>
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -383,8 +384,17 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     sessionSearch_ = new ReviewFilter("sessionFilter", changes_, sessionDiff_, session);
     sessionMatches_ = addFilterRow(sessionLayout, sessionSearch_, "sessionReviewMatches", session);
     sessionLayout->addWidget(sessionSplit, 1);
+    sessionViewMode_ = new QComboBox(session);
+    sessionViewMode_->setObjectName("sessionDiffViewMode");
+    sessionViewMode_->setAccessibleName("会话变更显示方式");
+    sessionViewMode_->addItem("前后一起看", "both");
+    sessionViewMode_->addItem("只看变更前", "before");
+    sessionViewMode_->addItem("只看变更后", "after");
+    sessionLayout->addWidget(sessionViewMode_, 0, Qt::AlignLeft);
+    connect(sessionViewMode_, &QComboBox::currentIndexChanged, this, [this] { setSessionDiff(); });
     setTabOrder(sessionSearch_, changes_);
     setTabOrder(changes_, sessionDiff_);
+    setTabOrder(sessionDiff_, sessionViewMode_);
     tabs_->addTab(session, "会话变更");
 
     auto *activityPage = new QWidget(tabs_);
@@ -472,6 +482,8 @@ void ReviewPanel::bind(const QString &id)
     {
         const QSignalBlocker blockWorkspace(workspaceSearch_);
         const QSignalBlocker blockSession(sessionSearch_);
+        const QSignalBlocker blockMode(sessionViewMode_);
+        sessionViewMode_->setCurrentIndex(0);
         workspaceSearch_->setText(workspaceFilters_.value(id).text);
         sessionSearch_->setText(sessionFilters_.value(id).text);
     }
@@ -762,6 +774,7 @@ void ReviewPanel::setSessionDiff()
 {
     const auto *thread = controller_.thread(id_);
     const auto *selected = changes_->currentItem();
+    sessionViewMode_->setEnabled(thread && selected);
     if (!thread || !selected) {
         sessionDiff_->clear();
         sessionDiff_->setPlaceholderText(sessionSearch_->text().trimmed().isEmpty() ?
@@ -769,7 +782,13 @@ void ReviewPanel::setSessionDiff()
         return;
     }
     const auto file = thread->diffs.value(selected->data(Qt::UserRole).toString()).toObject();
-    const auto text = "变更前\n\n" + file.value("before").toString() + "\n\n变更后\n\n" + file.value("after").toString();
+    const auto before = file.value("before").toString();
+    const auto after = file.value("after").toString();
+    const auto mode = sessionViewMode_->currentData().toString();
+    const auto text = mode == "before" ? before : mode == "after" ? after :
+                     "变更前\n\n" + before + "\n\n变更后\n\n" + after;
+    sessionDiff_->setPlaceholderText(mode == "before" ? "这项变更没有变更前文本。" :
+                                     mode == "after" ? "这项变更没有变更后文本。" : QString());
     if (sessionDiff_->toPlainText() != text)
         sessionDiff_->setPlainText(text);
 }
