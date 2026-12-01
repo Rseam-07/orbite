@@ -4117,7 +4117,7 @@ private slots:
             // state without touching the draft or requiring a drop.
             const auto hover = frame->grab().toImage();
             QCOMPARE(hover.size(), before.size());
-            QCOMPARE(dropHint->text(), "松开添加附件，不会发送");
+            QCOMPARE(dropHint->text(), "2 项待添加 · 不会发送");
             QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
             if (!capture.isEmpty() && !captured) {
                 auto *flip = window.findChild<QWidget *>("pageFlip");
@@ -4155,8 +4155,12 @@ private slots:
         verifyDrop(frame, mime, Qt::CopyAction | Qt::MoveAction, true);
         const QStringList expected{QFileInfo(file).canonicalFilePath(), QFileInfo(folder).canonicalFilePath()};
         QCOMPARE(controller.thread(id)->draft.files, expected);
+        QVERIFY(window.statusBar()->currentMessage().contains("已添加 2 项附件"));
+        QVERIFY(!window.statusBar()->currentMessage().contains("已在草稿中"));
         verifyDrop(editor->viewport(), mime, Qt::CopyAction | Qt::MoveAction, true);
         QCOMPARE(controller.thread(id)->draft.files, expected);
+        QVERIFY(window.statusBar()->currentMessage().contains("2 项附件已在草稿中"));
+        QVERIFY(!window.statusBar()->currentMessage().contains("已添加"));
         QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
         QVERIFY(controller.thread(id)->messages.isEmpty());
         QVERIFY(QFileInfo::exists(file));

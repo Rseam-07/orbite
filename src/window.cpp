@@ -369,9 +369,15 @@ private:
 QStringList localAttachmentPaths(const QMimeData *data)
 {
     QStringList paths;
+    QSet<QString> seen;
     for (const auto &url : data->urls()) {
-        if (url.isLocalFile())
-            paths << url.toLocalFile();
+        if (!url.isLocalFile())
+            continue;
+        const auto path = url.toLocalFile();
+        if (!path.isEmpty() && !seen.contains(path)) {
+            seen.insert(path);
+            paths << path;
+        }
     }
     return paths;
 }
@@ -391,18 +397,23 @@ class ComposerFrame : public QFrame {
 public:
     using QFrame::QFrame;
     std::function<void(const QStringList &)> dropFiles;
-    std::function<void(bool)> dropFeedback;
+    std::function<void(qsizetype)> dropFeedback;
 
-    void showDropTarget(bool active)
+    void showDropTarget(qsizetype count)
     {
-        if (property("attachmentHover").toBool() == active)
+        if (dragCount_ == count)
             return;
-        setProperty("attachmentHover", active);
+        const bool wasActive = dragCount_ > 0;
+        const bool active = count > 0;
+        dragCount_ = count;
         if (dropFeedback)
-            dropFeedback(active);
-        style()->unpolish(this);
-        style()->polish(this);
-        update();
+            dropFeedback(count);
+        if (wasActive != active) {
+            setProperty("attachmentHover", active);
+            style()->unpolish(this);
+            style()->polish(this);
+            update();
+        }
     }
 
 protected:
@@ -410,29 +421,30 @@ protected:
 
     void dragMoveEvent(QDragMoveEvent *event) override
     {
-        if (!dropFiles || localAttachmentPaths(event->mimeData()).isEmpty()) {
+        const auto paths = localAttachmentPaths(event->mimeData());
+        if (!dropFiles || paths.isEmpty()) {
             event->ignore();
-            showDropTarget(false);
+            showDropTarget(0);
             return;
         }
-        showDropTarget(acceptAttachmentCopy(event));
+        showDropTarget(acceptAttachmentCopy(event) ? paths.size() : 0);
     }
 
     void dragLeaveEvent(QDragLeaveEvent *event) override
     {
-        showDropTarget(false);
+        showDropTarget(0);
         event->accept();
     }
 
     void hideEvent(QHideEvent *event) override
     {
-        showDropTarget(false);
+        showDropTarget(0);
         QFrame::hideEvent(event);
     }
 
     void dropEvent(QDropEvent *event) override
     {
-        showDropTarget(false);
+        showDropTarget(0);
         const auto paths = localAttachmentPaths(event->mimeData());
         if (!dropFiles || paths.isEmpty()) {
             event->ignore();
@@ -441,6 +453,9 @@ protected:
         if (acceptAttachmentCopy(event))
             dropFiles(paths);
     }
+
+private:
+    qsizetype dragCount_ = 0;
 };
 
 // Suggestions read names only, never contents, and don't run Git or a project command.
@@ -553,7 +568,7 @@ public:
 
     std::function<void(const QStringList &, const QImage &)> attachments;
     std::function<void(bool)> focusChanged;
-    std::function<void(bool)> attachmentHover;
+    std::function<void(qsizetype)> attachmentHover;
 
 protected:
     void resizeEvent(QResizeEvent *event) override
@@ -637,26 +652,28 @@ protected:
 
     void dragEnterEvent(QDragEnterEvent *event) override
     {
-        if (attachments && !localAttachmentPaths(event->mimeData()).isEmpty()) {
+        const auto paths = localAttachmentPaths(event->mimeData());
+        if (attachments && !paths.isEmpty()) {
             const bool accepted = acceptAttachmentCopy(event);
             if (attachmentHover)
-                attachmentHover(accepted);
+                attachmentHover(accepted ? paths.size() : 0);
         } else {
             if (attachmentHover)
-                attachmentHover(false);
+                attachmentHover(0);
             QPlainTextEdit::dragEnterEvent(event);
         }
     }
 
     void dragMoveEvent(QDragMoveEvent *event) override
     {
-        if (attachments && !localAttachmentPaths(event->mimeData()).isEmpty()) {
+        const auto paths = localAttachmentPaths(event->mimeData());
+        if (attachments && !paths.isEmpty()) {
             const bool accepted = acceptAttachmentCopy(event);
             if (attachmentHover)
-                attachmentHover(accepted);
+                attachmentHover(accepted ? paths.size() : 0);
         } else {
             if (attachmentHover)
-                attachmentHover(false);
+                attachmentHover(0);
             QPlainTextEdit::dragMoveEvent(event);
         }
     }
@@ -664,14 +681,14 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *event) override
     {
         if (attachmentHover)
-            attachmentHover(false);
+            attachmentHover(0);
         QPlainTextEdit::dragLeaveEvent(event);
     }
 
     void dropEvent(QDropEvent *event) override
     {
         if (attachmentHover)
-            attachmentHover(false);
+            attachmentHover(0);
         const auto paths = localAttachmentPaths(event->mimeData());
         if (attachments && !paths.isEmpty()) {
             if (acceptAttachmentCopy(event))
@@ -1261,7 +1278,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         composer_->style()->polish(composer_);
         composer_->update();
     };
-    edit->attachmentHover = [composerFrame](bool active) { composerFrame->showDropTarget(active); };
+    edit->attachmentHover = [composerFrame](qsizetype count) { composerFrame->showDropTarget(count); };
     edit->attachments = [this](const auto &paths, const auto &image) { appendFiles(paths, image); };
     input_ = edit;
     composerLayout->addWidget(input_);
@@ -1416,9 +1433,14 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     dropHint->setAlignment(Qt::AlignCenter);
     composerFeedback->addWidget(composerStatus);
     composerFeedback->addWidget(dropHint);
-    composerFrame->dropFeedback = [feedback = QPointer<QStackedWidget>(composerFeedback)](bool active) {
-        if (feedback)
-            feedback->setCurrentIndex(active ? 1 : 0);
+    composerFrame->dropFeedback = [feedback = QPointer<QStackedWidget>(composerFeedback),
+                                   hint = QPointer<QLabel>(dropHint)](qsizetype count) {
+        if (!feedback || !hint)
+            return;
+        if (count > 0)
+            hint->setText(count == 1 ? QString("松开添加附件，不会发送") :
+                                      QString("%1 项待添加 · 不会发送").arg(count));
+        feedback->setCurrentIndex(count > 0 ? 1 : 0);
     };
     auto *composerNotes = new QHBoxLayout;
     composerNotes->addStretch();
@@ -2406,7 +2428,7 @@ void Window::syncThread()
                         run.phase == Phase::Connecting ? "取消连接并停用" :
                         run.phase == Phase::Preparing ? "取消准备并停用" : "在本会话停用");
     if (changed || !editable)
-        static_cast<ComposerFrame *>(composer_)->showDropTarget(false);
+        static_cast<ComposerFrame *>(composer_)->showDropTarget(0);
     composer_->setAcceptDrops(editable);
     input_->setEnabled(editable);
     add_->setEnabled(editable);
@@ -3058,21 +3080,28 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     constexpr int maxAttachments = 16;
     Draft draft = thread->draft;
     const auto before = draft.files.size();
+    const auto existing = draft.files;
+    QSet<QString> alreadyAttached;
     QStringList rejected;
     bool skippedAtLimit = false;
     bool screenshotAtLimit = false;
     for (const auto &path : paths) {
         // Known paths are harmless even at capacity. Stop inspecting new
         // paths once the draft is full, regardless of the drop payload size.
-        if (draft.files.contains(path))
+        if (draft.files.contains(path)) {
+            if (existing.contains(path))
+                alreadyAttached.insert(path);
             continue;
+        }
         if (draft.files.size() >= maxAttachments) {
             skippedAtLimit = true;
             break;
         }
         try {
             const auto file = describeAttachment(path);
-            if (!draft.files.contains(file.path))
+            if (existing.contains(file.path))
+                alreadyAttached.insert(file.path);
+            else if (!draft.files.contains(file.path))
                 draft.files << file.path;
         } catch (const Failure &error) {
             rejected << error.text;
@@ -3104,6 +3133,8 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
         controller_.setDraft(current_, draft);
         feedback << QString("已添加 %1 项附件。").arg(added);
     }
+    if (!alreadyAttached.isEmpty())
+        feedback << QString("%1 项附件已在草稿中。").arg(alreadyAttached.size());
     if (skippedAtLimit) {
         feedback << QString("草稿最多容纳 %1 项附件。").arg(maxAttachments);
         feedback << (screenshotAtLimit ? QString("截图未加入，移除一项后可重新粘贴。")
