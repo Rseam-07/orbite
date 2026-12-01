@@ -237,7 +237,11 @@ void Controller::setCua(const QString &id, bool use)
     } else if (cancelPreparation) {
         run.status = "已停用本会话的 Computer Use。已取消连接或准备，草稿和排队消息保留。";
     }
-    saveNow(id);
+    if (!saveNow(id)) {
+        // The local detach above must take effect even when storage is busy.
+        // Retry persisting the current mode independently of engine output.
+        saveLater(id);
+    }
     emit navigationChanged();
     emit threadChanged(id);
     if (interrupt)

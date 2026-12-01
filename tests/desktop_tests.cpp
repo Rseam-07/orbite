@@ -3222,8 +3222,16 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void computerUseCanBeRevokedDuringAnActiveTurn_data()
+    {
+        QTest::addColumn<bool>("rejectSave");
+        QTest::newRow("saved immediately") << false;
+        QTest::newRow("store unavailable during revocation") << true;
+    }
+
     void computerUseCanBeRevokedDuringAnActiveTurn()
     {
+        QFETCH(bool, rejectSave);
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const auto root = QDir(temp.path()).canonicalPath();
@@ -3256,6 +3264,19 @@ private slots:
         controller.setDraft(id, {"Unsent edits stay", {}});
         QVERIFY(disable->isEnabled());
         QCOMPARE(disable->text(), "停止本轮并停用");
+        QVERIFY(controller.flush());
+        QVERIFY(profile.threads().value(id).useCua);
+        const auto name = "cua-revoke-" + QUuid::createUuid().toString();
+        const auto cleanup = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto database = QSqlDatabase::addDatabase("QSQLITE", name);
+        database.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(database.open(), qPrintable(database.lastError().text()));
+        QSqlQuery sql(database);
+        if (rejectSave) {
+            QVERIFY2(sql.exec("CREATE TRIGGER reject_revocation BEFORE UPDATE ON threads "
+                              "BEGIN SELECT RAISE(FAIL, 'fixture blocks revocation save'); END"),
+                     qPrintable(sql.lastError().text()));
+        }
         disable->trigger();
         QVERIFY(!controller.thread(id)->useCua && !indicator->isVisible());
         QCOMPARE(controller.runtime(id).phase, Phase::Offline);
@@ -3268,6 +3289,18 @@ private slots:
         QCOMPARE(controller.thread(id)->messages.size(), 2);
         QCOMPARE(controller.thread(id)->messages.last().text, "等待中");
         QCOMPARE(profile.threads().value(id).queued.text, "Queued but must not send");
+        if (rejectSave) {
+            QVERIFY(profile.threads().value(id).useCua);
+            auto *retry = window.findChild<QPushButton *>("retryAutosave");
+            QVERIFY(retry);
+            QTRY_VERIFY_WITH_TIMEOUT(retry->isVisible(), 5500);
+            QVERIFY(!controller.runtime(id).client && !controller.thread(id)->useCua);
+            QVERIFY2(sql.exec("DROP TRIGGER reject_revocation"), qPrintable(sql.lastError().text()));
+            retry->click();
+            QTRY_VERIFY(!retry->isVisible());
+            QCOMPARE(profile.threads().value(id).draft.text, "Unsent edits stay");
+            QVERIFY(!controller.runtime(id).autoRunQueued && !controller.runtime(id).client);
+        }
         QVERIFY(!profile.threads().value(id).useCua);
     }
 
