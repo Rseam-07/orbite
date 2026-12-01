@@ -258,14 +258,14 @@ jobs:
           exit 1
           BASH
 
-      - name: Verify the shipped Ubuntu archive in clean 24.04 userspace
-        timeout-minutes: 7
+      - name: Prepare the pinned Ubuntu 24.04 smoke-test images
+        # A slow Ubuntu mirror must not spend the offline smoke test's time budget.
+        timeout-minutes: 15
         run: |
           work="$RUNNER_TEMP/orbite-linux-package"
           clean="$(mktemp -d)"
           trap 'rm -rf -- "$clean"' EXIT
-          mkdir -m 755 "$clean/input" "$clean/context"
-          install -m 644 "$work/"*.tar.gz "$work/"*.tar.gz.sha256 tests/ubuntu-runtime-smoke.sh "$clean/input/"
+          mkdir -m 755 "$clean/context"
           # Read the actual packaged instructions; neither Qt SDK nor desktop
           # test tools may provide undocumented runtime dependencies.
           roots="$(awk '/^  sudo apt install / {active=1; sub(/^  sudo apt install /,"")}
@@ -292,10 +292,21 @@ jobs:
           FROM desktop AS xwayland
           RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends weston xwayland
           DOCKER
-          expected="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           for target in runtime desktop xwayland; do
             docker build --progress=plain --platform linux/amd64 --target "$target" \
               --build-arg "RUNTIME_ROOTS=$roots" -t "orbite-qa-$target" "$clean/context"
+          done
+
+      - name: Verify the shipped Ubuntu archive in clean 24.04 userspace
+        timeout-minutes: 4
+        run: |
+          work="$RUNNER_TEMP/orbite-linux-package"
+          clean="$(mktemp -d)"
+          trap 'rm -rf -- "$clean"' EXIT
+          mkdir -m 755 "$clean/input"
+          install -m 644 "$work/"*.tar.gz "$work/"*.tar.gz.sha256 tests/ubuntu-runtime-smoke.sh "$clean/input/"
+          expected="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          for target in runtime desktop xwayland; do
             probe=loader
             mounts=()
             if [[ "$target" == desktop ]]; then probe=desktop; fi
