@@ -729,6 +729,7 @@ void Controller::beginSend(const QString &id)
         return;
     }
     run.phase = Phase::Preparing;
+    run.preparationError.clear();
     run.status = "正在准备消息…";
     run.cancelPending = false;
     run.cancelStaging = std::make_shared<std::atomic_bool>(false);
@@ -756,11 +757,18 @@ void Controller::beginSend(const QString &id)
             if (current && run.phase == Phase::Preparing) {
                 run.phase = run.client && run.client->ready() ? Phase::Ready : Phase::Offline;
                 run.status = run.cancelPending ? "已取消发送，草稿已保留。" : result.error;
+                if (!run.cancelPending && !outbound.files.isEmpty() && !result.error.isEmpty()) {
+                    const auto retained = run.source == SendSource::Queue ? QString("排队消息") : QString("草稿");
+                    run.preparationError = QString("附件准备失败，%1已保留，未发送。%2")
+                                               .arg(retained, result.error);
+                }
                 resetPending(run);
                 run.autoRunQueued = false;
                 emit threadChanged(id);
                 emit navigationChanged();
-                if (!run.status.isEmpty())
+                // Show a file-specific error beside its own draft, not in another
+                // conversation's shared status bar.
+                if (run.preparationError.isEmpty() && !run.status.isEmpty())
                     emit statusMessage(run.status);
             }
             return;

@@ -4667,6 +4667,71 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
+    void failedFolderPreparationStaysWithItsDraftUntilManualRetry()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/project";
+        const auto folder = workspace + "/materials";
+        const auto other = root + "/another-project";
+        QVERIFY(QDir().mkpath(folder) && QDir().mkpath(other));
+        const auto source = folder + "/too-large.bin";
+        QFile big(source);
+        QVERIFY(big.open(QIODevice::WriteOnly));
+        QVERIFY(big.resize(AttachmentByteLimit + 1));
+        big.close();
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *notice = window.findChild<QLabel *>("connectionNotice");
+        auto *send = window.findChild<QPushButton *>("sendPrompt");
+        QVERIFY(notice && send);
+        const Draft draft{"Keep this draft", {folder}};
+        controller.setDraft(id, draft);
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        controller.send(id);
+        QCOMPARE(controller.runtime(id).phase, Phase::Preparing);
+        window.openPath(other);
+        QVERIFY(window.currentId() != id);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.runtime(id).preparationError.isEmpty(), 5000);
+        QVERIFY(!notice->isVisible() && notice->text().isEmpty());
+        QVERIFY(!window.statusBar()->currentMessage().contains("64 MiB"));
+        QCOMPARE(controller.thread(id)->draft.text, draft.text);
+        QCOMPARE(controller.thread(id)->draft.files, draft.files);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        window.openPath(workspace);
+        QCOMPARE(window.currentId(), id);
+        QTRY_VERIFY(notice->isVisible());
+        QCOMPARE(notice->textFormat(), Qt::PlainText);
+        QVERIFY(notice->text().contains("草稿已保留，未发送"));
+        QVERIFY(notice->text().contains("64 MiB"));
+        QVERIFY(big.open(QIODevice::ReadWrite));
+        QVERIFY(big.resize(7));
+        big.close();
+        QTest::qWait(40);
+        // Fixing the source cannot silently resend the previously rejected draft.
+        QVERIFY(notice->isVisible() && controller.thread(id)->messages.isEmpty());
+        QVERIFY(send->isEnabled());
+        send->click();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        QTRY_COMPARE(controller.thread(id)->messages.size(), 2);
+        QVERIFY(!notice->isVisible() && controller.runtime(id).preparationError.isEmpty());
+        QVERIFY(controller.thread(id)->draft.empty());
+        QCOMPARE(controller.thread(id)->messages.first().text, draft.text);
+    }
+
     void droppingFilesChecksTheDraftByteBudgetBeforeSend()
     {
         QTemporaryDir temp;

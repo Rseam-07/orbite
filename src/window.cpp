@@ -2456,10 +2456,12 @@ void Window::syncThread()
     const bool terminal = run.recovery == ConnectionRecovery::TerminalLogin;
     const bool importedProject = run.recovery == ConnectionRecovery::ImportedProject;
     const bool recoveryVisible = thread && !thread->archived && (failed || terminal || importedProject);
-    const auto explanation = recoveryVisible && !run.status.isEmpty() ? run.status :
-                             recoveryVisible ? QString("未能连接。草稿已保留，可以重试。") : QString();
+    const bool preparationVisible = thread && !thread->archived && !run.preparationError.isEmpty();
+    const auto explanation = recoveryVisible ? (run.status.isEmpty() ? QString("未能连接。草稿已保留，可以重试。")
+                                                                     : run.status) :
+                             preparationVisible ? run.preparationError : QString();
     connectionNotice_->setText(explanation);
-    connectionNotice_->setVisible(recoveryVisible);
+    connectionNotice_->setVisible(recoveryVisible || preparationVisible);
     connectionSettings_->setText(importedProject ? "确认原目录" :
                                  driverUnavailable ? "驱动诊断…" : "设置 CLI 路径…");
     connectionSettings_->setVisible(recoveryVisible &&
@@ -2480,12 +2482,13 @@ void Window::syncThread()
                         missingCli ? QString("缺少 CLI") : driverUnavailable ? QString("驱动未就绪") :
                         failed ? QString("连接失败") :
                         terminal ? QString("需终端登录") : importedProject ? QString("待确认目录") :
+                        preparationVisible ? QString("附件准备失败") :
                         thread->interrupted ? QString("上轮未确认") :
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
     status_->setText(status.isEmpty() ? QString() : "•  " + status);
     status_->setVisible(!status.isEmpty());
     status_->setToolTip(run.status);
-    const auto state = approvals || recoveryVisible ? QString("approval") :
+    const auto state = approvals || recoveryVisible || preparationVisible ? QString("approval") :
                        run.busy() || run.phase == Phase::Ready ? QString("active") : QString();
     if (status_->property("state").toString() != state) {
         status_->setProperty("state", state);

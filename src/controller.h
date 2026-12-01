@@ -25,6 +25,7 @@ struct Runtime {
     std::shared_ptr<std::atomic_bool> connectionAttempt;
     bool cancelPending = false;
     std::shared_ptr<std::atomic_bool> cancelStaging;
+    QString preparationError;
     bool autoRunQueued = false;
     quint64 queueWithdrawal = 0;
     quint64 draftTransfer = 0;
