@@ -63,6 +63,9 @@ private:
     QLabel *pinnedTitle_ = nullptr;
     QVBoxLayout *pinned_ = nullptr;
     QFrame *projectTable_ = nullptr;
+    QFrame *attentionTable_ = nullptr;
+    QLabel *attentionTitle_ = nullptr;
+    QVBoxLayout *attention_ = nullptr;
     QFrame *recentTable_ = nullptr;
     QLabel *recentTitle_ = nullptr;
     QLabel *projectTitle_ = nullptr;

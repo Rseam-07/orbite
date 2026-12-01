@@ -742,32 +742,39 @@ private slots:
                 thread.queued.text = "private queued fixture";
             if (draft)
                 thread.draft.text = "private draft fixture";
-            thread.updated = QDateTime::fromString("2001-01-02T12:00:00", Qt::ISODate);
+            thread.updated = QDateTime::fromString("2001-01-02T12:00:00", Qt::ISODate)
+                                 .addDays(interrupted ? -100 : 0);
             profile.save(thread);
         };
         add("Interrupted", true, true, true);
         add("Queued", false, true, true);
         add("Draft", false, false, true);
         add("Idle", false, false, false);
+        for (int i = 0; i < 4; ++i)
+            add(QString("Idle %1").arg(i), false, false, false);
 
         Controller controller(profile);
         Workbench view(controller, nullptr);
         view.resize(600, 500);
         view.rebuild({});
         view.show();
-        const auto rows = view.findChildren<QPushButton *>("workbenchRecentRow");
-        QCOMPARE(rows.size(), 4);
+        auto rows = view.findChildren<QPushButton *>("workbenchRecentRow");
+        QCOMPARE(rows.size(), 7);
+        const auto attention = view.findChildren<QPushButton *>("workbenchAttentionRow");
+        QCOMPARE(attention.size(), 1);
+        QCOMPARE(attention.first()->property("workbenchThreadId").toString(), QString("Interrupted"));
+        rows.append(attention);
         const QHash<QString, QString> expected{
             {"Interrupted", "已中断"}, {"Queued", "有排队消息"}, {"Draft", "有草稿"}, {"Idle", "1月2日"}
         };
         for (auto *row : rows) {
             const auto *title = row->findChild<QLabel *>("homeRecentName");
             const auto *state = row->findChild<QLabel *>("homeRecentState");
-            QVERIFY(title && state && expected.contains(title->text()));
-            QCOMPARE(state->text(), expected.value(title->text()));
+            QVERIFY(title && state);
+            QCOMPARE(state->text(), expected.value(title->text(), "1月2日"));
             QVERIFY(row->accessibleName().startsWith(title->text()));
             QVERIFY(!row->toolTip().contains("private"));
-            if (title->text() != "Idle")
+            if (expected.contains(title->text()) && title->text() != "Idle")
                 QVERIFY(row->accessibleName().contains(state->text()));
         }
         QCOMPARE(profile.threads().value("Draft").draft.text, "private draft fixture");
@@ -792,6 +799,8 @@ private slots:
             thread.updated = QDateTime::fromString("2026-11-29T12:00:00Z", Qt::ISODate).addDays(-age);
             thread.pinned = pinned;
             thread.archived = archived;
+            if (id == "other" || archived)
+                thread.interrupted = true;
             if (id == "kept")
                 thread.draft.text = "This draft is private";
             profile.save(thread);
@@ -823,6 +832,8 @@ private slots:
         QCOMPARE(view.findChildren<QPushButton *>("workbenchRecentRow").size(), 7);
         QVERIFY(!rowFor("workbenchRecentRow", "kept"));
         QVERIFY(!rowFor("workbenchPinnedRow", "archived"));
+        QVERIFY(view.findChildren<QPushButton *>("workbenchAttentionRow").isEmpty());
+        QVERIFY(rowFor("workbenchPinnedRow", "other")->accessibleName().contains("已中断"));
         auto *pin = rowFor("workbenchPinnedRow", "kept");
         QVERIFY(pin && rowFor("workbenchPinnedRow", "other"));
         QVERIFY(pin->accessibleName().contains("有草稿"));
@@ -883,9 +894,11 @@ private slots:
         window.show();
         QApplication::setActiveWindow(&window);
         const auto row = [&](const QString &id) -> QPushButton * {
-            for (auto *button : window.findChildren<QPushButton *>("workbenchRecentRow")) {
-                if (button->isVisible() && button->property("workbenchThreadId").toString() == id)
-                    return button;
+            for (const auto *kind : {"workbenchAttentionRow", "workbenchRecentRow"}) {
+                for (auto *button : window.findChildren<QPushButton *>(kind)) {
+                    if (button->isVisible() && button->property("workbenchThreadId").toString() == id)
+                        return button;
+                }
             }
             return nullptr;
         };
@@ -912,6 +925,8 @@ private slots:
         // sibling can still be awaiting its deferred layout/show event.
         QTRY_COMPARE(textFor("other"), "有草稿");
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(row("login")));
+        QCOMPARE(row("login")->objectName(), QString("workbenchAttentionRow"));
+        QCOMPARE(row("other")->objectName(), QString("workbenchRecentRow"));
         QVERIFY(row("login")->accessibleName().contains("待登录"));
         QVERIFY(row("login")->accessibleDescription().contains("2001年1月2日 12:00"));
         QVERIFY(row("login")->toolTip().contains("2001年1月2日 12:00"));
@@ -923,6 +938,7 @@ private slots:
         controller.authenticate("login");
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime("login").phase, Phase::Ready, 6000);
         QTRY_COMPARE(textFor("login"), "有草稿");
+        QCOMPARE(row("login")->objectName(), QString("workbenchRecentRow"));
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(row("login")));
         QTest::keyClick(row("login"), Qt::Key_Space);
         QCOMPARE(window.currentId(), "login");

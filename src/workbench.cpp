@@ -48,6 +48,11 @@ QString displayPath(const QString &path)
     return path.startsWith(home + "/") ? "~" + path.mid(home.size()) : path;
 }
 
+bool needsAttention(const SessionRowStatus &status)
+{
+    return status.tone == "attention" || status.tone == "warning";
+}
+
 QString recentTime(const QDateTime &time)
 {
     const auto local = time.toLocalTime();
@@ -227,6 +232,17 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     layout->addWidget(projectTable_);
 
     layout->addSpacing(15);
+    attentionTitle_ = label("需要处理", "sectionTitle", content);
+    layout->addWidget(attentionTitle_);
+    attentionTable_ = new QFrame(content);
+    attentionTable_->setObjectName("homeTable");
+    attention_ = new QVBoxLayout(attentionTable_);
+    attention_->setContentsMargins(0, 0, 0, 0);
+    attention_->setSpacing(0);
+    layout->addWidget(attentionTable_);
+    attentionTitle_->hide();
+    attentionTable_->hide();
+
     recentTitle_ = label("最近会话", "sectionTitle", content);
     layout->addWidget(recentTitle_);
     recentTable_ = new QFrame(content);
@@ -328,9 +344,10 @@ void Workbench::rebuild(const QString &project)
         focusedThread = focused->property("workbenchThreadId").toString();
     }
     QPushButton *replacement = nullptr;
-    QList<QPushButton *> pinnedButtons, projectButtons, recentButtons;
+    QList<QPushButton *> pinnedButtons, projectButtons, attentionButtons, recentButtons;
     clear(projects_);
     clear(pinned_);
+    clear(attention_);
     clear(recent_);
     auto ordered = controller_.projects().values();
     std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
@@ -395,8 +412,22 @@ void Workbench::rebuild(const QString &project)
     pinnedTitle_->setVisible(hasPinned);
     pinnedTable_->setVisible(hasPinned);
     recentTitle_->setText(project.isEmpty() ? "最近会话" : projectName(controller_.projects().value(project)) + " 的最近会话");
-    const bool hasRecent = std::any_of(threads.cbegin(), threads.cend(),
-                                       [](const auto *thread) { return !thread->pinned; });
+    // Do not let a newer conversation push an unresolved issue out of sight.
+    // A pinned conversation is already easy to find and only appears once.
+    QHash<QString, SessionRowStatus> statuses;
+    bool hasAttention = false;
+    bool hasRecent = false;
+    for (const auto *thread : threads) {
+        const auto status = sessionRowStatus(*thread, controller_.runtime(thread->id));
+        statuses.insert(thread->id, status);
+        if (!thread->pinned) {
+            const bool actionable = needsAttention(status);
+            hasAttention |= actionable;
+            hasRecent |= !actionable;
+        }
+    }
+    attentionTitle_->setVisible(hasAttention);
+    attentionTable_->setVisible(hasAttention);
     const bool showRecent = hasRecent || (threads.isEmpty() && !project.isEmpty());
     recentTitle_->setVisible(showRecent);
     recentTable_->setVisible(showRecent);
@@ -407,15 +438,15 @@ void Workbench::rebuild(const QString &project)
     }
     int recentCount = 0;
     for (const auto *thread : threads) {
-        if (!thread->pinned) {
+        const auto status = statuses.value(thread->id);
+        const bool actionable = !thread->pinned && needsAttention(status);
+        if (!thread->pinned && !actionable) {
             if (recentCount == 7)
                 continue;
             ++recentCount;
         }
-        auto *table = thread->pinned ? pinnedTable_ : recentTable_;
-        auto *section = thread->pinned ? pinned_ : recent_;
-        const auto run = controller_.runtime(thread->id);
-        const auto status = sessionRowStatus(*thread, run);
+        auto *table = thread->pinned ? pinnedTable_ : (actionable ? attentionTable_ : recentTable_);
+        auto *section = thread->pinned ? pinned_ : (actionable ? attention_ : recent_);
         auto state = status.text;
         if (state.isEmpty()) {
             if (!thread->queued.empty())
@@ -428,8 +459,9 @@ void Workbench::rebuild(const QString &project)
             ? QString("最近更新：") + thread->updated.toLocalTime().toString("yyyy年M月d日 HH:mm") : QString();
         const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
         auto *button = row(table, section, accessible, 40);
-        (thread->pinned ? pinnedButtons : recentButtons).append(button);
-        button->setObjectName(thread->pinned ? "workbenchPinnedRow" : "workbenchRecentRow");
+        (thread->pinned ? pinnedButtons : (actionable ? attentionButtons : recentButtons)).append(button);
+        button->setObjectName(thread->pinned ? "workbenchPinnedRow"
+                                            : (actionable ? "workbenchAttentionRow" : "workbenchRecentRow"));
         button->setProperty("workbenchThreadId", thread->id);
         if (!focusedThread.isEmpty() && focusedThread == thread->id)
             replacement = button;
@@ -449,7 +481,7 @@ void Workbench::rebuild(const QString &project)
     }
 
     auto *previous = openProject_;
-    for (const auto *group : {&pinnedButtons, &projectButtons, &recentButtons}) {
+    for (const auto *group : {&pinnedButtons, &projectButtons, &attentionButtons, &recentButtons}) {
         for (auto *button : *group) {
             QWidget::setTabOrder(previous, button);
             previous = button;
