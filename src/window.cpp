@@ -1019,6 +1019,31 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     setLineIcon(open, Icon::Plus);
     projectRow->addWidget(open);
     side->addLayout(projectRow);
+    navigationEmpty_ = new QWidget(rail);
+    auto *navEmptyLayout = new QVBoxLayout(navigationEmpty_);
+    navEmptyLayout->setContentsMargins(4, 4, 4, 0);
+    navEmptyLayout->setSpacing(4);
+    navigationEmptyText_ = label({}, "caption", navigationEmpty_);
+    navigationEmptyText_->setProperty("navigationEmpty", true);
+    navigationEmptyText_->setWordWrap(true);
+    navigationEmptyText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    navEmptyLayout->addWidget(navigationEmptyText_);
+    resetNavigationFilter_ = button({}, navigationEmpty_);
+    resetNavigationFilter_->setObjectName("resetNavigationFilter");
+    resetNavigationFilter_->setProperty("small", true);
+    resetNavigationFilter_->setProperty("ghost", true);
+    navEmptyLayout->addWidget(resetNavigationFilter_, 0, Qt::AlignLeft);
+    side->addWidget(navigationEmpty_);
+    navigationEmpty_->hide();
+    connect(resetNavigationFilter_, &QPushButton::clicked, this, [this] {
+        if (!search_->text().trimmed().isEmpty()) {
+            search_->clear();
+            search_->setFocus(Qt::ShortcutFocusReason);
+        } else {
+            archiveFilter_->setChecked(false);
+            archiveFilter_->setFocus(Qt::ShortcutFocusReason);
+        }
+    });
     nav_ = new QTreeWidget(rail);
     nav_->setObjectName("navigation");
     nav_->setColumnCount(2);
@@ -2338,7 +2363,8 @@ void Window::rebuildNavigation()
             if (match)
                 threads << &thread;
         }
-        if (threads.isEmpty() && !byProject)
+        // A project with no archived match is not itself an archive result.
+        if (threads.isEmpty() && (archived || !byProject))
             continue;
         std::sort(threads.begin(), threads.end(), [](const auto *a, const auto *b) {
             return a->pinned != b->pinned ? a->pinned : a->updated > b->updated;
@@ -2376,6 +2402,13 @@ void Window::rebuildNavigation()
     }
     if (selection)
         nav_->setCurrentItem(selection);
+    const bool emptyFilter = nav_->topLevelItemCount() == 0 && (archived || !query.isEmpty());
+    if (emptyFilter) {
+        navigationEmptyText_->setText(query.isEmpty() ? QString("还没有归档的会话。") :
+            archived ? QString("没有匹配的归档会话。") : QString("没有匹配的项目或会话。"));
+        resetNavigationFilter_->setText(query.isEmpty() ? QString("返回会话") : QString("清空搜索"));
+    }
+    navigationEmpty_->setVisible(emptyFilter);
     // Scanning old sessions should survive a background turn reordering the
     // list. Match by project and session identity, never by a duplicate title.
     if (preservePosition) {

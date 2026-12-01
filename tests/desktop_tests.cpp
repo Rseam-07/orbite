@@ -1,3 +1,4 @@
+#include <QCheckBox>
 #include "attachments.h"
 #include "theme.h"
 #include "window.h"
@@ -2667,6 +2668,67 @@ private slots:
         edit->setPlainText("short again");
         QTRY_COMPARE(edit->height(), compact);
         QCOMPARE(controller.thread(id)->draft.text, "short again");
+    }
+
+    void sidebarEmptyFiltersOfferAnExitWithoutLeavingTheDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/workspace";
+        QVERIFY(QDir().mkdir(project));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        window.openPath(project);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        controller.setDraft(id, {"Draft for this project", {}});
+        auto *search = window.findChild<QLineEdit *>("projectSearch");
+        auto *archive = window.findChild<QCheckBox *>("archiveFilter");
+        auto *tree = window.findChild<QTreeWidget *>("navigation");
+        auto *reset = window.findChild<QPushButton *>("resetNavigationFilter");
+        QLabel *notice = nullptr;
+        for (auto *label : window.findChildren<QLabel *>()) {
+            if (label->property("navigationEmpty").toBool())
+                notice = label;
+        }
+        QVERIFY(search && archive && tree && reset && notice);
+        QVERIFY(!notice->isVisible());
+        search->setText("no matching fixture");
+        QCOMPARE(tree->topLevelItemCount(), 0);
+        QVERIFY(notice->isVisible());
+        QCOMPARE(notice->text(), "没有匹配的项目或会话。");
+        QCOMPARE(reset->text(), "清空搜索");
+        reset->click();
+        QVERIFY(search->text().isEmpty() && !notice->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(search));
+
+        archive->setChecked(true);
+        QCOMPARE(tree->topLevelItemCount(), 0);
+        QVERIFY(notice->isVisible());
+        QCOMPARE(notice->text(), "还没有归档的会话。");
+        QCOMPARE(reset->text(), "返回会话");
+        reset->click();
+        QVERIFY(!archive->isChecked() && !notice->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(archive));
+        archive->setChecked(true);
+        const auto stored = controller.newThread(controller.thread(id)->project);
+        controller.rename(stored, "Archived fixture");
+        controller.setArchived(stored, true);
+        QTRY_COMPARE(tree->topLevelItemCount(), 1);
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(tree->topLevelItem(0)->childCount(), 1);
+        search->setText("does not match the archive");
+        QCOMPARE(notice->text(), "没有匹配的归档会话。");
+        reset->click();
+        QVERIFY(archive->isChecked() && search->text().isEmpty() && !notice->isVisible());
+        QCOMPARE(window.currentId(), id);
+        QCOMPARE(controller.thread(id)->draft.text, "Draft for this project");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
     void searchReturnOpensOnlyAnUnambiguousConversation()

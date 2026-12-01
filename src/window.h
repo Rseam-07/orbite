@@ -146,6 +146,9 @@ private:
     QMap<QString, Permission> shownPermissions_;
     QTreeWidget *nav_ = nullptr;
     QLineEdit *search_ = nullptr;
+    QWidget *navigationEmpty_ = nullptr;
+    QLabel *navigationEmptyText_ = nullptr;
+    QPushButton *resetNavigationFilter_ = nullptr;
     QCheckBox *archiveFilter_ = nullptr;
     QStackedWidget *pages_ = nullptr;
     QTextBrowser *transcript_ = nullptr;
