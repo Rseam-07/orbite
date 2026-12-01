@@ -3593,31 +3593,58 @@ private slots:
         auto *transcript = window.findChild<QTextBrowser *>("transcript");
         auto *state = window.findChild<QLabel *>("queueState");
         auto *preview = window.findChild<QLabel *>("queuePreview");
+        auto *openPreview = window.findChild<QPushButton *>("previewQueuedDraft");
         auto *run = window.findChild<QPushButton *>("runQueuedDraft");
         auto *card = window.findChild<QWidget *>("queueCard");
         auto *review = window.findChild<QPushButton *>("reviewToggle");
-        QVERIFY(restore && transcript && state && preview && run && card && review);
+        QVERIFY(restore && transcript && state && preview && openPreview && run && card && review);
         const auto fit = [&] {
             const auto inside = card->contentsRect();
             return inside.contains(state->geometry()) && inside.contains(restore->geometry()) &&
                    inside.contains(run->geometry()) && state->geometry().right() < preview->geometry().left() &&
-                   preview->geometry().right() < restore->geometry().left() &&
+                   preview->geometry().right() < openPreview->geometry().left() &&
+                   openPreview->geometry().right() < restore->geometry().left() &&
                    restore->geometry().right() < run->geometry().left();
         };
-        const QString queued = "Check the Windows, macOS and Linux test builds before preparing release notes. "
-                               "This is synthetic queue text for the compact layout test.";
+        const QString queued = "Check the Windows, macOS and Linux test builds before preparing release notes.\n"
+                               "\nThis is synthetic queue text with <literal markup> and  double spaces.";
+        const QString attachment = workspace + "/review.txt";
+        QFile file(attachment);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("synthetic"), qint64(9));
+        file.close();
         controller.setDraft(id, {"wait for queue release fixture", {}});
         controller.send(id);
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("fixture queue gate ready"), 6000);
-        controller.setDraft(id, {queued, {}});
+        controller.setDraft(id, {queued, {attachment}});
         controller.queueDraft(id);
         QVERIFY(controller.runtime(id).autoRunQueued);
         controller.setDraft(id, {"different fixture draft", {}});
         QCOMPARE(restore->text(), "暂停排队");
         QCOMPARE(state->text(), "下一轮");
-        QCOMPARE(preview->toolTip(), queued);
+        QVERIFY(preview->toolTip().contains("预览") && !preview->toolTip().contains(queued));
         QCOMPARE(run->accessibleName(), "运行排队消息");
         QTRY_VERIFY(fit() && !preview->text().isEmpty() && preview->text().endsWith("…"));
+        openPreview->click();
+        auto *dialog = window.findChild<QDialog *>("queuedDraftPreview");
+        QVERIFY(dialog && dialog->isVisible());
+        auto *body = dialog->findChild<QPlainTextEdit *>("queuedPreviewBody");
+        auto *files = dialog->findChild<QListWidget *>("queuedPreviewFiles");
+        QVERIFY(body && body->isReadOnly() && files);
+        QCOMPARE(body->toPlainText(), queued);
+        QCOMPARE(files->count(), 1);
+        QCOMPARE(files->item(0)->text(), "review.txt");
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(controller.thread(id)->draft.text, "different fixture draft");
+        QCOMPARE(controller.thread(id)->queued.files, QStringList{attachment});
+        QVERIFY(controller.runtime(id).autoRunQueued);
+        if (!capture.isEmpty() && !atCompletion) {
+            const QFileInfo info(capture);
+            QTest::qWait(40);
+            QVERIFY(dialog->grab().save(info.dir().filePath(info.completeBaseName() + "-preview.png")));
+        }
+        dialog->reject();
+        QTRY_VERIFY(!window.findChild<QDialog *>("queuedDraftPreview"));
         QSignalSpy notices(&controller, &Controller::statusMessage);
         const auto withdraw = [&] {
             withdrew = true;
@@ -3682,6 +3709,7 @@ private slots:
         controller.setDraft(id, {});
         restore->click();
         QCOMPARE(profile.threads().value(id).draft.text, queued);
+        QCOMPARE(profile.threads().value(id).draft.files, QStringList{attachment});
         QVERIFY(profile.threads().value(id).queued.empty());
     }
 

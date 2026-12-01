@@ -101,11 +101,11 @@ public:
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     }
 
-    void setPreview(const QString &preview, const QString &original)
+    void setPreview(const QString &preview)
     {
         preview_ = preview;
-        setAccessibleName(preview);
-        setToolTip(original.isEmpty() ? preview : original);
+        setAccessibleName("排队消息摘要：" + preview);
+        setToolTip("选择「预览」查看完整内容和附件，不会发送");
         updateText();
     }
 
@@ -1224,6 +1224,13 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     queueState_ = label("", "queueState", queuedCard_);
     queueState_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     queuedText_ = new QueuePreviewLabel(queuedCard_);
+    auto *previewQueued = button("预览", queuedCard_);
+    previewQueued->setObjectName("previewQueuedDraft");
+    previewQueued->setAccessibleName("预览排队消息");
+    previewQueued->setToolTip("只读查看完整消息和附件，不会发送");
+    previewQueued->setProperty("small", true);
+    previewQueued->setProperty("ghost", true);
+    connect(previewQueued, &QPushButton::clicked, this, &Window::previewQueue);
     runQueued_ = button("运行", queuedCard_);
     runQueued_->setObjectName("runQueuedDraft");
     runQueued_->setAccessibleName("运行排队消息");
@@ -1235,6 +1242,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     restoreQueued_->setProperty("ghost", true);
     queued->addWidget(queueState_);
     queued->addWidget(queuedText_, 1);
+    queued->addWidget(previewQueued);
     queued->addWidget(restoreQueued_);
     queued->addWidget(runQueued_);
     workLayout->addWidget(queuedCard_);
@@ -2531,7 +2539,7 @@ void Window::syncThread()
     const auto files = thread->queued.files.size();
     const auto summary = queuedLabel.isEmpty() ? QString("附件消息") : queuedLabel;
     static_cast<QueuePreviewLabel *>(queuedText_)->setPreview(
-        files ? QString("%1 项附件 · %2").arg(files).arg(summary) : summary, thread->queued.text);
+        files ? QString("%1 项附件 · %2").arg(files).arg(summary) : summary);
     runQueued_->setEnabled(!run.busy() && run.phase != Phase::NeedAuth);
     restoreQueued_->setText(run.autoRunQueued && !thread->draft.empty() ? "暂停排队" : "取回草稿");
     restoreQueued_->setToolTip(thread->draft.empty() ? "把排队消息移回编辑框" :
@@ -3142,6 +3150,48 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     }
     feedback.append(rejected);
     info(feedback.join(" "));
+}
+
+void Window::previewQueue()
+{
+    const auto *thread = controller_.thread(current_);
+    if (!thread || thread->archived || thread->queued.empty())
+        return;
+    const auto snapshot = thread->queued;
+    auto *dialog = new QDialog(this);
+    dialog->setObjectName("queuedDraftPreview");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle("排队消息预览");
+    dialog->resize(505, snapshot.files.isEmpty() ? 315 : 405);
+    auto *layout = new QVBoxLayout(dialog);
+    auto *note = label("这是打开时的内容。预览不会发送或暂停排队消息。", "caption", dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto *body = new QPlainTextEdit(dialog);
+    body->setObjectName("queuedPreviewBody");
+    body->setAccessibleName("排队消息正文");
+    body->setReadOnly(true);
+    body->setPlaceholderText("这条消息只有附件。");
+    body->setPlainText(snapshot.text);
+    layout->addWidget(body, 1);
+    if (!snapshot.files.isEmpty()) {
+        layout->addWidget(label(QString("附件 · %1 项").arg(snapshot.files.size()), "caption", dialog));
+        auto *files = new QListWidget(dialog);
+        files->setObjectName("queuedPreviewFiles");
+        files->setAccessibleName("排队消息附件");
+        files->setTextElideMode(Qt::ElideMiddle);
+        files->setMaximumHeight(125);
+        for (const auto &path : snapshot.files) {
+            auto *item = new QListWidgetItem(QFileInfo(path).fileName(), files);
+            item->setToolTip("<p>" + path.toHtmlEscaped() + "</p>");
+        }
+        layout->addWidget(files);
+    }
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, dialog);
+    buttons->button(QDialogButtonBox::Close)->setText("关闭");
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog->open();
 }
 
 void Window::chooseAttachment(bool folder)

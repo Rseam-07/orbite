@@ -80,6 +80,7 @@ private:
     void exportConversation(const QString &id);
     void showSettings();
     void showExtension();
+    void previewQueue();
     void showRemote(const QString &project, const QList<RemoteThread> &rows);
     void showTerminalLogin(const QString &command, const QString &historyProject = {});
     void importLegacy();
