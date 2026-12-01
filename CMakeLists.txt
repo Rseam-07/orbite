@@ -78,6 +78,10 @@ if(BUILD_TESTING)
     target_link_libraries(orbite_desktop_tests PRIVATE orbite_widgets Qt6::Test)
     add_dependencies(orbite_desktop_tests orbite_fixture)
     add_test(NAME orbite_desktop COMMAND orbite_desktop_tests -o -,txt -o orbite-desktop-test.log,txt)
-    set_tests_properties(orbite_core orbite_desktop PROPERTIES TIMEOUT 45)
+    set_tests_properties(orbite_core PROPERTIES TIMEOUT 45)
+    # This suite contains dozens of sequential subprocess, picker and save-retry
+    # scenarios. The Windows runner can exceed 45s in aggregate; individual
+    # waits remain bounded by their QtTest assertions.
+    set_tests_properties(orbite_desktop PROPERTIES TIMEOUT 75)
     set_tests_properties(orbite_desktop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1")
 endif()
