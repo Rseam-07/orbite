@@ -2,6 +2,7 @@
 
 #include "profile.h"
 #include "rpc.h"
+#include "computer_use.h"
 
 #include <QSet>
 #include <QTimer>
@@ -35,7 +36,7 @@ class AcpClient : public QObject {
     Q_OBJECT
 public:
     explicit AcpClient(const QString &program, const QString &cwd, QObject *parent = nullptr);
-    void open(const QString &remote, bool replay, const QString &driver = {});
+    void open(const QString &remote, bool replay, const DriverTarget &driver = {});
     void listSessions();
     void authenticate();
     void prompt(const QJsonArray &content);
@@ -89,7 +90,7 @@ private:
     QString cwd_;
     QString requested_;
     QString remote_;
-    QString driver_;
+    DriverTarget driver_;
     QJsonObject capabilities_;
     QList<Config> options_;
     QList<QPair<QString, QString>> commands_;
@@ -100,6 +101,8 @@ private:
     QList<RemoteThread> remoteThreads_;
     QSet<QString> cursors_;
     qsizetype replayLength_ = 0;
+    bool replayOmittedBlocks_ = false;
+    bool replayTruncated_ = false;
     QString stopReason_;
     QString promptError_;
     bool authAvailable_ = false;

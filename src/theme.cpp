@@ -18,10 +18,10 @@ bool isDark = false;
 Colors colors()
 {
     if (isDark)
-        return {"#ecedf2", "#a1a8ba", "#b4c5f2", "#2a3549", "#242a37",
-                "#a9d8b5", "#f1afac", "#bccef9"};
-    return {"#292c27", "#646860", "#3c6559", "#e4ece4", "#eeede6",
-            "#386748", "#a24743", "#3f6b60"};
+        return {"#ecedf2", "#a1a8ba", "#b4c5f2", "#2a3549", "#1f222b",
+                "#a9d8b5", "#f1afac", "#bccef9", "#242a35", "#57452c"};
+    return {"#20242b", "#5d6470", "#345bb4", "#eaf0ff", "#f0f2f4",
+            "#386748", "#a24743", "#345bb4", "#eef1f5", "#f9e7b0"};
 }
 
 QIcon lineIcon(Icon icon, QColor color)
@@ -63,6 +63,14 @@ QIcon lineIcon(Icon icon, QColor color)
     case Icon::Review:
         painter.drawRoundedRect(QRectF(2.7, 3.8, 12.6, 10.4), 1.5, 1.5);
         painter.drawLine(QPointF(10.7, 4), QPointF(10.7, 14));
+        break;
+    case Icon::Search:
+        painter.drawEllipse(QRectF(3.2, 3.2, 8.8, 8.8));
+        painter.drawLine(QPointF(10.9, 10.9), QPointF(15.1, 15.1));
+        break;
+    case Icon::Sidebar:
+        painter.drawRoundedRect(QRectF(2.7, 3.8, 12.6, 10.4), 1.5, 1.5);
+        painter.drawLine(QPointF(7.3, 4), QPointF(7.3, 14));
         break;
     case Icon::Chevron:
         path({{7.5, 5}, {11.5, 9}, {7.5, 13}});
@@ -140,16 +148,16 @@ void applyTheme(const QString &choice)
 {
     isDark = choice == "dark" || (choice != "light" && qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark);
     const auto c = colors();
-    const QString bg = isDark ? "#171921" : "#f8f7f3";
-    const QString rail = isDark ? "#1d202a" : "#eeede7";
-    const QString panel = isDark ? "#1c1f2a" : "#f3f2ed";
-    const QString raised = isDark ? "#222632" : "#fffefa";
-    const QString line = isDark ? "#323746" : "#dfded6";
-    const QString soft = isDark ? "#272c39" : "#f1f0ea";
-    const QString hover = isDark ? "#2a2f3e" : "#e9e8e1";
-    const QString selected = isDark ? "#2a3549" : "#e1e8df";
-    const QString hot = isDark ? "#b4c7ff" : "#3e6a5c";
-    const QString hotHover = isDark ? "#c6d4ff" : "#34594e";
+    const QString bg = isDark ? "#171921" : "#fcfcfb";
+    const QString rail = isDark ? "#1d202a" : "#f1f3f7";
+    const QString panel = isDark ? "#1c1f2a" : "#f6f7fa";
+    const QString raised = isDark ? "#222632" : "#ffffff";
+    const QString line = isDark ? "#323746" : "#dde1e9";
+    const QString soft = isDark ? "#272c39" : "#f2f4f8";
+    const QString hover = isDark ? "#2a2f3e" : "#e7ebf3";
+    const QString selected = isDark ? "#2a3549" : "#e2eafb";
+    const QString hot = isDark ? "#b4c7ff" : "#365db9";
+    const QString hotHover = isDark ? "#c6d4ff" : "#294d9f";
     const QString hotText = isDark ? "#172033" : "#ffffff";
     const QString approval = isDark ? "#f2c59e" : "#9c6548";
     const QString scroll = isDark ? "#404858" : "#cdcdc4";
@@ -161,6 +169,7 @@ void applyTheme(const QString &choice)
     palette.setColor(QPalette::Base, raised);
     palette.setColor(QPalette::AlternateBase, panel);
     palette.setColor(QPalette::Text, c.text);
+    palette.setColor(QPalette::Link, c.accent);
     palette.setColor(QPalette::Button, raised);
     palette.setColor(QPalette::ButtonText, c.text);
     palette.setColor(QPalette::Highlight, selected);
@@ -177,17 +186,39 @@ void applyTheme(const QString &choice)
         QMainWindow, #conversation, #workbench, #workbenchScroll { background: @bg@; }
         #rail { background: @rail@; }
         #reviewPanel { background: @panel@; }
-        #brand { font-size: 18px; font-weight: 700; }
+        #brand { font-size: 15px; font-weight: 650; }
         #railLabel, #caption, #reviewSummary { font-size: 11px; font-weight: 600; color: @muted@; }
-        #threadTitle { font-size: 20px; font-weight: 650; }
-        #homeTitle, #sessionWelcomeTitle { font-size: 32px; font-weight: 680; }
+        #railLabel { padding-left: 4px; }
+        QTreeWidget#navigation::item { min-height: 27px; }
+        QTreeWidget#navigation::item:selected { color: @accent@; }
+        #workspaceCrumb { font-size: 12px; font-weight: 550; color: @muted@; }
+        #threadTitle { font-size: 13px; font-weight: 650; }
+        #homeTitle, #sessionWelcomeTitle { font-size: 25px; font-weight: 650; }
+        #workbenchOpeningDescription { font-size: 13px; color: @muted@; }
         #sectionTitle { font-size: 14px; font-weight: 650; }
         #homeProjectName { font-size: 14px; font-weight: 650; }
         #homeRecentName { font-size: 13px; font-weight: 570; }
-        #homeMuted, #sessionWelcomeText, #composerFootnote { font-size: 12px; color: @muted@; }
+        #homeRecentProject, #homeRecentTime { font-size: 11px; color: @muted@; }
+        #homeRecentState { font-size: 12px; color: @muted@; }
+        #homeRecentState[tone="active"] { color: @accent@; font-weight: 650; }
+        #homeRecentState[tone="attention"] { color: @removed@; font-weight: 650; }
+        #homeRecentState[tone="warning"] { color: @approval@; font-weight: 650; }
+        #homeMuted, #sessionWorkspaceContext, #composerFootnote { font-size: 12px; color: @muted@; }
+        #composerDropFeedback { color: @accent@; font-size: 11px; font-weight: 650; }
         #homePath { font-size: 11px; color: @muted@; }
-        #homeTile { background: @tint@; border-radius: 9px; }
-        #homeTable { background: @raised@; border: 1px solid @line@; border-radius: 11px; }
+        #homeTable { background: transparent; border: 0; }
+        #workbenchDropHint {
+            color: @muted@;
+            font-size: 12px;
+            padding: 3px 6px;
+            border: 1px solid transparent;
+            border-radius: 4px;
+        }
+        #workbenchDropHint[activeDrop="true"] {
+            color: @accent@;
+            background: @selected@;
+            border: 1px dashed @accent@;
+        }
         #homeRule, #railRule { background: @line@; }
         QPushButton[homeRow="true"] {
             background: transparent; border: 0; padding: 0; border-radius: 6px;
@@ -196,17 +227,27 @@ void applyTheme(const QString &choice)
         QPushButton[homeRow="true"]:hover, QPushButton[homeRow="true"]:focus { background: @soft@; }
         #reviewTitle { font-size: 17px; font-weight: 650; }
         #projectHeader { border-bottom: 1px solid @line@; }
+        #sessionSwitcher { background: @bg@; }
+        #sessionSwitchResults { background: @raised@; border: 1px solid @line@; border-radius: 8px; padding: 4px; }
+        #sessionSwitchResults::item { min-height: 29px; padding: 3px 8px; }
+        #sessionSwitchQuery { min-height: 27px; }
         #composerCard { background: @raised@; border: 1px solid @line@; border-radius: 15px; }
         #composerCard[focused="true"] { border-color: @accent@; }
+        #composerCard[attachmentHover="true"] { background: @selected@; border: 1px dashed @accent@; }
         #composerEdit {
             background: transparent; border: 0; padding: 4px 6px; font-size: 15px;
             selection-background-color: @selected@; selection-color: @text@;
         }
-        #approvalCard { background: @soft@; border: 1px solid @approval@; border-radius: 10px; }
-        #queueCard { background: @soft@; border: 1px solid @line@; border-radius: 9px; }
+        #approvalCard { background: @soft@; border: 1px solid @line@; border-radius: 10px; }
+        #approvalLabel { color: @approval@; font-size: 11px; font-weight: 650; padding-right: 4px; }
+        #singleApprovalTitle { color: @text@; font-weight: 600; }
+        #queueCard { background: @bg@; border: 0; border-bottom: 1px solid @line@; }
+        #queueState { color: @accent@; font-size: 11px; font-weight: 650; padding-right: 5px; }
+        #queuePreview { color: @muted@; font-size: 12px; }
         #status, #engineStatus { color: @muted@; font-size: 11px; }
         #engineStatus[state="active"] { color: @accent@; }
-        #engineStatus[state="approval"] { color: @approval@; }
+        #engineStatus[state="approval"], #connectionNotice { color: @approval@; }
+        #connectionNotice { font-size: 11px; padding: 2px 4px; }
         #transcript { border: 0; background: @bg@; }
         #gitPatch, #sessionDiff, #activityText, #permissionBody {
             background: @raised@; border: 1px solid @line@; border-radius: 8px; padding: 6px;
@@ -230,21 +271,36 @@ void applyTheme(const QString &choice)
         QPushButton[ghost="true"]:hover, QToolButton[ghost="true"]:hover { background: @hover@; }
         QPushButton[ghost="true"]:checked { background: @selected@; color: @accent@; }
         QPushButton[ghost="true"]:focus, QToolButton[ghost="true"]:focus { border-color: @accent@; }
-        QPushButton[railNav="true"] { text-align: left; min-height: 22px; padding: 5px 7px; }
+        QPushButton[railNav="true"] { text-align: left; min-height: 21px; padding: 4px 8px; }
+        /* Create is a command. Only the current destination gets the selected fill. */
+        QPushButton#workspaceNewSession { background: @raised@; border-color: @line@; color: @text@; }
+        QPushButton#workspaceNewSession:hover { background: @hover@; }
+        QPushButton#workspaceNewSession:focus { border-color: @accent@; }
         QPushButton[railNav="true"]:checked:focus { border-color: @line@; }
         QPushButton[pill="true"], QToolButton[pill="true"] { border-radius: 12px; min-height: 18px; padding: 3px 9px; }
         QPushButton[pill="true"]:checked { border-color: @line@; border-radius: 12px; }
         QPushButton[small="true"] { padding: 2px 7px; min-height: 18px; }
+        QPushButton#stagedAttachment { padding: 2px 4px; }
+        QPushButton#removeStagedAttachment { padding: 1px; }
+        QPushButton[staleAttachment="true"] { color: @approval@; border-color: @approval@; }
         #sendPrompt { border-radius: 9px; padding: 4px 9px; min-height: 20px; }
+        QPushButton#transcriptLatest { background: @raised@; border-color: @line@; border-radius: 11px; padding: 4px 10px; }
+        QPushButton#transcriptLatest:hover { background: @hover@; }
+        QPushButton#transcriptLatest:focus { border-color: @accent@; }
         #projectSearch, QLineEdit {
             background: @raised@; border: 1px solid @line@; border-radius: 7px;
             padding: 6px 8px; font-size: 12px;
         }
         QTreeWidget, QListWidget, QScrollArea { border: 0; background: transparent; outline: 0; }
-        QTreeWidget::item, QListWidget::item { min-height: 29px; padding: 2px 4px; }
+        QTreeWidget::item, QListWidget::item { min-height: 25px; padding: 2px 4px; }
         QTreeWidget::item:selected, QListWidget::item:selected { background: @selected@; color: @text@; }
         QTreeWidget::item:hover, QListWidget::item:hover { background: @hover@; }
         QTreeWidget::branch:selected { background: @selected@; }
+        QListWidget#workspaceFileChoices {
+            background: @raised@; border: 1px solid @line@; border-radius: 7px;
+        }
+        QListWidget#workspaceFileChoices::item { padding: 1px 8px; min-height: 25px; }
+        QListWidget#workspaceFileChoices::item:selected { background: @selected@; color: @text@; }
         #archiveFilter { color: @muted@; font-size: 11px; }
         QTabWidget::pane { border: 0; }
         QTabBar::tab {
@@ -265,7 +321,7 @@ void applyTheme(const QString &choice)
         QSlider::handle:horizontal { width: 13px; margin: -5px 0; border-radius: 7px; background: @hot@; }
     )";
     const QHash<QString, QString> values{{"text", c.text.name()}, {"muted", c.muted.name()}, {"accent", c.accent.name()},
-                                        {"tint", c.tint.name()}, {"bg", bg}, {"rail", rail}, {"panel", panel},
+                                        {"tint", c.tint.name()}, {"removed", c.removed.name()}, {"bg", bg}, {"rail", rail}, {"panel", panel},
                                         {"raised", raised}, {"line", line}, {"soft", soft}, {"hover", hover},
                                         {"selected", selected}, {"hot", hot}, {"hotHover", hotHover},
                                         {"hotText", hotText}, {"approval", approval}, {"scroll", scroll},

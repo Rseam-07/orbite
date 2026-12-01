@@ -28,6 +28,7 @@ struct Patch {
 
 Scope openScope(const QString &root, const QString &profile, const QString &id,
                 bool isolated, bool create);
+bool gitListsAttachmentCopies(const QString &cwd, const QString &stagingDirectory);
 Review readReview(const Scope &scope);
 QString readPatch(const Scope &scope, const Change &file);
 Patch buildPatch(const Scope &scope);

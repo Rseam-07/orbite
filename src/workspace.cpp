@@ -152,6 +152,27 @@ bool workspaceRelativePath(const QString &path)
            !parts.contains("..") && !parts.contains(".") && !parts.contains("");
 }
 
+bool gitListsAttachmentCopies(const QString &cwd, const QString &stagingDirectory)
+{
+    if (stagingDirectory.isEmpty())
+        return false;
+    const auto relative = QDir(cwd).relativeFilePath(stagingDirectory);
+    static const QRegularExpression batchPath(R"(^[.]orbit-attachments/turn-[A-Za-z0-9]+$)");
+    if (!batchPath.match(relative).hasMatch())
+        return false;
+    try {
+        // ls-files reads index and ignore metadata only. Do not scan unrelated
+        // paths, run content filters, or refresh/write the index.
+        const auto result = git(cwd, {"--literal-pathspecs", "ls-files", "-z",
+                                      "--cached", "--others", "--exclude-standard", "--", relative},
+                                false, {}, {}, 1500);
+        return !result.output.isEmpty();
+    } catch (const Failure &) {
+        // Plain folders, missing Git and query failures do not stop the send.
+        return false;
+    }
+}
+
 bool pathsOverlap(const QString &a, const QString &b)
 {
     return !a.isEmpty() && !b.isEmpty() && (a == b || a.startsWith(b + "/") || b.startsWith(a + "/"));

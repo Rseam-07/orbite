@@ -2,17 +2,39 @@
 #include "controller.h"
 #include "theme.h"
 
+#include <QApplication>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QFileInfo>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QStyle>
 #include <QVBoxLayout>
 
 namespace orbite {
 namespace {
+
+QString projectFolder(const QDropEvent *event)
+{
+    if (!event->possibleActions().testFlag(Qt::CopyAction) || !event->mimeData()->hasUrls())
+        return {};
+    const auto urls = event->mimeData()->urls();
+    if (urls.size() != 1 || !urls.first().isLocalFile() || !urls.first().host().isEmpty())
+        return {};
+    const auto path = QDir::fromNativeSeparators(urls.first().toLocalFile());
+    if (!QDir::isAbsolutePath(path) || path.startsWith("//") || path.split('/').contains(".."))
+        return {};
+    const QFileInfo info(QDir::cleanPath(path));
+    if (info.isSymLink() || !info.isDir() || info.isRoot() || info.absoluteFilePath() == QDir::homePath())
+        return {};
+    return info.absoluteFilePath();
+}
 
 QString projectName(const Project &project)
 {
@@ -24,6 +46,11 @@ QString displayPath(const QString &path)
 {
     const auto home = QDir::homePath();
     return path.startsWith(home + "/") ? "~" + path.mid(home.size()) : path;
+}
+
+bool needsAttention(const SessionRowStatus &status)
+{
+    return status.tone == "attention" || status.tone == "warning";
 }
 
 QString recentTime(const QDateTime &time)
@@ -83,7 +110,7 @@ QPushButton *row(QWidget *table, QVBoxLayout *layout, const QString &title, int 
     cellLayout->setContentsMargins(0, 0, 0, 0);
     auto *button = new QPushButton(cell);
     button->setProperty("homeRow", true);
-    button->setProperty("projectTile", height == 62);
+    button->setFocusPolicy(Qt::StrongFocus);
     button->setAccessibleName(title);
     button->setCursor(Qt::PointingHandCursor);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -92,6 +119,43 @@ QPushButton *row(QWidget *table, QVBoxLayout *layout, const QString &title, int 
     return button;
 }
 
+}
+
+SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
+{
+    if (run.client && !run.client->permissions().isEmpty())
+        return {"待审批", "attention"};
+    if (run.phase == Phase::Running)
+        return {"运行中", "active"};
+    if (run.phase == Phase::NeedAuth)
+        return {"待登录", "attention"};
+    if (run.phase == Phase::Preparing || run.phase == Phase::Connecting)
+        return {"准备中", "active"};
+    if (run.recovery == ConnectionRecovery::MissingCli)
+        return {"缺少 CLI", "attention"};
+    if (run.recovery == ConnectionRecovery::DriverUnavailable)
+        return {"驱动未就绪", "warning"};
+    if (run.recovery == ConnectionRecovery::Failed)
+        return {"连接失败", "attention"};
+    if (run.recovery == ConnectionRecovery::TerminalLogin)
+        return {"需终端登录", "attention"};
+    if (run.recovery == ConnectionRecovery::ImportedProject)
+        return {"待确认目录", "attention"};
+    if (thread.interrupted)
+        return {"已中断", "attention"};
+    return {};
+}
+
+SessionRowStatus sessionNavigationStatus(const Thread &thread, const Runtime &run)
+{
+    const auto active = sessionRowStatus(thread, run);
+    if (!active.text.isEmpty())
+        return active;
+    if (!thread.queued.empty())
+        return {run.autoRunQueued ? "有排队消息" : "队列已暂停", {}};
+    if (!thread.draft.empty())
+        return {"有草稿", {}};
+    return {};
 }
 
 ElidedLabel::ElidedLabel(const QString &text, QWidget *parent)
@@ -108,8 +172,9 @@ void ElidedLabel::paintEvent(QPaintEvent *)
     painter.setFont(font());
     painter.setPen(palette().color(QPalette::WindowText));
     const auto area = contentsRect();
+    const bool path = objectName() == "homePath" || property("projectPath").toBool();
     painter.drawText(area, alignment() | Qt::TextSingleLine,
-                     fontMetrics().elidedText(text(), objectName() == "homePath" ? Qt::ElideMiddle : Qt::ElideRight,
+                     fontMetrics().elidedText(text(), path ? Qt::ElideMiddle : Qt::ElideRight,
                                               qMax(0, area.width())));
 }
 
@@ -117,6 +182,7 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     : QWidget(parent), controller_(controller)
 {
     setObjectName("workbench");
+    setAcceptDrops(true);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     auto *scroll = new QScrollArea(this);
@@ -139,44 +205,164 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
 
-    auto *heading = new QHBoxLayout;
-    heading->setSpacing(12);
-    auto *logo = new QLabel(content);
-    logo->setPixmap(QPixmap(":/assets/orbite-mark.png").scaled(42, 42, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    heading->addWidget(logo);
-    heading->addWidget(label("工作台", "homeTitle", content), 1);
-    auto *open = new QPushButton("打开项目", content);
-    open->setCursor(Qt::PointingHandCursor);
-    open->setProperty("primary", true);
-    heading->addWidget(open);
-    connect(open, &QPushButton::clicked, this, &Workbench::openProject);
-    layout->addLayout(heading);
-    layout->addSpacing(19);
+    heading_ = new QGridLayout;
+    heading_->setHorizontalSpacing(10);
+    heading_->setVerticalSpacing(9);
+    headingTitle_ = label("工作台", "homeTitle", content);
+    headingDescription_ = label("一个本地目录，收纳这个项目的会话和文件。", "workbenchOpeningDescription", content);
+    headingDescription_->setWordWrap(true);
+    headingDescription_->hide();
+    openProject_ = new QPushButton("打开项目", content);
+    openProject_->setObjectName("workbenchOpenProject");
+    openProject_->setCursor(Qt::PointingHandCursor);
+    openProject_->setFocusPolicy(Qt::StrongFocus);
+    openProject_->setProperty("primary", true);
+    connect(openProject_, &QPushButton::clicked, this, &Workbench::openProject);
+    projectDropHint_ = label("拖入文件夹以打开项目", "workbenchDropHint", content);
+    heading_->addWidget(headingTitle_, 0, 0);
+    heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
+    heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    heading_->setColumnStretch(0, 1);
+    layout->addLayout(heading_);
+    layout->addSpacing(8);
+
+    pinnedTitle_ = label("置顶会话", "sectionTitle", content);
+    layout->addWidget(pinnedTitle_);
+    pinnedTable_ = new QFrame(content);
+    pinnedTable_->setObjectName("homeTable");
+    pinned_ = new QVBoxLayout(pinnedTable_);
+    pinned_->setContentsMargins(0, 0, 0, 0);
+    pinned_->setSpacing(0);
+    layout->addWidget(pinnedTable_);
+    pinnedTitle_->hide();
+    pinnedTable_->hide();
 
     projectTitle_ = label("项目", "sectionTitle", content);
     layout->addWidget(projectTitle_);
     projectTable_ = new QFrame(content);
     projectTable_->setObjectName("homeTable");
     projects_ = new QVBoxLayout(projectTable_);
-    projects_->setContentsMargins(5, 5, 5, 5);
+    projects_->setContentsMargins(0, 0, 0, 0);
     projects_->setSpacing(0);
     layout->addWidget(projectTable_);
 
     layout->addSpacing(15);
+    attentionTitle_ = label("需要处理", "sectionTitle", content);
+    layout->addWidget(attentionTitle_);
+    attentionTable_ = new QFrame(content);
+    attentionTable_->setObjectName("homeTable");
+    attention_ = new QVBoxLayout(attentionTable_);
+    attention_->setContentsMargins(0, 0, 0, 0);
+    attention_->setSpacing(0);
+    layout->addWidget(attentionTable_);
+    attentionTitle_->hide();
+    attentionTable_->hide();
+
     recentTitle_ = label("最近会话", "sectionTitle", content);
     layout->addWidget(recentTitle_);
     recentTable_ = new QFrame(content);
     recentTable_->setObjectName("homeTable");
     recent_ = new QVBoxLayout(recentTable_);
-    recent_->setContentsMargins(5, 5, 5, 5);
+    recent_->setContentsMargins(0, 0, 0, 0);
     recent_->setSpacing(0);
     layout->addWidget(recentTable_);
     layout->addStretch(1);
 }
 
+void Workbench::setProjectDropActive(bool active)
+{
+    if (projectDropHint_->property("activeDrop").toBool() == active)
+        return;
+    projectDropHint_->setProperty("activeDrop", active);
+    projectDropHint_->style()->unpolish(projectDropHint_);
+    projectDropHint_->style()->polish(projectDropHint_);
+    projectDropHint_->update();
+}
+
+void Workbench::dragEnterEvent(QDragEnterEvent *event)
+{
+    dragMoveEvent(event);
+}
+
+void Workbench::dragMoveEvent(QDragMoveEvent *event)
+{
+    const bool accepted = !projectFolder(event).isEmpty();
+    setProjectDropActive(accepted);
+    if (!accepted) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void Workbench::dragLeaveEvent(QDragLeaveEvent *event)
+{
+    setProjectDropActive(false);
+    event->accept();
+}
+
+void Workbench::dropEvent(QDropEvent *event)
+{
+    setProjectDropActive(false);
+    const auto path = projectFolder(event);
+    if (path.isEmpty()) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    emit projectFolderDropped(path);
+}
+
+void Workbench::hideEvent(QHideEvent *event)
+{
+    setProjectDropActive(false);
+    QWidget::hideEvent(event);
+}
+
+void Workbench::setFirstRun(bool firstRun)
+{
+    if (firstRun_ == firstRun)
+        return;
+    firstRun_ = firstRun;
+    for (auto *item : {static_cast<QWidget *>(headingTitle_), static_cast<QWidget *>(headingDescription_),
+                       static_cast<QWidget *>(openProject_), static_cast<QWidget *>(projectDropHint_)})
+        heading_->removeWidget(item);
+
+    headingTitle_->setText(firstRun ? "从项目开始" : "工作台");
+    headingDescription_->setVisible(firstRun);
+    heading_->setContentsMargins(0, firstRun ? 36 : 0, 0, 0);
+    heading_->setColumnStretch(0, firstRun ? 0 : 1);
+    heading_->setColumnStretch(2, firstRun ? 1 : 0);
+    if (firstRun) {
+        heading_->addWidget(headingTitle_, 0, 0, 1, 3);
+        heading_->addWidget(headingDescription_, 1, 0, 1, 3);
+        heading_->setRowMinimumHeight(2, 7);
+        heading_->addWidget(openProject_, 3, 0, Qt::AlignLeft);
+        heading_->addWidget(projectDropHint_, 3, 1, Qt::AlignLeft | Qt::AlignVCenter);
+    } else {
+        heading_->setRowMinimumHeight(2, 0);
+        heading_->addWidget(headingTitle_, 0, 0);
+        heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
+        heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    }
+}
+
 void Workbench::rebuild(const QString &project)
 {
+    // Background navigation updates replace row widgets. Keep the keyboard
+    // target by identity, even when the row moves or two titles are identical.
+    QString focusedProject, focusedThread;
+    if (auto *focused = QApplication::focusWidget(); focused && isAncestorOf(focused)) {
+        focusedProject = focused->property("workbenchProjectId").toString();
+        focusedThread = focused->property("workbenchThreadId").toString();
+    }
+    QPushButton *replacement = nullptr;
+    QList<QPushButton *> pinnedButtons, projectButtons, attentionButtons, recentButtons;
     clear(projects_);
+    clear(pinned_);
+    clear(attention_);
     clear(recent_);
     auto ordered = controller_.projects().values();
     std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
@@ -189,24 +375,25 @@ void Workbench::rebuild(const QString &project)
     }
     std::sort(threads.begin(), threads.end(), [](const auto *a, const auto *b) { return a->updated > b->updated; });
 
-    projectTitle_->setVisible(project.isEmpty());
-    projectTable_->setVisible(project.isEmpty());
-    if (ordered.isEmpty()) {
-        auto *empty = label("打开本地项目后，即可连接 Antigravity。", "homeMuted", projectTable_);
-        empty->setContentsMargins(12, 17, 12, 17);
-        projects_->addWidget(empty);
-    }
-    if (project.isEmpty()) {
+    setFirstRun(ordered.isEmpty());
+    const bool showProjects = project.isEmpty() && !ordered.isEmpty();
+    projectTitle_->setVisible(showProjects);
+    projectTable_->setVisible(showProjects);
+    if (showProjects) {
         for (const auto &item : ordered) {
             const auto name = projectName(item);
-            auto *button = row(projectTable_, projects_, name, 62);
+            auto *button = row(projectTable_, projects_, name, 52);
+            projectButtons.append(button);
+            button->setProperty("workspaceRow", true);
+            button->setProperty("workbenchProjectId", item.id);
+            if (!focusedProject.isEmpty() && focusedProject == item.id)
+                replacement = button;
             button->setToolTip(item.root);
             auto *layout = new QHBoxLayout(button);
             layout->setContentsMargins(10, 0, 9, 0);
             layout->setSpacing(11);
             auto *tile = iconLabel(Icon::Folder, button, 18);
-            tile->setObjectName("homeTile");
-            tile->setFixedSize(36, 36);
+            tile->setFixedSize(23, 30);
             layout->addWidget(tile);
             auto *details = new QVBoxLayout;
             details->setSpacing(2);
@@ -235,8 +422,28 @@ void Workbench::rebuild(const QString &project)
         }
     }
 
+    const bool hasPinned = std::any_of(threads.cbegin(), threads.cend(),
+                                       [](const auto *thread) { return thread->pinned; });
+    pinnedTitle_->setVisible(hasPinned);
+    pinnedTable_->setVisible(hasPinned);
     recentTitle_->setText(project.isEmpty() ? "最近会话" : projectName(controller_.projects().value(project)) + " 的最近会话");
-    const bool showRecent = !threads.isEmpty() || !project.isEmpty();
+    // Do not let a newer conversation push an unresolved issue out of sight.
+    // A pinned conversation is already easy to find and only appears once.
+    QHash<QString, SessionRowStatus> statuses;
+    bool hasAttention = false;
+    bool hasRecent = false;
+    for (const auto *thread : threads) {
+        const auto status = sessionNavigationStatus(*thread, controller_.runtime(thread->id));
+        statuses.insert(thread->id, status);
+        if (!thread->pinned) {
+            const bool actionable = needsAttention(status);
+            hasAttention |= actionable;
+            hasRecent |= !actionable;
+        }
+    }
+    attentionTitle_->setVisible(hasAttention);
+    attentionTable_->setVisible(hasAttention);
+    const bool showRecent = hasRecent || (threads.isEmpty() && !project.isEmpty());
     recentTitle_->setVisible(showRecent);
     recentTable_->setVisible(showRecent);
     if (threads.isEmpty() && showRecent) {
@@ -244,22 +451,105 @@ void Workbench::rebuild(const QString &project)
         empty->setContentsMargins(12, 15, 12, 15);
         recent_->addWidget(empty);
     }
-    const auto visible = threads.mid(0, 7);
-    for (const auto *thread : visible) {
-        auto *button = row(recentTable_, recent_, thread->title, 40);
-        button->setToolTip(thread->title);
+    const auto &allProjects = controller_.projects();
+    QHash<QString, int> projectNames, projectParents;
+    const auto parentAndName = [](const Project &item) {
+        const auto parent = QFileInfo(QFileInfo(item.root).absolutePath()).fileName();
+        return parent.isEmpty() ? displayPath(item.root) : parent + "/" + projectName(item);
+    };
+    if (project.isEmpty()) {
+        for (const auto &item : allProjects) {
+            ++projectNames[projectName(item).toCaseFolded()];
+            ++projectParents[parentAndName(item).toCaseFolded()];
+        }
+    }
+    int recentCount = 0;
+    for (const auto *thread : threads) {
+        const auto status = statuses.value(thread->id);
+        const bool actionable = !thread->pinned && needsAttention(status);
+        if (!thread->pinned && !actionable) {
+            if (recentCount == 7)
+                continue;
+            ++recentCount;
+        }
+        auto *table = thread->pinned ? pinnedTable_ : (actionable ? attentionTable_ : recentTable_);
+        auto *section = thread->pinned ? pinned_ : (actionable ? attention_ : recent_);
+        const auto &state = status.text;
+        const auto time = thread->updated.isValid() ? recentTime(thread->updated) : QString();
+        const auto workspace = allProjects.value(thread->project);
+        const auto workspaceName = projectName(workspace);
+        const bool duplicateWorkspaceName = projectNames.value(workspaceName.toCaseFolded()) > 1;
+        QString context;
+        bool fullPath = false;
+        if (project.isEmpty() && !workspace.root.isEmpty()) {
+            context = duplicateWorkspaceName ? parentAndName(workspace) : workspaceName;
+            if (duplicateWorkspaceName && projectParents.value(context.toCaseFolded()) > 1) {
+                context = displayPath(workspace.root);
+                fullPath = true;
+            }
+        }
+        const auto updated = thread->updated.isValid()
+            ? QString("最近更新：") + thread->updated.toLocalTime().toString("yyyy年M月d日 HH:mm") : QString();
+        const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
+        const bool hasSecondary = !context.isEmpty() || (!state.isEmpty() && !time.isEmpty());
+        auto *button = row(table, section, accessible, hasSecondary ? 47 : 40);
+        (thread->pinned ? pinnedButtons : (actionable ? attentionButtons : recentButtons)).append(button);
+        button->setObjectName(thread->pinned ? "workbenchPinnedRow"
+                                            : (actionable ? "workbenchAttentionRow" : "workbenchRecentRow"));
+        button->setProperty("workbenchThreadId", thread->id);
+        if (!focusedThread.isEmpty() && focusedThread == thread->id)
+            replacement = button;
+        QStringList details;
+        if (!context.isEmpty())
+            details << ("项目：" + workspace.root);
+        if (!updated.isEmpty())
+            details << updated;
+        button->setAccessibleDescription(details.join("，"));
+        button->setToolTip((QStringList{accessible} + details).join('\n'));
         auto *layout = new QHBoxLayout(button);
         layout->setContentsMargins(10, 0, 11, 0);
         layout->setSpacing(10);
         layout->addWidget(iconLabel(Icon::Chat, button, 15));
-        layout->addWidget(label(thread->title, "homeRecentName", button, true), 3);
-        if (project.isEmpty())
-            layout->addWidget(label(projectName(controller_.projects().value(thread->project)), "homeMuted", button, true), 1);
-        const auto run = controller_.runtime(thread->id);
-        const auto time = run.client && !run.client->permissions().isEmpty() ? QString("待审批") :
-                          run.busy() ? QString("运行中") : recentTime(thread->updated);
-        layout->addWidget(label(time, "homeMuted", button));
+
+        auto *identity = new QVBoxLayout;
+        identity->setSpacing(2);
+        identity->addWidget(label(thread->title, "homeRecentName", button, true));
+        if (!context.isEmpty()) {
+            auto *workspaceLabel = label(context, "homeRecentProject", button, true);
+            workspaceLabel->setProperty("projectPath", fullPath);
+            identity->addWidget(workspaceLabel);
+        }
+        layout->addLayout(identity, 1);
+
+        auto *meta = new QVBoxLayout;
+        meta->setSpacing(2);
+        auto *metadata = label(state.isEmpty() ? time : state, "homeRecentState", button);
+        metadata->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        metadata->setProperty("tone", status.tone);
+        meta->addWidget(metadata);
+        if (!state.isEmpty() && !time.isEmpty()) {
+            auto *when = label(time, "homeRecentTime", button);
+            when->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            meta->addWidget(when);
+        }
+        layout->addLayout(meta);
         connect(button, &QPushButton::clicked, this, [this, id = thread->id] { emit threadSelected(id); });
+    }
+
+    auto *previous = openProject_;
+    for (const auto *group : {&pinnedButtons, &projectButtons, &attentionButtons, &recentButtons}) {
+        for (auto *button : *group) {
+            QWidget::setTabOrder(previous, button);
+            previous = button;
+        }
+    }
+    if (replacement) {
+        // A newly added layout item may not have received its deferred show yet.
+        replacement->parentWidget()->show();
+        replacement->show();
+        replacement->setFocus();
+    } else if (!focusedProject.isEmpty() || !focusedThread.isEmpty()) {
+        openProject_->setFocus();
     }
 }
 

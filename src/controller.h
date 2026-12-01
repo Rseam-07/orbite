@@ -12,6 +12,7 @@ namespace orbite {
 
 enum class Phase { Offline, Connecting, NeedAuth, Ready, Preparing, Running };
 enum class SendSource { None, Composer, Queue };
+enum class ConnectionRecovery { None, Failed, MissingCli, DriverUnavailable, TerminalLogin, ImportedProject };
 
 struct Runtime {
     QPointer<AcpClient> client;
@@ -19,9 +20,14 @@ struct Runtime {
     Phase phase = Phase::Offline;
     QString status;
     bool authAvailable = false;
+    QString terminalLogin;
+    ConnectionRecovery recovery = ConnectionRecovery::None;
+    std::shared_ptr<std::atomic_bool> connectionAttempt;
     bool cancelPending = false;
     std::shared_ptr<std::atomic_bool> cancelStaging;
     bool autoRunQueued = false;
+    quint64 queueWithdrawal = 0;
+    quint64 draftTransfer = 0;
     bool queueInFlight = false;
     SendSource source = SendSource::None;
     Draft outbound;
@@ -44,11 +50,14 @@ public:
     bool busy() const;
     bool applying() const { return !mutationTarget_.isEmpty(); }
     QString profileDirectory() const { return profile_.directory(); }
+    QString retainedAttachmentDirectory(const QString &id, const QString &batch) const;
     QString setting(const QString &key);
     void setSetting(const QString &key, const QString &value);
     QString executable();
     QString driver();
+    quint64 driverConfigurationRevision() const { return driverConfigurationRevision_; }
     QString openProject(const QString &directory);
+    void confirmImportedProject(const QString &project);
     QString newThread(const QString &project, bool isolated = false);
     void rename(const QString &id, const QString &title);
     void setPinned(const QString &id, bool pinned);
@@ -58,7 +67,8 @@ public:
     void setDraft(const QString &id, const Draft &draft);
     void queueDraft(const QString &id);
     void restoreQueue(const QString &id);
-    void flush();
+    bool flush();
+    bool autosaveFailed(const QString &id) const { return failedAutosaves_.contains(id); }
 
     void connectThread(const QString &id);
     void authenticate(const QString &id);
@@ -81,24 +91,29 @@ public:
 
 signals:
     void navigationChanged();
+    void driverConfigurationChanged();
     void threadChanged(const QString &id);
     void transcriptChanged(const QString &id);
+    void autosaveStateChanged(const QString &id);
     void statusMessage(const QString &message);
     void remoteSessions(const QString &project, const QList<RemoteThread> &sessions);
     void remoteAuthentication(bool available);
+    void remoteTerminalLogin(const QString &projectId, const QString &command);
     void remoteFailed(const QString &message);
 
 private:
     QString projectRoot(const QString &project);
-    void attachClient(const QString &id, const Scope &scope, const QString &program, const QString &driver);
+    void attachClient(const QString &id, const Scope &scope, const QString &program, const DriverTarget &driver);
     void beginSend(const QString &id);
-    void abortConnection(const QString &id, const QString &error);
+    void abortConnection(const QString &id, const QString &error,
+                         ConnectionRecovery recovery = ConnectionRecovery::Failed, const QString &terminalLogin = {});
     void disconnected(const QString &id, const QString &error);
     void closeClient(const QString &id);
     void endTurn(const QString &id, const QString &reason, const QString &error);
     void resetPending(Runtime &run);
     void saveLater(const QString &id);
-    bool saveNow(const QString &id);
+    bool saveNow(const QString &id, bool reportError = true);
+    void flushAutosave();
     bool conflicting(const QString &id, const QString &path) const;
 
     Profile &profile_;
@@ -107,10 +122,13 @@ private:
     QMap<QString, Thread> threads_;
     QHash<QString, Runtime> runtime_;
     QSet<QString> dirty_;
+    QSet<QString> failedAutosaves_;
+    int autosaveRetries_ = 0;
     QTimer saveTimer_;
     QPointer<AcpClient> historyClient_;
     QString mutationTarget_;
     bool driverTesting_ = false;
+    quint64 driverConfigurationRevision_ = 0;
     bool shuttingDown_ = false;
 };
 

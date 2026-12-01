@@ -34,9 +34,18 @@ QJsonObject serialize(const Thread &thread)
 {
     QJsonArray messages;
     for (const auto &message : thread.messages) {
-        messages.append(QJsonObject{{"role", message.role}, {"text", message.text},
-                                    {"attachments", QJsonArray::fromStringList(message.attachments)},
-                                    {"tools", message.tools}});
+        QJsonObject row{{"role", message.role}, {"text", message.text},
+                        {"attachments", QJsonArray::fromStringList(message.attachments)},
+                        {"tools", message.tools}};
+        if (!message.attachmentBatch.isEmpty())
+            row.insert("attachmentBatch", message.attachmentBatch);
+        if (message.skippedAttachmentEntries > 0)
+            row.insert("skippedAttachmentEntries", message.skippedAttachmentEntries);
+        if (message.embeddedAttachmentImages > 0)
+            row.insert("embeddedAttachmentImages", message.embeddedAttachmentImages);
+        if (message.linkedAttachmentImages > 0)
+            row.insert("linkedAttachmentImages", message.linkedAttachmentImages);
+        messages.append(row);
     }
     return {{"title", thread.title}, {"remote", thread.remote}, {"isolated", thread.isolated},
             {"pinned", thread.pinned}, {"archived", thread.archived}, {"useCua", thread.useCua},
@@ -67,7 +76,11 @@ Thread deserialize(const QString &id, const QString &project, const QJsonObject 
     for (const auto &value : data.value("messages").toArray()) {
         const auto row = value.toObject();
         thread.messages.append({row.value("role").toString(), row.value("text").toString(),
-                                stringList(row.value("attachments")), row.value("tools").toArray()});
+                                stringList(row.value("attachments")), row.value("tools").toArray(),
+                                row.value("attachmentBatch").toString(),
+                                qBound(0, row.value("skippedAttachmentEntries").toInt(), 1000),
+                                qBound(0, row.value("embeddedAttachmentImages").toInt(), 16),
+                                qBound(0, row.value("linkedAttachmentImages").toInt(), 16)});
     }
     return thread;
 }
@@ -188,6 +201,23 @@ void Profile::save(const Thread &thread)
     query.addBindValue(thread.project);
     query.addBindValue(QJsonDocument(serialize(thread)).toJson(QJsonDocument::Compact));
     execute(query);
+}
+
+void Profile::saveImportedThreads(const QList<Thread> &threads)
+{
+    if (threads.isEmpty())
+        return;
+    if (!db_.transaction())
+        throw Failure("无法启动 Antigravity 会话导入。");
+    try {
+        for (const auto &thread : threads)
+            save(thread);
+        if (!db_.commit())
+            throw Failure("无法提交导入的 Antigravity 会话。");
+    } catch (...) {
+        db_.rollback();
+        throw;
+    }
 }
 
 QString Profile::setting(const QString &key)

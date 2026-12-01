@@ -2,6 +2,7 @@
 #include "jobs.h"
 #include "theme.h"
 
+#include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QFontDatabase>
@@ -14,16 +15,27 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QShortcut>
 #include <QSplitter>
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextBrowser>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QUrl>
+#include <algorithm>
+#include <limits>
 
 namespace orbite {
 namespace {
+
+struct LoadedPatch {
+    QString text;
+    QByteArray fingerprint;
+};
 
 class DiffColors : public QSyntaxHighlighter {
 public:
@@ -44,6 +56,130 @@ protected:
         style.setForeground(foreground);
         setFormat(0, line.size(), style);
     }
+};
+
+QRegularExpressionMatch matchHunk(const QString &line)
+{
+    static const QRegularExpression pattern(R"(^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@(?: |$))");
+    return pattern.match(line);
+}
+
+int referenceLine(const QTextBlock &target)
+{
+    // Git coordinates on the new side do not advance for deletions.
+    auto header = target;
+    QRegularExpressionMatch match;
+    for (; header.isValid(); header = header.previous()) {
+        const auto text = header.text();
+        match = matchHunk(text);
+        if (match.hasMatch())
+            break;
+        if (text.startsWith("diff "))
+            return 0;
+    }
+    if (!header.isValid())
+        return 0;
+    bool startOk = false;
+    bool countOk = true;
+    const auto start = match.captured(1).toInt(&startOk);
+    auto remaining = match.capturedLength(2) ? match.captured(2).toInt(&countOk) : 1;
+    if (!startOk || !countOk || start <= 0 || remaining <= 0)
+        return 0;
+    qint64 line = start;
+    for (auto block = header.next(); block.isValid(); block = block.next()) {
+        const auto text = block.text();
+        if (!text.isEmpty() && (text[0] == '+' || text[0] == ' ')) {
+            if (!remaining-- || line > std::numeric_limits<int>::max())
+                return 0;
+            if (block == target || (target == header && text[0] == '+'))
+                return int(line);
+            ++line;
+        } else if (block == target || (!text.startsWith('-') && !text.startsWith("\\ "))) {
+            // Unknown rows, another hunk/header and deleted rows are file-level.
+            return 0;
+        }
+    }
+    return 0;
+}
+
+class HunkNavigation : public QWidget {
+public:
+    HunkNavigation(QPlainTextEdit *patch, QWidget *parent)
+        : QWidget(parent), patch_(patch)
+    {
+        auto *row = new QHBoxLayout(this);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        counter_ = new QLabel(this);
+        counter_->setObjectName("hunkCounter");
+        counter_->setProperty("muted", true);
+        row->addWidget(counter_, 1);
+        previous_ = button("↑", "上一个差异块", "previousHunk", Qt::Key_Up);
+        next_ = button("↓", "下一个差异块", "nextHunk", Qt::Key_Down);
+        row->addWidget(previous_);
+        row->addWidget(next_);
+        connect(patch_, &QPlainTextEdit::textChanged, this, [this] {
+            starts_.clear();
+            for (auto line = patch_->document()->firstBlock(); line.isValid(); line = line.next()) {
+                if (matchHunk(line.text()).hasMatch())
+                    starts_ << line.blockNumber();
+            }
+            setVisible(!starts_.isEmpty());
+            updatePosition();
+        });
+        connect(patch_, &QPlainTextEdit::cursorPositionChanged, this, &HunkNavigation::updatePosition);
+        hide();
+    }
+
+private:
+    QPushButton *button(const QString &glyph, const QString &name, const QString &object, Qt::Key key)
+    {
+        auto *control = new QPushButton(glyph, this);
+        control->setObjectName(object);
+        control->setAccessibleName(name);
+        control->setProperty("ghost", true);
+        control->setProperty("small", true);
+        const QKeySequence chord(Qt::ALT | key);
+        control->setToolTip(name + " · " + chord.toString(QKeySequence::NativeText));
+        auto *shortcut = new QShortcut(chord, patch_);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, control, &QPushButton::click);
+        connect(control, &QPushButton::clicked, this, [this, key] {
+            const int current = patch_->textCursor().blockNumber();
+            const auto first = starts_.cbegin();
+            const auto last = starts_.cend();
+            auto target = key == Qt::Key_Up ? std::lower_bound(first, last, current) :
+                                                std::upper_bound(first, last, current);
+            if (key == Qt::Key_Up) {
+                if (target == first)
+                    return;
+                --target;
+            } else if (target == last) {
+                return;
+            }
+            patch_->setTextCursor(QTextCursor(patch_->document()->findBlockByNumber(*target)));
+            patch_->centerCursor();
+            patch_->setFocus(Qt::ShortcutFocusReason);
+        });
+        return control;
+    }
+
+    void updatePosition()
+    {
+        const int current = patch_->textCursor().blockNumber();
+        const auto first = starts_.cbegin();
+        const auto last = starts_.cend();
+        const auto after = std::upper_bound(first, last, current);
+        counter_->setText(QString("差异块 %1 / %2").arg(after - first).arg(starts_.size()));
+        previous_->setEnabled(first != std::lower_bound(first, last, current));
+        next_->setEnabled(after != last);
+    }
+
+    QPlainTextEdit *patch_;
+    QList<int> starts_;
+    QLabel *counter_ = nullptr;
+    QPushButton *previous_ = nullptr;
+    QPushButton *next_ = nullptr;
 };
 
 QPlainTextEdit *reader(const QString &name, QWidget *parent)
@@ -105,6 +241,7 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     label->setObjectName("reviewTitle");
     auto *refreshButton = new QPushButton(this);
     auto *closeButton = new QPushButton(this);
+    refreshButton->setObjectName("refreshReview");
     refreshButton->setAccessibleName("刷新审阅");
     refreshButton->setToolTip("刷新审阅");
     closeButton->setAccessibleName("收起审阅");
@@ -145,8 +282,11 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     split->setChildrenCollapsible(false);
     split->setSizes({112, 420});
     workspaceLayout->addWidget(split, 1);
+    workspaceLayout->addWidget(new HunkNavigation(patch_, workspace));
     auto *actions = new QHBoxLayout;
-    reference_ = new QPushButton("引用行", this);
+    reference_ = new QPushButton("引用到草稿", this);
+    reference_->setObjectName("insertReviewReference");
+    reference_->setToolTip("引用当前行；在差异块标题上引用第一处新增行，没有对应行时仅引用文件。");
     export_ = new QPushButton("导出补丁", this);
     apply_ = new QPushButton("应用到项目", this);
     apply_->setProperty("primary", true);
@@ -175,8 +315,37 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     sessionLayout->addWidget(sessionSplit, 1);
     tabs_->addTab(session, "会话变更");
 
-    activity_ = reader("activityText", tabs_);
-    tabs_->addTab(activity_, "计划与工具");
+    auto *activityPage = new QWidget(tabs_);
+    auto *activityLayout = new QVBoxLayout(activityPage);
+    activityLayout->setContentsMargins(0, 8, 0, 0);
+    auto *activityHeader = new QHBoxLayout;
+    activityScope_ = new QLabel("本会话", activityPage);
+    activityScope_->setObjectName("activityScope");
+    activityAll_ = new QPushButton("查看整个会话", activityPage);
+    activityAll_->setObjectName("activityShowAll");
+    activityAll_->setProperty("ghost", true);
+    activityAll_->setProperty("small", true);
+    activityAll_->hide();
+    activityHeader->addWidget(activityScope_);
+    activityHeader->addStretch();
+    activityHeader->addWidget(activityAll_);
+    activityLayout->addLayout(activityHeader);
+    activity_ = new QTextBrowser(activityPage);
+    activity_->setObjectName("activityText");
+    activity_->setAccessibleName("会话计划与工具状态");
+    activity_->setOpenLinks(false);
+    activity_->setFocusPolicy(Qt::StrongFocus);
+    activity_->setPlaceholderText("会话开始后，这里会显示计划和工具状态。");
+    activity_->document()->setDocumentMargin(5);
+    activityLayout->addWidget(activity_, 1);
+    tabs_->addTab(activityPage, "计划与工具");
+    connect(activityAll_, &QPushButton::clicked, this, [this] {
+        showActivity(0);
+        focusActivity(); // The "show all" button hides itself.
+    });
+    auto *closeActivity = new QShortcut(QKeySequence(Qt::Key_Escape), activityPage);
+    closeActivity->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(closeActivity, &QShortcut::activated, this, &ReviewPanel::dismissed);
     layout->addWidget(tabs_, 1);
 
     connect(refreshButton, &QPushButton::clicked, this, &ReviewPanel::refresh);
@@ -210,12 +379,19 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
 void ReviewPanel::bind(const QString &id)
 {
     id_ = id;
+    activityTurn_ = 0;
+    renderedActivityTurn_ = 0;
+    activityRows_.clear();
+    activity_->clear();
+    activityDirty_ = true;
     review_ = {};
+    refreshing_ = false;
+    patchReady_ = false;
     ++refreshSequence_;
     ++fileSequence_;
     files_->clear();
-    patch_->clear();
-    patchPath_.clear();
+    patchPositions_.clear();
+    clearPatch();
     changes_->clear();
     sessionPaths_.clear();
     sessionDiff_->clear();
@@ -238,6 +414,10 @@ void ReviewPanel::refresh()
         return;
     const auto id = id_;
     const auto generation = ++refreshSequence_;
+    ++fileSequence_;
+    refreshing_ = true;
+    patchReady_ = false;
+    updateActions();
     try {
         const auto scope = controller_.scopeFor(id);
         const auto path = controller_.profileDirectory();
@@ -249,15 +429,19 @@ void ReviewPanel::refresh()
         }, [this, generation](const JobResult<Review> &result) {
             if (generation != refreshSequence_)
                 return;
-            ++fileSequence_;
+            refreshing_ = false;
             {
                 const QSignalBlocker block(files_);
                 files_->clear();
                 review_ = result.value.value_or(Review{});
                 for (const auto &change : std::as_const(review_.files)) {
-                    const auto kind = change.status == "??" || change.status.contains('A') ? QString("新增") :
-                                      change.status.contains('D') ? QString("删除") :
-                                      change.status.contains('U') ? QString("冲突") : QString("修改");
+                    const auto &status = change.status;
+                    // Unmerged index pairs take precedence over ordinary adds and deletes.
+                    const bool unmerged = status == "DD" || status == "AU" || status == "UD" ||
+                                          status == "UA" || status == "DU" || status == "AA" || status == "UU";
+                    const auto kind = unmerged ? QString("冲突") :
+                                      status == "??" || status.contains('A') ? QString("新增") :
+                                      status.contains('D') ? QString("删除") : QString("修改");
                     auto *item = new QListWidgetItem(kind + "  " + change.path, files_);
                     item->setData(Qt::UserRole, change.path);
                     item->setToolTip(change.path);
@@ -270,7 +454,11 @@ void ReviewPanel::refresh()
             filterWorkspace(true);
         });
     } catch (const Failure &error) {
+        refreshing_ = false;
+        rememberPatchPosition();
+        clearPatch();
         summary_->setText(error.text);
+        summary_->setToolTip(error.text);
     }
     updateActivity();
     updateActions();
@@ -284,8 +472,9 @@ void ReviewPanel::filterWorkspace(bool reload)
     const auto row = files_->currentRow();
     if (row < 0) {
         ++fileSequence_;
-        patchPath_.clear();
-        patch_->clear();
+        patchReady_ = false;
+        rememberPatchPosition();
+        clearPatch();
         patch_->setPlaceholderText(filter.text.trimmed().isEmpty() ? "没有可审阅的改动。" : "没有匹配的文件。");
     } else if (reload || patchPath_ != files_->item(row)->data(Qt::UserRole).toString()) {
         loadFile(row);
@@ -300,38 +489,81 @@ void ReviewPanel::filterSession()
     setSessionDiff();
 }
 
+void ReviewPanel::rememberPatchPosition()
+{
+    if (patchPath_.isEmpty() || patchFingerprint_.isEmpty())
+        return;
+    patchPositions_.insert(patchPath_, new PatchPosition{
+        patchFingerprint_, patch_->textCursor().position(),
+        patch_->verticalScrollBar()->value(), patch_->horizontalScrollBar()->value()
+    });
+}
+
+void ReviewPanel::clearPatch()
+{
+    patch_->clear();
+    patchPath_.clear();
+    patchFingerprint_.clear();
+}
+
 void ReviewPanel::loadFile(int row)
 {
-    if (row < 0 || row >= review_.files.size())
-        return;
-    const auto id = id_;
     const auto generation = ++fileSequence_;
+    patchReady_ = false;
+    updateActions();
+    if (row < 0 || row >= review_.files.size()) {
+        rememberPatchPosition();
+        clearPatch();
+        return;
+    }
+    const auto id = id_;
     const auto change = review_.files[row];
+    if (patchPath_ != change.path) {
+        rememberPatchPosition();
+        clearPatch();
+        patchPath_ = change.path;
+    }
+    patch_->setPlaceholderText("正在读取差异…");
+    if (refreshing_)
+        return;
     try {
         const auto scope = controller_.scopeFor(id);
         const auto path = controller_.profileDirectory();
         const auto isolated = controller_.thread(id)->isolated;
-        if (patchPath_ != change.path) {
-            patch_->clear();
-            patchPath_ = change.path;
-        }
-        patch_->setPlaceholderText("正在读取差异…");
         runJob(this, [scope, path, id, isolated, change] {
-            return readPatch(openScope(scope.root, path, id, isolated, false), change);
-        }, [this, generation](const JobResult<QString> &result) {
+            auto text = readPatch(openScope(scope.root, path, id, isolated, false), change);
+            auto fingerprint = QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256);
+            return LoadedPatch{std::move(text), std::move(fingerprint)};
+        }, [this, generation](const JobResult<LoadedPatch> &result) {
             if (generation != fileSequence_)
                 return;
-            if (result.value && !result.value->isEmpty()) {
-                if (patch_->toPlainText() != *result.value)
-                    patch_->setPlainText(*result.value);
+            patchReady_ = result.value && !result.value->text.isEmpty();
+            if (patchReady_) {
+                if (patchFingerprint_ != result.value->fingerprint) {
+                    const bool entering = patchFingerprint_.isEmpty();
+                    patchFingerprint_ = result.value->fingerprint;
+                    patch_->setPlainText(result.value->text);
+                    const auto *saved = entering ? patchPositions_.object(patchPath_) : nullptr;
+                    // A character offset and scroll position only belong to this exact patch.
+                    if (saved && saved->fingerprint == patchFingerprint_) {
+                        QTextCursor cursor(patch_->document());
+                        cursor.setPosition(qBound(0, saved->cursor, patch_->document()->characterCount() - 1));
+                        patch_->setTextCursor(cursor);
+                        patch_->verticalScrollBar()->setValue(saved->verticalScroll);
+                        patch_->horizontalScrollBar()->setValue(saved->horizontalScroll);
+                    }
+                }
             } else {
-                patch_->clear();
+                rememberPatchPosition();
+                clearPatch();
                 patch_->setPlaceholderText(result.value ? "没有可显示的文本差异。" : result.error);
             }
             updateActions();
         });
     } catch (const Failure &error) {
-        patch_->setPlainText(error.text);
+        rememberPatchPosition();
+        clearPatch();
+        patch_->setPlaceholderText(error.text);
     }
 }
 
@@ -357,27 +589,90 @@ void ReviewPanel::updateActivity()
     if (tabs_->currentIndex() != 2)
         return;
 
-    QStringList lines;
-    if (thread) {
-        for (const auto &entry : thread->plan) {
+    const auto appendTools = [](QList<ActivityRow> &rows, const QJsonArray &tools) {
+        for (const auto &entry : tools) {
             const auto item = entry.toObject();
-            const auto status = item.value("status").toString();
-            const auto symbol = status == "completed" ? QString("✓") : status == "in_progress" ? QString("→") : QString("·");
-            lines << symbol + "  " + item.value("content").toString();
+            const auto title = item.value("title").toString().simplified();
+            rows.append({title.isEmpty() ? QString("工具操作") : title, item.value("status").toString()});
         }
-        if (!lines.isEmpty())
-            lines << "";
+    };
+    const Message *focused = nullptr;
+    if (thread && activityTurn_ > 0) {
+        qsizetype turn = 0;
         for (const auto &message : thread->messages) {
-            for (const auto &entry : message.tools) {
-                const auto item = entry.toObject();
-                lines << item.value("title").toString() + " · " + item.value("status").toString();
+            if (message.role == "assistant" && ++turn == activityTurn_) {
+                if (!message.tools.isEmpty())
+                    focused = &message;
+                break;
             }
         }
     }
-    const auto next = lines.join('\n');
-    if (activity_->toPlainText() != next)
-        activity_->setPlainText(next);
-    activity_->setPlaceholderText("会话开始后，这里会显示计划和工具状态。");
+    if (!focused)
+        activityTurn_ = 0;
+    activityScope_->setText(focused ? QString("第 %1 轮 · 工具操作").arg(activityTurn_) : "本会话");
+    activityAll_->setVisible(focused != nullptr);
+    QList<ActivityRow> rows;
+    if (focused) {
+        appendTools(rows, focused->tools);
+    } else if (thread) {
+        if (!thread->plan.isEmpty())
+            rows.append({"会话计划", {}, true});
+        for (const auto &entry : thread->plan) {
+            const auto item = entry.toObject();
+            rows.append({item.value("content").toString().simplified(), item.value("status").toString()});
+        }
+        qsizetype turn = 0;
+        for (const auto &message : thread->messages) {
+            if (message.role != "assistant")
+                continue;
+            ++turn;
+            if (message.tools.isEmpty())
+                continue;
+            rows.append({QString("第 %1 轮 · 工具操作").arg(turn), {}, true});
+            appendTools(rows, message.tools);
+        }
+    }
+    const bool sameScope = renderedActivityTurn_ == activityTurn_;
+    if (sameScope && rows == activityRows_ && !activityDirty_)
+        return;
+    renderedActivityTurn_ = activityTurn_;
+    activityDirty_ = false;
+    activityRows_ = std::move(rows);
+    auto *scroll = activity_->verticalScrollBar();
+    const auto previous = sameScope ? scroll->value() : 0;
+    const auto c = colors();
+    activity_->clear();
+    QTextCursor cursor(activity_->document());
+    bool first = true;
+    for (const auto &row : activityRows_) {
+        QTextBlockFormat block;
+        block.setTopMargin(row.heading && !first ? 13 : 2);
+        block.setBottomMargin(row.heading ? 7 : 5);
+        block.setLeftMargin(row.heading ? 0 : 7);
+        if (!first)
+            cursor.insertBlock(block);
+        else
+            cursor.setBlockFormat(block);
+        first = false;
+        QTextCharFormat label;
+        label.setForeground(row.heading ? c.muted : c.text);
+        label.setFontWeight(row.heading ? QFont::DemiBold : QFont::Normal);
+        if (!row.heading) {
+            const auto state = row.state;
+            const auto status = state == "completed" ? QString("完成") : state == "in_progress" ? QString("执行中") :
+                                state == "failed" ? QString("失败") : state == "pending" ? QString("等待") : state.simplified();
+            if (!status.isEmpty()) {
+                QTextCharFormat marker;
+                marker.setFontWeight(QFont::DemiBold);
+                marker.setForeground(state == "failed" ? c.removed : state == "in_progress" ? c.accent : c.muted);
+                cursor.insertText(status, marker);
+                cursor.insertText("  ·  ", label);
+            }
+        }
+        // ACP-provided labels must remain selectable literal text, never rich markup.
+        cursor.insertText(row.text, label);
+    }
+    scroll->setValue(previous);
 }
 
 void ReviewPanel::setSessionDiff()
@@ -401,7 +696,7 @@ void ReviewPanel::updateActions()
     const auto *thread = controller_.thread(id_);
     const bool isolated = thread && thread->isolated;
     const bool idle = thread && !controller_.runtime(id_).busy() && !controller_.applying() && !exporting_;
-    reference_->setEnabled(files_->currentRow() >= 0 && !patch_->toPlainText().isEmpty());
+    reference_->setEnabled(!refreshing_ && patchReady_ && files_->currentRow() >= 0);
     export_->setVisible(isolated);
     apply_->setVisible(isolated);
     reveal_->setVisible(isolated);
@@ -412,39 +707,32 @@ void ReviewPanel::updateActions()
 void ReviewPanel::updateTheme()
 {
     highlighter_->rehighlight();
+    activityDirty_ = true;
+    if (tabs_->currentIndex() == 2)
+        updateActivity();
 }
 
-void ReviewPanel::showActivity()
+void ReviewPanel::showActivity(qsizetype turn)
 {
-    tabs_->setCurrentIndex(2);
+    activityTurn_ = turn;
+    if (tabs_->currentIndex() != 2)
+        tabs_->setCurrentIndex(2);
+    else
+        updateActivity();
+}
+
+void ReviewPanel::focusActivity()
+{
+    activity_->setFocus(Qt::OtherFocusReason);
 }
 
 void ReviewPanel::findReference()
 {
     const auto row = files_->currentRow();
-    if (row < 0 || row >= review_.files.size())
+    if (refreshing_ || !patchReady_ || row < 0 || row >= review_.files.size() ||
+        review_.files[row].path != patchPath_)
         return;
-    static const QRegularExpression hunk(R"(^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@)");
-    int line = 0;
-    const auto target = patch_->textCursor().block();
-    for (auto block = patch_->document()->firstBlock(); block.isValid(); block = block.next()) {
-        const auto text = block.text();
-        const auto match = hunk.match(text);
-        if (match.hasMatch()) {
-            line = match.captured(1).toInt();
-        } else if (block == target) {
-            if (!text.startsWith('+') && !text.startsWith(' '))
-                line = 0;
-            break;
-        } else if (line > 0 && (text.startsWith(' ') || text.startsWith('+'))) {
-            ++line;
-        }
-        if (block == target) {
-            line = 0;
-            break;
-        }
-    }
-    emit reference(review_.files[row].path, line);
+    emit reference(review_.files[row].path, referenceLine(patch_->textCursor().block()));
 }
 
 void ReviewPanel::withScope(const std::function<void(const Scope &)> &ready)

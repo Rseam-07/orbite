@@ -25,6 +25,10 @@ struct Message {
     QString text;
     QStringList attachments;
     QJsonArray tools;
+    QString attachmentBatch;
+    int skippedAttachmentEntries = 0;
+    int embeddedAttachmentImages = 0;
+    int linkedAttachmentImages = 0;
 };
 
 struct Thread {
@@ -57,6 +61,7 @@ public:
     QMap<QString, Thread> threads();
     void save(const Project &project);
     void save(const Thread &thread);
+    void saveImportedThreads(const QList<Thread> &threads);
     QString setting(const QString &key);
     void setSetting(const QString &key, const QString &value);
     int importOrbit07(const QByteArray &json);
