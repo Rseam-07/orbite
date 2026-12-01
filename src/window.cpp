@@ -3985,9 +3985,13 @@ void Window::showExtension()
         text->setObjectName("computerUseDiagnosticText");
         auto *probe = button("检测本机", dialog, true);
         probe->setObjectName("computerUseProbe");
+        probe->setToolTip("只读取驱动状态，不会打开系统授权流程。");
         auto *grant = button("打开授权流程", dialog);
+        grant->setObjectName("computerUseAuthorize");
         auto *test = button("运行官方自测", dialog);
+        test->setObjectName("computerUseSelfTest");
         auto *docs = button("安装说明", dialog);
+        docs->setObjectName("computerUseDocs");
         row->addWidget(probe);
 #ifdef Q_OS_MACOS
         row->addWidget(grant);
@@ -3998,6 +4002,21 @@ void Window::showExtension()
 #endif
         row->addWidget(docs);
         layout->addLayout(row);
+        auto *busyNotice = label({}, "computerUseBusyNotice", dialog);
+        busyNotice->setWordWrap(true);
+        layout->addWidget(busyNotice);
+        const auto refreshControls = [this, probe, grant, test, busyNotice] {
+            const bool available = controller_.driverCheckAllowed();
+            for (auto *operation : {probe, grant, test})
+                operation->setEnabled(available);
+            busyNotice->setText(available ? QString() :
+                controller_.driverTesting() ? QString("正在执行驱动操作。完成后可再次检测。") :
+                                              QString("某个会话正在使用桌面驱动。请等这一轮结束再检测。"));
+            busyNotice->setVisible(!available);
+        };
+        connect(&controller_, &Controller::driverTestingChanged, dialog, refreshControls);
+        connect(&controller_, &Controller::threadChanged, dialog, refreshControls);
+        refreshControls();
         const auto targetId = current_;
         const auto targetView = sessionViewSerial_;
         auto *composeContext = label({}, "computerUseComposeContext", dialog);
@@ -4047,10 +4066,8 @@ void Window::showExtension()
             input_->setFocus();
         });
         const auto allow = [this, text]() {
-            if (!controller_.driverCheckAllowed()) {
-                text->setPlainText("Computer Use 正由其他会话或诊断操作使用。");
+            if (!controller_.driverCheckAllowed())
                 return QString();
-            }
             const auto driver = controller_.driver();
             if (driver.isEmpty()) {
                 text->setPlainText("找不到 cua-driver。请安装驱动或在设置中指定路径。");

@@ -2964,15 +2964,27 @@ private slots:
         auto *probe = old->findChild<QPushButton *>("computerUseProbe");
         auto *compose = old->findChild<QPushButton *>("computerUseComposeReadOnly");
         auto *output = old->findChild<QPlainTextEdit *>("computerUseDiagnosticText");
-        QVERIFY(context && probe && compose && output);
+        auto *busy = old->findChild<QLabel *>("computerUseBusyNotice");
+        auto *grant = old->findChild<QPushButton *>("computerUseAuthorize");
+        auto *test = old->findChild<QPushButton *>("computerUseSelfTest");
+        auto *docs = old->findChild<QPushButton *>("computerUseDocs");
+        QVERIFY(context && probe && compose && output && busy && grant && test && docs);
+        QVERIFY(probe->isEnabled() && !busy->isVisible());
         QVERIFY(context->text().contains("Alpha diagnostic target"));
         QVERIFY(!compose->isEnabled());
 
         probe->click();
         QVERIFY(!controller.driverCheckAllowed());
+        QVERIFY(!probe->isEnabled() && !grant->isEnabled() && !test->isEnabled());
+        QVERIFY(busy->isVisible() && busy->text().contains("正在执行"));
+        QVERIFY(docs->isEnabled());
+        const auto pending = output->toPlainText();
+        probe->click();
+        QCOMPARE(output->toPlainText(), pending);
         window.openPath(b);
         QCOMPARE(window.currentId(), idB);
         QTRY_VERIFY_WITH_TIMEOUT(output->toPlainText().contains("可从会话发起"), 6000);
+        QVERIFY(probe->isEnabled() && !busy->isVisible());
         QVERIFY(context->text().contains("请在目标会话中重新打开"));
         QVERIFY(!compose->isEnabled());
         compose->click();

@@ -88,11 +88,19 @@ public:
     Scope scopeFor(const QString &id, bool requireIdle = false);
     void deliver(const QString &id, const Patch &patch);
     bool driverCheckAllowed() const;
-    void setDriverTesting(bool active) { driverTesting_ = active; }
+    bool driverTesting() const { return driverTesting_; }
+    void setDriverTesting(bool active)
+    {
+        if (driverTesting_ == active)
+            return;
+        driverTesting_ = active;
+        emit driverTestingChanged();
+    }
 
 signals:
     void navigationChanged();
     void driverConfigurationChanged();
+    void driverTestingChanged();
     void threadChanged(const QString &id);
     void transcriptChanged(const QString &id);
     void autosaveStateChanged(const QString &id);
