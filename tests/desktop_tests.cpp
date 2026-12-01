@@ -3550,6 +3550,8 @@ private slots:
         Profile profile(root + "/profile");
         Controller controller(profile);
         const auto capture = qEnvironmentVariable("ORBITE_ATTACHMENT_DROP_SCREENSHOT");
+        if (!capture.isEmpty())
+            controller.setSetting("reduceMotion", "true");
         applyTheme(capture.isEmpty() ? QString("light") : qEnvironmentVariable("ORBITE_PREVIEW_THEME", "light"));
         Window window(controller);
         if (!capture.isEmpty())
@@ -3596,7 +3598,10 @@ private slots:
             QCOMPARE(dropHint->text(), "松开添加附件，不会发送");
             QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
             if (!capture.isEmpty() && !captured) {
-                QApplication::processEvents();
+                auto *flip = window.findChild<QWidget *>("pageFlip");
+                QTRY_VERIFY(dropHint->isVisible() && (!flip || !flip->isVisible()));
+                QTest::qWait(40);
+                QVERIFY(dropHint->isVisible() && (!flip || !flip->isVisible()));
                 QVERIFY(window.grab().save(capture));
                 captured = true;
             }
