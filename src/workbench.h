@@ -38,6 +38,7 @@ public:
 
 signals:
     void openProject();
+    void newSessionRequested(const QString &project);
     void projectFolderDropped(const QString &path);
     void projectSelected(const QString &id);
     void threadSelected(const QString &id);
@@ -55,9 +56,11 @@ private:
 
     Controller &controller_;
     bool firstRun_ = false;
+    QString scopedProject_;
     QGridLayout *heading_ = nullptr;
     QLabel *headingTitle_ = nullptr;
     QLabel *headingDescription_ = nullptr;
+    QLabel *headingPath_ = nullptr;
     QLabel *projectDropHint_ = nullptr;
     QPushButton *openProject_ = nullptr;
     QFrame *pinnedTable_ = nullptr;

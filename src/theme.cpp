@@ -206,6 +206,7 @@ void applyTheme(const QString &choice)
         #homeMuted, #sessionWorkspaceContext, #composerFootnote { font-size: 12px; color: @muted@; }
         #composerDropFeedback { color: @accent@; font-size: 11px; font-weight: 650; }
         #homePath { font-size: 11px; color: @muted@; }
+        #workbenchProjectPath { font-size: 12px; color: @muted@; }
         #homeTable { background: transparent; border: 0; }
         #workbenchDropHint {
             color: @muted@;

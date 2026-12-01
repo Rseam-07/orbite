@@ -208,7 +208,11 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     heading_ = new QGridLayout;
     heading_->setHorizontalSpacing(10);
     heading_->setVerticalSpacing(9);
-    headingTitle_ = label("工作台", "homeTitle", content);
+    headingTitle_ = label("工作台", "homeTitle", content, true);
+    headingPath_ = label({}, "homePath", content, true);
+    headingPath_->setObjectName("workbenchProjectPath");
+    headingPath_->setProperty("projectPath", true);
+    headingPath_->hide();
     headingDescription_ = label("一个本地目录，收纳这个项目的会话和文件。", "workbenchOpeningDescription", content);
     headingDescription_->setWordWrap(true);
     headingDescription_->hide();
@@ -217,11 +221,17 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     openProject_->setCursor(Qt::PointingHandCursor);
     openProject_->setFocusPolicy(Qt::StrongFocus);
     openProject_->setProperty("primary", true);
-    connect(openProject_, &QPushButton::clicked, this, &Workbench::openProject);
+    connect(openProject_, &QPushButton::clicked, this, [this] {
+        if (scopedProject_.isEmpty())
+            emit openProject();
+        else
+            emit newSessionRequested(scopedProject_);
+    });
     projectDropHint_ = label("拖入文件夹以打开项目", "workbenchDropHint", content);
     heading_->addWidget(headingTitle_, 0, 0);
     heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
     heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    heading_->addWidget(headingPath_, 1, 0, 1, 3);
     heading_->setColumnStretch(0, 1);
     layout->addLayout(heading_);
     layout->addSpacing(8);
@@ -274,6 +284,7 @@ void Workbench::setProjectDropActive(bool active)
     if (projectDropHint_->property("activeDrop").toBool() == active)
         return;
     projectDropHint_->setProperty("activeDrop", active);
+    projectDropHint_->setVisible(active || scopedProject_.isEmpty());
     projectDropHint_->style()->unpolish(projectDropHint_);
     projectDropHint_->style()->polish(projectDropHint_);
     projectDropHint_->update();
@@ -327,10 +338,10 @@ void Workbench::setFirstRun(bool firstRun)
         return;
     firstRun_ = firstRun;
     for (auto *item : {static_cast<QWidget *>(headingTitle_), static_cast<QWidget *>(headingDescription_),
-                       static_cast<QWidget *>(openProject_), static_cast<QWidget *>(projectDropHint_)})
+                       static_cast<QWidget *>(openProject_), static_cast<QWidget *>(projectDropHint_),
+                       static_cast<QWidget *>(headingPath_)})
         heading_->removeWidget(item);
 
-    headingTitle_->setText(firstRun ? "从项目开始" : "工作台");
     headingDescription_->setVisible(firstRun);
     heading_->setContentsMargins(0, firstRun ? 36 : 0, 0, 0);
     heading_->setColumnStretch(0, firstRun ? 0 : 1);
@@ -346,6 +357,7 @@ void Workbench::setFirstRun(bool firstRun)
         heading_->addWidget(headingTitle_, 0, 0);
         heading_->addWidget(projectDropHint_, 0, 1, Qt::AlignVCenter);
         heading_->addWidget(openProject_, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+        heading_->addWidget(headingPath_, 1, 0, 1, 3);
     }
 }
 
@@ -376,6 +388,17 @@ void Workbench::rebuild(const QString &project)
     std::sort(threads.begin(), threads.end(), [](const auto *a, const auto *b) { return a->updated > b->updated; });
 
     setFirstRun(ordered.isEmpty());
+    const auto currentProject = controller_.projects().value(project);
+    scopedProject_ = currentProject.root.isEmpty() ? QString() : project;
+    const bool scoped = !scopedProject_.isEmpty();
+    headingTitle_->setText(scoped ? projectName(currentProject) : (firstRun_ ? "从项目开始" : "工作台"));
+    headingPath_->setText(scoped ? displayPath(currentProject.root) : QString());
+    headingPath_->setAccessibleName(scoped ? currentProject.root : QString());
+    headingPath_->setVisible(scoped);
+    projectDropHint_->setVisible(!scoped || projectDropHint_->property("activeDrop").toBool());
+    openProject_->setText(scoped ? "新建会话" : "打开项目");
+    openProject_->setAccessibleDescription(scoped ? "在当前项目里新建会话" : QString());
+
     const bool showProjects = project.isEmpty() && !ordered.isEmpty();
     projectTitle_->setVisible(showProjects);
     projectTable_->setVisible(showProjects);
@@ -426,7 +449,7 @@ void Workbench::rebuild(const QString &project)
                                        [](const auto *thread) { return thread->pinned; });
     pinnedTitle_->setVisible(hasPinned);
     pinnedTable_->setVisible(hasPinned);
-    recentTitle_->setText(project.isEmpty() ? "最近会话" : projectName(controller_.projects().value(project)) + " 的最近会话");
+    recentTitle_->setText("最近会话");
     // Do not let a newer conversation push an unresolved issue out of sight.
     // A pinned conversation is already easy to find and only appears once.
     QHash<QString, SessionRowStatus> statuses;
@@ -447,7 +470,7 @@ void Workbench::rebuild(const QString &project)
     recentTitle_->setVisible(showRecent);
     recentTable_->setVisible(showRecent);
     if (threads.isEmpty() && showRecent) {
-        auto *empty = label("此项目还没有会话。可以从上方新建。", "homeMuted", recentTable_);
+        auto *empty = label("此项目还没有会话。", "homeMuted", recentTable_);
         empty->setContentsMargins(12, 15, 12, 15);
         recent_->addWidget(empty);
     }

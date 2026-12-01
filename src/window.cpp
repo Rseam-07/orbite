@@ -1580,6 +1580,10 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connect(sideNew, &QPushButton::clicked, this, &Window::createSession);
     connect(newButton_, &QPushButton::clicked, this, &Window::createSession);
     connect(home_, &Workbench::openProject, this, &Window::chooseProject);
+    connect(home_, &Workbench::newSessionRequested, this, [this](const QString &id) {
+        if (!id.isEmpty() && id == project_ && current_.isEmpty())
+            createSession();
+    });
     connect(home_, &Workbench::projectFolderDropped, this, &Window::openPath);
     connect(home_, &Workbench::threadSelected, this, [this](const QString &id) {
         selectThread(id);

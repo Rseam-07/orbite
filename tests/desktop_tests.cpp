@@ -891,6 +891,68 @@ private slots:
         QCOMPARE(profile.threads().value("kept").draft.text, "This draft is private");
     }
 
+    void projectWorkbenchCreatesAnEmptySessionInTheSelectedFolder()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto one = root + "/测试甲/Orbite";
+        const auto two = root + "/测试乙/Orbite";
+        QVERIFY(QDir().mkpath(one) && QDir().mkpath(two));
+        Profile profile(root + "/profile");
+        profile.save(Project{"one", one});
+        profile.save(Project{"two", two});
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        const auto preview = qEnvironmentVariable("ORBITE_PROJECT_WORKBENCH_SCREENSHOT");
+        if (!preview.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
+        Window window(controller);
+        window.resize(850, 630);
+        window.show();
+        QApplication::setActiveWindow(&window);
+        auto *workbench = window.findChild<Workbench *>();
+        QVERIFY(workbench);
+        auto *heading = workbench->findChild<QLabel *>("homeTitle");
+        auto *path = workbench->findChild<QLabel *>("workbenchProjectPath");
+        auto *primary = workbench->findChild<QPushButton *>("workbenchOpenProject");
+        auto *home = window.findChild<QPushButton *>("workbenchButton");
+        QVERIFY(heading && path && primary && home);
+        QCOMPARE(primary->text(), "打开项目");
+        QVERIFY(!path->isVisible());
+        const auto projectButton = [&](const QString &id) -> QPushButton * {
+            for (auto *button : workbench->findChildren<QPushButton *>()) {
+                if (button->isVisible() && button->property("workbenchProjectId").toString() == id)
+                    return button;
+            }
+            return nullptr;
+        };
+        auto *target = projectButton("two");
+        QVERIFY(target);
+        target->click();
+        QTRY_VERIFY(path->isVisible());
+        QCOMPARE(heading->text(), "Orbite");
+        QCOMPARE(path->accessibleName(), two);
+        QCOMPARE(primary->text(), "新建会话");
+        QVERIFY(window.currentId().isEmpty());
+        QVERIFY(controller.threads().isEmpty());
+        if (!preview.isEmpty())
+            QVERIFY(window.grab().save(preview));
+        primary->setFocus();
+        QTest::keyClick(primary, Qt::Key_Space);
+        QTRY_VERIFY(!window.currentId().isEmpty());
+        const auto *session = controller.thread(window.currentId());
+        QVERIFY(session);
+        QCOMPARE(session->project, "two");
+        QVERIFY(session->messages.isEmpty());
+        QVERIFY(!controller.runtime(session->id).client);
+        QCOMPARE(controller.threads().size(), 1);
+        home->click();
+        QTRY_VERIFY(workbench->isVisible() && !path->isVisible());
+        QCOMPARE(primary->text(), "打开项目");
+        QCOMPARE(heading->text(), "工作台");
+    }
+
     void migratedSessionCanConfirmOnlyItsOriginalDirectoryWithoutConnecting()
     {
         QTemporaryDir temp;
