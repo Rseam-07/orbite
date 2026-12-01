@@ -80,6 +80,7 @@ private:
     void showSettings();
     void showExtension();
     void showRemote(const QString &project, const QList<RemoteThread> &rows);
+    void showTerminalLogin(const QString &command, const QString &historyProject = {});
     void importLegacy();
     void applyAppearance(const QString &choice);
     void displayReview(bool open);

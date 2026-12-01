@@ -95,6 +95,7 @@ signals:
     void statusMessage(const QString &message);
     void remoteSessions(const QString &project, const QList<RemoteThread> &sessions);
     void remoteAuthentication(bool available);
+    void remoteTerminalLogin(const QString &projectId, const QString &command);
     void remoteFailed(const QString &message);
 
 private:

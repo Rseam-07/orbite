@@ -975,11 +975,18 @@ void Controller::listRemote(const QString &projectId)
         };
         connect(client, &AcpClient::connectionError, this, failed);
         connect(client, &AcpClient::disconnected, this, failed);
-        connect(client, &AcpClient::needsAuthentication, this, [this, failed](bool available) {
-            if (available)
+        connect(client, &AcpClient::needsAuthentication, this, [this, failed, dispose, program, projectId](bool available) {
+            if (available) {
                 emit remoteAuthentication(true);
-            else
-                failed("请先在终端运行 agy acp --login 完成登录。");
+                return;
+            }
+            const auto command = terminalLoginCommand(program);
+            if (command.isEmpty()) {
+                failed("此 CLI 需要在终端登录，但其路径含不可显示字符。请在设置中选择常规路径。");
+                return;
+            }
+            dispose();
+            emit remoteTerminalLogin(projectId, command);
         });
         client->listSessions();
     } catch (const Failure &error) {

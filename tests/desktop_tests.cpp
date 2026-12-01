@@ -1013,6 +1013,90 @@ private slots:
         QCOMPARE(navigation.size(), 1);
     }
 
+    void terminalHistoryLoginUsesTheConfiguredExecutableAndOriginalProject()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto a = root + "/first/history-terminal-login";
+        const auto b = root + "/second/history-terminal-login";
+        QVERIFY(QDir().mkpath(a) && QDir().mkpath(b));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+        auto program = root + "/Test CLI's path";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+        program += ".exe";
+#endif
+        QVERIFY(QFile::copy(fixture, program));
+        Profile profile(root + "/profile");
+        profile.setSetting("reduceMotion", "true");
+        profile.setSetting("agy", program);
+        Controller controller(profile);
+        QCOMPARE(QFileInfo(controller.executable()).canonicalFilePath(), QFileInfo(program).canonicalFilePath());
+        QStringList copied;
+        Window window(controller, [&](const QString &text) { copied << text; });
+        window.show();
+        window.openPath(a);
+        const auto idA = window.currentId();
+        auto *load = window.findChild<QAction *>("importAntigravitySessions");
+        QVERIFY(load);
+        QSignalSpy listed(&controller, &Controller::remoteSessions);
+        const auto expect =
+#ifdef Q_OS_WIN
+            QString("& '%1\\Test CLI''s path.exe' acp --login").arg(QDir::toNativeSeparators(root));
+#else
+            QString("'%1/Test CLI'\\''s path' acp --login").arg(root);
+#endif
+        bool instructed = false;
+        bool examined = false;
+        QTimer poll;
+        connect(&poll, &QTimer::timeout, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("terminalLoginDialog");
+            if (dialog && dialog->isVisible()) {
+                const auto rejectIfOpen = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+                auto *cmd = dialog->findChild<QPlainTextEdit *>("terminalLoginCommand");
+                auto *copy = dialog->findChild<QPushButton *>("copyTerminalLogin");
+                auto *retry = dialog->findChild<QPushButton *>("retryTerminalHistory");
+                auto *path = dialog->findChild<QLabel *>("terminalLoginHistoryPath");
+                QVERIFY(cmd && copy && retry && path && cmd->isReadOnly());
+                QCOMPARE(path->text(), QDir::toNativeSeparators(a));
+                QCOMPARE(cmd->toPlainText(), expect);
+                copy->click();
+                QCOMPARE(copied, QStringList{expect});
+                QVERIFY(listed.isEmpty());
+                QFile marker(a + "/fixture-signed-in");
+                QVERIFY(marker.open(QIODevice::WriteOnly));
+                marker.close();
+                instructed = true;
+                retry->click();
+                return;
+            }
+            auto *picker = window.findChild<QDialog *>("remoteImportDialog");
+            if (!picker || !picker->isVisible())
+                return;
+            const auto rejectIfOpen = qScopeGuard([&] { if (picker->isVisible()) picker->reject(); });
+            auto *path = picker->findChild<QLabel *>("remoteImportPath");
+            auto *list = picker->findChild<QListWidget *>("remoteImportSessions");
+            QVERIFY(path && list);
+            QCOMPARE(path->text(), QDir::toNativeSeparators(a));
+            QVERIFY(list->selectedItems().isEmpty());
+            QCOMPARE(list->count(), 2);
+            examined = true;
+        });
+        poll.start(15);
+        load->trigger();
+        window.openPath(b);
+        const auto idB = window.currentId();
+        QVERIFY(idA != idB);
+        controller.setDraft(idB, {"unsent in the other project", {}});
+        QTRY_VERIFY_WITH_TIMEOUT(instructed && examined, 6500);
+        QCOMPARE(window.currentId(), idB);
+        QCOMPARE(controller.thread(idB)->draft.text, "unsent in the other project");
+        QCOMPARE(controller.threads().size(), 2);
+        QVERIFY(controller.thread(idA)->messages.isEmpty());
+        QVERIFY(controller.thread(idB)->messages.isEmpty());
+    }
+
     void remoteImportRemembersTheRequestingProjectAcrossNavigation()
     {
         QTemporaryDir temp;
