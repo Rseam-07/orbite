@@ -1953,13 +1953,9 @@ void Window::switchSession()
         if (id == current_)
             states.append("当前");
         if (thread) {
-            const auto active = sessionRowStatus(*thread, controller_.runtime(id)).text;
-            if (!active.isEmpty())
-                states.append(active);
-            else if (!thread->queued.empty())
-                states.append("有待发消息");
-            else if (!thread->draft.empty())
-                states.append("有草稿");
+            const auto status = sessionNavigationStatus(*thread, controller_.runtime(id)).text;
+            if (!status.isEmpty())
+                states.append(status);
         }
         const auto status = states.join(" · ");
         row->setText(2, status);

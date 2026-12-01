@@ -20,6 +20,7 @@ struct SessionRowStatus {
 };
 
 SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run);
+SessionRowStatus sessionNavigationStatus(const Thread &thread, const Runtime &run);
 
 class ElidedLabel : public QLabel {
 public:

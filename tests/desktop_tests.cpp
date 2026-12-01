@@ -765,7 +765,7 @@ private slots:
         QCOMPARE(attention.first()->property("workbenchThreadId").toString(), QString("Interrupted"));
         rows.append(attention);
         const QHash<QString, QString> expected{
-            {"Interrupted", "已中断"}, {"Queued", "有排队消息"}, {"Draft", "有草稿"}, {"Idle", "1月2日"}
+            {"Interrupted", "已中断"}, {"Queued", "队列已暂停"}, {"Draft", "有草稿"}, {"Idle", "1月2日"}
         };
         for (auto *row : rows) {
             const auto *title = row->findChild<QLabel *>("homeRecentName");
@@ -1820,13 +1820,18 @@ private slots:
             controller.setDraft(runner, {"leave queued", {}});
             controller.queueDraft(runner);
             controller.stop(runner);
-            QTRY_COMPARE_WITH_TIMEOUT(row->text(2), "有待发消息", 5000);
+            QTRY_COMPARE_WITH_TIMEOUT(row->text(2), "队列已暂停", 5000);
             QCOMPARE(results->currentItem(), row);
             QCOMPARE(query->text(), "alpha 后台");
             QCOMPARE(window.currentId(), beta);
-            QTest::keyClick(query, Qt::Key_Escape);
+            QTest::keyClick(query, Qt::Key_Return);
         });
+        QCOMPARE(window.currentId(), runner);
+        QCOMPARE(controller.runtime(runner).phase, Phase::Ready);
         QCOMPARE(controller.thread(runner)->queued.text, "leave queued");
+        auto *queueState = window.findChild<QLabel *>("queueState");
+        QVERIFY(queueState && queueState->isVisible());
+        QCOMPARE(queueState->text(), "已暂停");
 
         nextDialog([](QLineEdit *query, QTreeWidget *results) {
             query->setText("ALPHA 设计");
@@ -3241,6 +3246,24 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.text, "different fixture draft");
         QCOMPARE(profile.threads().value(id).queued.text, queued);
         QCOMPARE(profile.threads().value(id).draft.text, "different fixture draft");
+        {
+            // Merely reopening the profile or building navigation must not
+            // rearm the persisted queue or expose either draft's contents.
+            Profile reopened(root + "/profile");
+            Controller cold(reopened, fixture);
+            Workbench workbench(cold, nullptr);
+            workbench.rebuild();
+            const auto rows = workbench.findChildren<QPushButton *>("workbenchRecentRow");
+            QCOMPARE(rows.size(), 1);
+            QCOMPARE(rows.first()->property("workbenchThreadId").toString(), id);
+            QVERIFY(rows.first()->accessibleName().contains("队列已暂停"));
+            QVERIFY(!rows.first()->toolTip().contains(queued));
+            QVERIFY(!rows.first()->toolTip().contains("different fixture draft"));
+            QVERIFY(!cold.runtime(id).client);
+            QVERIFY(!cold.runtime(id).autoRunQueued);
+            QCOMPARE(cold.thread(id)->queued.text, queued);
+            QCOMPARE(cold.thread(id)->draft.text, "different fixture draft");
+        }
         controller.setDraft(id, {});
         restore->click();
         QCOMPARE(profile.threads().value(id).draft.text, queued);

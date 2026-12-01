@@ -144,6 +144,18 @@ SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
     return {};
 }
 
+SessionRowStatus sessionNavigationStatus(const Thread &thread, const Runtime &run)
+{
+    const auto active = sessionRowStatus(thread, run);
+    if (!active.text.isEmpty())
+        return active;
+    if (!thread.queued.empty())
+        return {run.autoRunQueued ? "有排队消息" : "队列已暂停", {}};
+    if (!thread.draft.empty())
+        return {"有草稿", {}};
+    return {};
+}
+
 ElidedLabel::ElidedLabel(const QString &text, QWidget *parent)
     : QLabel(text, parent)
 {
@@ -418,7 +430,7 @@ void Workbench::rebuild(const QString &project)
     bool hasAttention = false;
     bool hasRecent = false;
     for (const auto *thread : threads) {
-        const auto status = sessionRowStatus(*thread, controller_.runtime(thread->id));
+        const auto status = sessionNavigationStatus(*thread, controller_.runtime(thread->id));
         statuses.insert(thread->id, status);
         if (!thread->pinned) {
             const bool actionable = needsAttention(status);
@@ -447,13 +459,7 @@ void Workbench::rebuild(const QString &project)
         }
         auto *table = thread->pinned ? pinnedTable_ : (actionable ? attentionTable_ : recentTable_);
         auto *section = thread->pinned ? pinned_ : (actionable ? attention_ : recent_);
-        auto state = status.text;
-        if (state.isEmpty()) {
-            if (!thread->queued.empty())
-                state = "有排队消息";
-            else if (!thread->draft.empty())
-                state = "有草稿";
-        }
+        const auto &state = status.text;
         const auto time = recentTime(thread->updated);
         const auto updated = thread->updated.isValid()
             ? QString("最近更新：") + thread->updated.toLocalTime().toString("yyyy年M月d日 HH:mm") : QString();
