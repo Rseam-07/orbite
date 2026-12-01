@@ -1392,11 +1392,29 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     workLayout->addWidget(composer_);
     auto *composerFeedback = new QStackedWidget(lane);
     composerFeedback->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    composerHint_ = label({}, "composerFootnote", composerFeedback);
+    auto *composerStatus = new QWidget(composerFeedback);
+    auto *composerStatusRow = new QHBoxLayout(composerStatus);
+    composerStatusRow->setContentsMargins(0, 0, 0, 0);
+    composerStatusRow->setSpacing(6);
+    composerHint_ = label({}, "composerFootnote", composerStatus);
     composerHint_->setAlignment(Qt::AlignCenter);
+    composerStatusRow->addWidget(composerHint_);
+    retryAutosave_ = button("重试保存", composerStatus);
+    retryAutosave_->setObjectName("retryAutosave");
+    retryAutosave_->setProperty("small", true);
+    retryAutosave_->setProperty("ghost", true);
+    retryAutosave_->setToolTip("只保存当前会话的本地内容，不发送消息");
+    retryAutosave_->setAccessibleDescription(retryAutosave_->toolTip());
+    retryAutosave_->hide();
+    composerStatusRow->addWidget(retryAutosave_);
+    connect(retryAutosave_, &QPushButton::clicked, this, [this] {
+        const bool restoreFocus = retryAutosave_->hasFocus();
+        if (controller_.retryAutosave(current_) && restoreFocus && input_->isEnabled())
+            input_->setFocus(Qt::OtherFocusReason);
+    });
     auto *dropHint = label("松开添加附件，不会发送", "composerDropFeedback", composerFeedback);
     dropHint->setAlignment(Qt::AlignCenter);
-    composerFeedback->addWidget(composerHint_);
+    composerFeedback->addWidget(composerStatus);
     composerFeedback->addWidget(dropHint);
     composerFrame->dropFeedback = [feedback = QPointer<QStackedWidget>(composerFeedback)](bool active) {
         if (feedback)
@@ -2450,9 +2468,10 @@ void Window::syncThread()
         else if (running && !thread->draft.empty() && !thread->queued.empty())
             hint = "已有下一轮消息，当前草稿未发送";
     }
-    const auto footer = !thread->archived && controller_.autosaveFailed(current_) ?
-                            QString("草稿尚未保存，检查磁盘后继续编辑可重试") : hint;
+    const bool saveFailed = !thread->archived && controller_.autosaveFailed(current_);
+    const auto footer = saveFailed ? QString("会话尚未保存") : hint;
     composerHint_->setText(footer);
+    retryAutosave_->setVisible(saveFailed);
     send_->setToolTip(canSend ? hint : QString());
     send_->setAccessibleDescription(canSend ? hint : QString());
     input_->setAccessibleDescription(footer);

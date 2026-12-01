@@ -181,6 +181,7 @@ private:
     QPushButton *add_ = nullptr;
     QPushButton *send_ = nullptr;
     QLabel *composerHint_ = nullptr;
+    QPushButton *retryAutosave_ = nullptr;
     QString submitKeyLabel_;
     QPushButton *stop_ = nullptr;
     QPushButton *queue_ = nullptr;

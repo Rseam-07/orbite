@@ -68,6 +68,7 @@ public:
     void queueDraft(const QString &id);
     void restoreQueue(const QString &id);
     bool flush();
+    bool retryAutosave(const QString &id);
     bool autosaveFailed(const QString &id) const { return failedAutosaves_.contains(id); }
 
     void connectThread(const QString &id);

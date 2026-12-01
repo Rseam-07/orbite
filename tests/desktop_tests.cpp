@@ -3352,7 +3352,9 @@ private slots:
         window.openPath(workspace);
         const auto id = window.currentId();
         auto *hint = window.findChild<QLabel *>("composerFootnote");
-        QVERIFY(hint);
+        auto *retry = window.findChild<QPushButton *>("retryAutosave");
+        QVERIFY(hint && retry);
+        QVERIFY(!retry->isVisible());
         QVERIFY(!id.isEmpty());
         const QString name = "autosave-fixture-" + QUuid::createUuid().toString();
         const auto remove = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
@@ -3380,16 +3382,27 @@ private slots:
         QTRY_VERIFY(hint->text().contains("尚未保存"));
         QCOMPARE(notifications.count(), 1);
         QVERIFY(globalErrors.isEmpty());
+        QTRY_VERIFY(retry->isVisible());
+        retry->click(); // Storage still refuses writes. Keep both the draft and recovery action.
+        QCOMPARE(globalErrors.size(), 1);
+        QVERIFY(controller.autosaveFailed(id));
+        QCOMPARE(notifications.count(), 1);
+        QVERIFY(retry->isVisible());
         QVERIFY2(sql.exec("DROP TRIGGER test_autosave"), qPrintable(sql.lastError().text()));
         QTest::qWait(700);
         QCOMPARE(profile.threads().value(id).draft.text, recovered);
         QCOMPARE(controller.thread(id)->draft.text, "retained after persistent failure");
 
+        retry->click(); // Retry without retyping or closing the window.
+        QCOMPARE(profile.threads().value(id).draft.text, "retained after persistent failure");
+        QTRY_VERIFY(!retry->isVisible());
+        QVERIFY(!hint->text().contains("尚未保存"));
+        QCOMPARE(notifications.count(), 2);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QCOMPARE(controller.thread(id)->messages.size(), 0);
+
         controller.setDraft(id, {"edited after storage recovered", {}});
         QTRY_COMPARE(profile.threads().value(id).draft.text, "edited after storage recovered");
-        QTRY_VERIFY(!hint->text().contains("尚未保存"));
-        QCOMPARE(notifications.count(), 2);
-        QCOMPARE(controller.thread(id)->messages.size(), 0);
     }
 
     void closingKeepsTheWindowOpenUntilPendingDraftsCanBeSaved()

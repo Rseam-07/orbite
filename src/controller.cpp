@@ -331,6 +331,16 @@ bool Controller::saveNow(const QString &id, bool reportError)
     }
 }
 
+bool Controller::retryAutosave(const QString &id)
+{
+    if (shuttingDown_ || !failedAutosaves_.contains(id) || !dirty_.contains(id))
+        return false;
+    if (saveNow(id, false))
+        return true;
+    emit statusMessage("会话仍未保存，请检查存储空间或写入权限后重试。");
+    return false;
+}
+
 void Controller::flushAutosave()
 {
     if (shuttingDown_)
