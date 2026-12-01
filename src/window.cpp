@@ -390,12 +390,15 @@ class ComposerFrame : public QFrame {
 public:
     using QFrame::QFrame;
     std::function<void(const QStringList &)> dropFiles;
+    std::function<void(bool)> dropFeedback;
 
     void showDropTarget(bool active)
     {
         if (property("attachmentHover").toBool() == active)
             return;
         setProperty("attachmentHover", active);
+        if (dropFeedback)
+            dropFeedback(active);
         style()->unpolish(this);
         style()->polish(this);
         update();
@@ -1372,10 +1375,21 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
             showSettings();
     });
     workLayout->addWidget(composer_);
-    composerHint_ = label({}, "composerFootnote", lane);
+    auto *composerFeedback = new QStackedWidget(lane);
+    composerFeedback->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    composerHint_ = label({}, "composerFootnote", composerFeedback);
+    composerHint_->setAlignment(Qt::AlignCenter);
+    auto *dropHint = label("松开添加附件，不会发送", "composerDropFeedback", composerFeedback);
+    dropHint->setAlignment(Qt::AlignCenter);
+    composerFeedback->addWidget(composerHint_);
+    composerFeedback->addWidget(dropHint);
+    composerFrame->dropFeedback = [feedback = QPointer<QStackedWidget>(composerFeedback)](bool active) {
+        if (feedback)
+            feedback->setCurrentIndex(active ? 1 : 0);
+    };
     auto *composerNotes = new QHBoxLayout;
     composerNotes->addStretch();
-    composerNotes->addWidget(composerHint_);
+    composerNotes->addWidget(composerFeedback);
     cuaMode_ = button("Computer Use · 已选", lane);
     cuaMode_->setObjectName("composerCuaMode");
     cuaMode_->setProperty("small", true);

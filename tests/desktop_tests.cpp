@@ -3549,16 +3549,21 @@ private slots:
 
         Profile profile(root + "/profile");
         Controller controller(profile);
-        applyTheme("light");
+        const auto capture = qEnvironmentVariable("ORBITE_ATTACHMENT_DROP_SCREENSHOT");
+        applyTheme(capture.isEmpty() ? QString("light") : qEnvironmentVariable("ORBITE_PREVIEW_THEME", "light"));
         Window window(controller);
+        if (!capture.isEmpty())
+            window.resize(1024, 680);
         window.show();
         window.openPath(workspace);
         const auto id = window.currentId();
         QVERIFY(!id.isEmpty());
         auto *frame = window.findChild<QWidget *>("composerCard");
         auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
-        QVERIFY(frame && editor);
+        auto *dropHint = window.findChild<QLabel *>("composerDropFeedback");
+        QVERIFY(frame && editor && dropHint);
         editor->setPlainText("Keep the unsent draft");
+        bool captured = false;
         auto *attachmentButton = frame->findChild<QPushButton *>("addAttachments");
         QVERIFY(attachmentButton && attachmentButton->isEnabled() && attachmentButton->menu());
         QCOMPARE(attachmentButton->text(), QString("附件"));
@@ -3567,7 +3572,7 @@ private slots:
         QVERIFY(filePicker && folderPicker);
         QVERIFY(filePicker->isEnabled() && folderPicker->isEnabled());
 
-        const auto verifyDrop = [frame](QWidget *target, const QMimeData &mime,
+        const auto verifyDrop = [&](QWidget *target, const QMimeData &mime,
                                    Qt::DropActions actions, bool canCopy) {
             const QPoint point(2, 2);
             const auto before = frame->grab().toImage();
@@ -3576,6 +3581,7 @@ private slots:
             QApplication::sendEvent(target, &enter);
             QCOMPARE(enter.isAccepted(), canCopy);
             QCOMPARE(frame->property("attachmentHover").toBool(), canCopy);
+            QCOMPARE(dropHint->isVisible(), canCopy);
             if (!canCopy)
                 return;
             QCOMPARE(enter.dropAction(), Qt::CopyAction);
@@ -3587,11 +3593,19 @@ private slots:
             // state without touching the draft or requiring a drop.
             const auto hover = frame->grab().toImage();
             QCOMPARE(hover.size(), before.size());
+            QCOMPARE(dropHint->text(), "松开添加附件，不会发送");
+            QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
+            if (!capture.isEmpty() && !captured) {
+                QApplication::processEvents();
+                QVERIFY(window.grab().save(capture));
+                captured = true;
+            }
             const QPoint padding(hover.width() / 2, qRound(4 * hover.devicePixelRatio()));
             QVERIFY(hover.pixelColor(padding) != before.pixelColor(padding));
             QDragLeaveEvent leave;
             QApplication::sendEvent(target, &leave);
             QVERIFY(!frame->property("attachmentHover").toBool());
+            QVERIFY(!dropHint->isVisible());
             QCOMPARE(frame->grab().toImage().pixelColor(padding), before.pixelColor(padding));
             QDragEnterEvent reenter(point, actions, &mime, Qt::LeftButton, Qt::ShiftModifier);
             QApplication::sendEvent(target, &reenter);
@@ -3602,6 +3616,7 @@ private slots:
             QVERIFY(drop.isAccepted());
             QCOMPARE(drop.dropAction(), Qt::CopyAction);
             QVERIFY(!frame->property("attachmentHover").toBool());
+            QVERIFY(!dropHint->isVisible());
         };
 
         QMimeData mime;

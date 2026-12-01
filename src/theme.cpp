@@ -202,6 +202,7 @@ void applyTheme(const QString &choice)
         #homeRecentState[tone="active"] { color: @accent@; font-weight: 650; }
         #homeRecentState[tone="attention"] { color: @removed@; font-weight: 650; }
         #homeMuted, #sessionWorkspaceContext, #composerFootnote { font-size: 12px; color: @muted@; }
+        #composerDropFeedback { color: @accent@; font-size: 11px; font-weight: 650; }
         #homePath { font-size: 11px; color: @muted@; }
         #homeTable { background: transparent; border: 0; }
         #workbenchDropHint {
