@@ -1,17 +1,18 @@
 # Qt 测试包验收
 
-针对 `0.8.0-beta.2` 的 Windows、Ubuntu 和 macOS 测试包。它们不是 GitHub Releases 上的公开版本。以下检查只需要空项目和测试资料，不用动现有会话或开启系统权限。
+适用于 Windows、Ubuntu 和 macOS 的 Qt 预发布包，以及同一版本号的开发测试包。以下检查只需要空项目和测试资料，不用动现有会话或开启系统权限。
 
 ## 先确认是同一份构建
 
-1. 登录 GitHub，从同一个 [Qt Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载对应包。先解开 GitHub Artifacts 外层压缩包，再按同目录的 `.sha256` 文件验证真正的 ZIP、tar.gz 或 DMG。校验的是内层包，不是 GitHub 的外层 ZIP。
-2. 运行程序的 `--build-info`，或在「关于 Orbite」复制构建信息。核对运行 ID 和尝试次数；源码 SHA 对应同次运行的 `Qt-release-rehearsal-manifest` 里的 `checked_out_source`，在 PR 测试中可与分支头不同。`--build-info` 不创建资料库。若从终端验证，请在图形桌面中运行。
+1. **公开预发布**：从同一个 [GitHub Release](https://github.com/Rseam-07/orbite/releases/tag/v0.8.0-beta.2) 下载所需的 ZIP、tar.gz 或 DMG，以及 `SHA256SUMS`。版本号相同的 Actions 测试包也可能来自别的提交，不要混用。
+2. **开发测试**：登录 GitHub，从同一个 [Qt Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载 Artifacts。解开外层 ZIP 后，按同目录的 `.sha256` 校验真正的 ZIP、tar.gz 或 DMG。
+3. 运行程序的 `--build-info`，或在「关于 Orbite」复制构建信息。核对运行 ID、尝试次数和源码 SHA。公开预发布的出处在随附的 `release-rehearsal.json`；开发测试从同次运行的 `Qt-release-rehearsal-manifest` 读取。两者的 `checked_out_source` 都可能是 CI 的合并提交，而不是 PR 分支头。`--build-info` 不创建资料库。若从终端验证，请在图形桌面中运行。
 
 ## 启动时隔离测试资料
 
-- **Windows x64**：整包解压；不要只取 `Orbite.exe`。如果要同时打开测试项目，可在命令末尾加上项目目录（含空格时要加引号）。在外层解包目录用 `Get-FileHash -Algorithm SHA256 .\Orbite-0.8.0-beta.2-windows-x64.zip` 核对校验文件。进入内层解压目录，在 PowerShell 运行 `.\Orbite.exe --build-info`，另用 `.\Orbite.exe --profile (Join-Path $env:TEMP ('Orbite-QA-' + [guid]::NewGuid().ToString('N')))` 启动。未安装运行库时参见 [Windows 安装说明](windows-qa-readme.txt)。
+- **Windows x64**：整包解压；不要只取 `Orbite.exe`。如果要同时打开测试项目，可在命令末尾加上项目目录（含空格时要加引号）。用 `Get-FileHash -Algorithm SHA256 .\Orbite-0.8.0-beta.2-windows-x64.zip`，在 `SHA256SUMS` 或对应的 `.sha256` 找到同名文件，比对完整哈希。进入 ZIP 解压目录，在 PowerShell 运行 `.\Orbite.exe --build-info`，另用 `.\Orbite.exe --profile (Join-Path $env:TEMP ('Orbite-QA-' + [guid]::NewGuid().ToString('N')))` 启动。未安装运行库时参见 [Windows 安装说明](windows-qa-readme.txt)。
 - **Ubuntu 24.04 x64**：参见 [Ubuntu 解包、校验和依赖步骤](ubuntu-qa-readme.txt)。使用顶层 `./Orbite --build-info`；用 `./Orbite --profile "$(mktemp -d)"` 启动。记录是 X11 还是 Wayland + XWayland（有 `DISPLAY`）；不把后者写成原生 Wayland。
-- **macOS**：根据「关于本机」选 arm64（Apple Silicon）或 x86_64（Intel）。用 `shasum -a 256 -c Orbite-0.8.0-beta.2-macOS-arm64.dmg.sha256` 校验（Intel 改架构名）。挂载 DMG 后，以其中 `Orbite.app/Contents/MacOS/Orbite` 的实际路径运行 `--build-info`，另以同一二进制运行 `--profile "$(mktemp -d)"`。包没有正式 Developer ID 公证；如果系统拦截，请记录原文，不要关闭系统保护，也不用覆盖已装的版本。
+- **macOS**：根据「关于本机」选 arm64（Apple Silicon）或 x86_64（Intel）。用 `shasum -a 256 Orbite-0.8.0-beta.2-macOS-arm64.dmg` 计算哈希（Intel 改架构名），与 `SHA256SUMS` 或对应的 `.sha256` 比对完整哈希。挂载 DMG 后，以其中 `Orbite.app/Contents/MacOS/Orbite` 的实际路径运行 `--build-info`，另以同一二进制运行 `--profile "$(mktemp -d)"`。包没有正式 Developer ID 公证；如果系统拦截，请记录原文，不要关闭系统保护，也不用覆盖已装的版本。
 
 记下启动命令生成的资料路径。测试重启恢复时传入同一个路径，不要再生成新的临时目录。`--profile` 隔离的是 Orbite 本地资料，不会清除或隔离 Antigravity CLI 的登录状态。
 

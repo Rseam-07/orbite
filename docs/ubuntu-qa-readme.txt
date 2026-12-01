@@ -1,6 +1,9 @@
-Orbite Qt 0.8.0-beta.2 | Ubuntu 24.04 x64 CI test, not a public release
+Orbite Qt 0.8.0-beta.2 | Ubuntu 24.04 x64 preview
 
-Extract the GitHub Actions download. Verify the inner archive in a terminal:
+For a GitHub Release download, compare the full hash with the same filename in
+SHA256SUMS:
+  sha256sum Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz
+For a GitHub Actions artifact, extract the outer ZIP first, then run:
   sha256sum -c Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
 
 The launcher defaults to Qt's xcb backend. Use an X11 desktop, or a
@@ -15,7 +18,7 @@ launching Orbite:
     libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-render0 \
     libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xkb1
 
-Extract the inner archive into a fresh folder:
+Extract the Orbite tar.gz archive into a fresh folder:
   mkdir -p Orbite-Qt-08-QA
   tar -xzf Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz -C Orbite-Qt-08-QA
   cd Orbite-Qt-08-QA
@@ -31,8 +34,8 @@ Open a project and use Connect before sending a message. If browser sign-in
 isn't available, open Login Help for the terminal command (or run
 agy acp --login if agy is on PATH), then click Connect again.
 
-The same Actions artifact contains the matching Qt Base 6.8.3 and ICU4C
-73.2 source archives. See Qt-LGPL-3.0.txt, Qt-GPL-3.0.txt and ICU-LICENSE.txt
+The GitHub Release (or the same Actions artifact for a development build)
+contains the matching Qt Base 6.8.3 and ICU4C 73.2 source archives. See Qt-LGPL-3.0.txt, Qt-GPL-3.0.txt and ICU-LICENSE.txt
 and the Qt third-party notices at https://doc.qt.io/qt-6.8/licenses-used-in-qt.html.
 Compatible rebuilt Qt/ICU shared libraries and Qt plugins can replace the
 bundled versions in a separate copy, preserving paths and filenames.

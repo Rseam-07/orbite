@@ -1,4 +1,4 @@
-Orbite Qt 0.8.0-beta.2 Windows x64 | CI test build, not a public release
+Orbite Qt 0.8.0-beta.2 | Windows x64 preview
 
 1. Extract Orbite-0.8.0-beta.2-windows-x64.zip completely. Keep the DLL and plugin folders
    beside Orbite.exe. Do not run it directly from a ZIP viewer.
@@ -24,8 +24,8 @@ already present. The first installation on a clean Windows desktop has not
 been checked. Do not disable OS protections to run Orbite.
 
 Qt Base 6.8.3 is dynamically linked and distributed under LGPL-3.0;
-see Qt-LGPL-3.0.txt and Qt-GPL-3.0.txt. The same Actions artifact contains
-the corresponding Qt Base source archive, including upstream build files
+see Qt-LGPL-3.0.txt and Qt-GPL-3.0.txt. The GitHub Release (or the same Actions artifact for a development build)
+contains the corresponding Qt Base source archive, including upstream build files
 and third-party notices (also see https://doc.qt.io/qt-6.8/licenses-used-in-qt.html).
 To use a compatible modified Qt, rebuild the shared Qt Base DLLs and plugins
 and replace those distributed components in a separate copy, preserving

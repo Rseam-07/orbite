@@ -8,14 +8,16 @@ Orbite 是 Google Antigravity 的独立 Qt 桌面客户端。它用 C++ 和 Qt 6
 
 ## 运行
 
-[下载已发布版本](https://github.com/Rseam-07/orbite/releases) · [已发布的 macOS beta.1 说明](RELEASE.md)
+**[下载 Orbite 0.8.0 Beta 2](https://github.com/Rseam-07/orbite/releases/tag/v0.8.0-beta.2)** · [历史版本](https://github.com/Rseam-07/orbite/releases) · [校验和验收指引](docs/qt-test-build-checklist.md)
 
-**0.8.0-beta.2 测试构建**：Windows x64、Ubuntu 24.04 x64 和两种 macOS 架构从同一 Qt 分支构建。尚未在 GitHub Releases 发布。开发测试包在对应的 [Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml)下可下载（登录 GitHub 后查看 Artifacts）。测试包会过期。按[三平台验收指引](docs/qt-test-build-checklist.md)校验、隔离资料并排查启动问题。遇到问题请按[反馈指引](CONTRIBUTING.md#反馈问题)附上「关于 Orbite」里的构建信息，仅写「0.8」无法区分不同测试包。
+| 平台 | 下载后怎么运行 |
+| --- | --- |
+| Windows x64 | 解压 ZIP 后运行 `Orbite.exe`。如果缺少 VC++ 运行库，按[安装说明](docs/windows-qa-readme.txt)安装随包附带的微软运行库。程序未签名。 |
+| macOS | Apple 芯片选 arm64 DMG，Intel 芯片选 x86_64 DMG。拖动 **Orbite.app** 到「应用程序」；测试包未经 Apple 公证。 |
+| Ubuntu 24.04 x64 | 解压 tar.gz 后运行顶层 `./Orbite`。参见[运行依赖](docs/ubuntu-qa-readme.txt)；支持 X11 或带 XWayland 的桌面，不含原生 Wayland 插件。 |
 
-- Windows：解压后运行 `Orbite.exe`，参见[安装与运行依赖](docs/windows-qa-readme.txt)。测试包未签名。
-- Ubuntu：解包后运行顶层 `Orbite`，参见 [Ubuntu 24.04 X11 测试说明](docs/ubuntu-qa-readme.txt)。测试包不包括原生 Wayland。
+这是公开预发布版，以上四份安装包来自同一次 Qt 构建。仅在需要测试尚未发布的改动时，才从 [Actions](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载对应运行的 Artifacts（需登录，会过期）。反馈时请附上「关于 Orbite」里的构建信息，不要只写「0.8」。
 
-- 本地构建的磁盘映像可将 **Orbite.app** 拖到「应用程序」。开发包使用临时签名。正式分发需要 Developer ID 签名和公证。
 - 安装[官方 Antigravity CLI](https://antigravity.google/docs/cli-install)。Orbite 会在常见位置查找 `agy`，也可以在「设置」指定路径。
 - 打开一个项目并发送消息。引擎通过 `agy acp --sandbox` 运行。需要登录时按应用提示进入官方 Google 登录流程，也可以先在终端运行 `agy` 登录。干净环境的首次 Google 登录尚未完成发布验收。
 - `⌘N` 新建会话，`⌘K` 搜索项目和会话，`⌘↩` 发送或补充，`⇧⌘R` 切换审阅。
