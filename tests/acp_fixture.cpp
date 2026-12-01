@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QThread>
 #include <iostream>
+#include <utility>
 
 namespace {
 
@@ -133,6 +134,7 @@ int main(int argc, char **argv)
     bool wait = false;
     bool waitActivity = false;
     bool finishDuringCancel = false;
+    QStringList syntheticDecisions;
     for (std::string line; std::getline(std::cin, line);) {
         const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         const auto method = request.value("method").toString();
@@ -355,6 +357,7 @@ int main(int argc, char **argv)
                 result(id, {{"stopReason", "end_turn"}});
             } else if (text == "two synthetic approvals") {
                 running = id;
+                syntheticDecisions.clear();
                 for (const auto &tag : {QString("alpha"), QString("beta")}) {
                     write({{"id", "two-" + tag}, {"method", "session/request_permission"},
                            {"params", QJsonObject{{"sessionId", session},
@@ -381,18 +384,19 @@ int main(int argc, char **argv)
         } else if (method == "session/cancel") {
             wait = false;
             waitActivity = false;
-            if (!running.isNull() && !running.isUndefined())
+            if (!running.isNull() && !running.isUndefined()) {
+                if (!syntheticDecisions.isEmpty())
+                    say(session, std::exchange(syntheticDecisions, {}).join("\n"));
                 result(running, {{"stopReason", finishDuringCancel ? "end_turn" : "cancelled"}});
+            }
             finishDuringCancel = false;
             running = {};
         } else if (id.toString().startsWith("two-")) {
             const auto selected = request.value("result").toObject().value("outcome").toObject().value("optionId").toString();
             if (!selected.isEmpty())
-                say(session, selected + "\n");
-            if (id.toString() == "two-alpha" && !running.isNull() && !running.isUndefined()) {
-                result(running, {{"stopReason", "end_turn"}});
-                running = {};
-            }
+                syntheticDecisions << selected;
+            // Deliberately no text or prompt completion until explicit stop.
+            // The transcript must redraw solely from approval state transitions.
         } else if (id.toString() == "approve") {
             const auto selected = request.value("result").toObject().value("outcome").toObject().value("optionId").toString();
             if (selected == "yes") {

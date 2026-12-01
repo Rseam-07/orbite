@@ -2780,7 +2780,10 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
                thread->messages.last().role == "assistant" && thread->messages.last().text.isEmpty() &&
                thread->messages.last().tools.isEmpty()) {
         cursor.insertBlock();
-        cursor.insertHtml(QString("<span style='color:%1'>Antigravity 正在处理…</span>").arg(c.muted.name()));
+        const bool waiting = run.client && !run.client->permissions().isEmpty();
+        QTextCharFormat hint;
+        hint.setForeground(c.muted);
+        cursor.insertText(waiting ? "等待你的审批…" : "Antigravity 正在处理…", hint);
     }
     cursor.endEditBlock();
     QList<QTextEdit::ExtraSelection> marks;
@@ -2822,8 +2825,11 @@ void Window::paintApprovals(const Runtime &run)
 {
     const bool sameSession = renderedApprovalSession_ == current_;
     const auto current = sameSession ? approvalChoice_->currentData().toString() : QString();
+    const bool wasWaiting = !shownPermissions_.isEmpty();
     shownPermissions_ = run.client ? run.client->permissions() : QMap<QString, Permission>{};
     const auto keys = shownPermissions_.keys();
+    if (wasWaiting != !keys.isEmpty())
+        scheduleTranscript();
     approvalCard_->setVisible(!keys.isEmpty());
     approvalTitle_->setVisible(keys.size() == 1);
     approvalChoice_->setVisible(keys.size() > 1);

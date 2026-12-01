@@ -233,6 +233,9 @@ private slots:
         QVERIFY(approvalTitle && approvalChoice);
         QVERIFY(approvalTitle->isVisible() && !approvalChoice->isVisible());
         QCOMPARE(approvalTitle->text(), "写入 review-notes.txt");
+        auto *pendingTranscript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(pendingTranscript);
+        QTRY_VERIFY(pendingTranscript->toPlainText().contains("等待你的审批…"));
         QVERIFY(captureView(window, "-approval"));
         QTest::mouseClick(allow, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
@@ -445,6 +448,8 @@ private slots:
         controller.setDraft(id, {"two synthetic approvals", {}});
         controller.send(id);
         QTRY_VERIFY_WITH_TIMEOUT(selector->isVisible() && selector->count() == 2, 6000);
+        QTRY_VERIFY(transcript->toPlainText().contains("等待你的审批…"));
+        QVERIFY(!transcript->toPlainText().contains("Antigravity 正在处理…"));
         QVERIFY(!title->isVisible() && reject->isEnabled() && !allow->isEnabled());
         const int second = selector->findText("beta fixture request");
         QVERIFY(second >= 0);
@@ -454,7 +459,13 @@ private slots:
         QTRY_VERIFY(title->isVisible() && !selector->isVisible());
         QCOMPARE(title->text(), "alpha fixture request");
         QVERIFY(body->toPlainText().contains("alpha details"));
+        QVERIFY(transcript->toPlainText().contains("等待你的审批…"));
         reject->click();
+        QTRY_VERIFY(transcript->toPlainText().contains("Antigravity 正在处理…"));
+        QVERIFY(!transcript->toPlainText().contains("等待你的审批…"));
+        QCOMPARE(controller.runtime(id).phase, Phase::Running);
+        QVERIFY(!transcript->toPlainText().contains("decline-beta"));
+        controller.stop(id);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
         QTRY_VERIFY(transcript->toPlainText().contains("decline-beta"));
         QVERIFY(transcript->toPlainText().contains("decline-alpha"));
