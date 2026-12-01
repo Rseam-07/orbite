@@ -3713,6 +3713,64 @@ private slots:
         QVERIFY(profile.threads().value(id).queued.empty());
     }
 
+    void queueStaysPausedIfPreviousOutcomeCannotBeSaved()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/queue-save-gate";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        const auto project = controller.openProject(workspace);
+        const auto id = controller.newThread(project);
+        const QString followup = "Do not dispatch after failing to save the previous response";
+        controller.setDraft(id, {"wait for queue release fixture", {}});
+        controller.send(id);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.runtime(id).phase == Phase::Running &&
+            controller.thread(id)->messages.last().text.contains("fixture queue gate ready"), 6000);
+        controller.setDraft(id, {followup, {}});
+        controller.queueDraft(id);
+        QVERIFY(controller.runtime(id).autoRunQueued);
+        QCOMPARE(profile.threads().value(id).queued.text, followup);
+        QVERIFY(profile.threads().value(id).interrupted);
+
+        const QString name = "queue-save-gate-" + QUuid::createUuid().toString();
+        const auto cleanup = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+        QSqlQuery sql(db);
+        QVERIFY2(sql.exec("CREATE TRIGGER reject_outcome BEFORE UPDATE ON threads "
+                          "BEGIN SELECT RAISE(FAIL, 'fixture rejects the outcome'); END"),
+                 qPrintable(sql.lastError().text()));
+        QSignalSpy notices(&controller, &Controller::statusMessage);
+        bool recovered = false;
+        const auto ready = connect(&controller, &Controller::threadChanged, &controller, [&](const QString &changed) {
+            if (changed == id && !recovered && controller.runtime(id).phase == Phase::Ready)
+                recovered = sql.exec("DROP TRIGGER reject_outcome");
+        });
+        const auto disconnectReady = qScopeGuard([&] { QObject::disconnect(ready); });
+        QFile release(workspace + "/fixture-release");
+        QVERIFY(release.open(QIODevice::WriteOnly));
+        release.close();
+        QTRY_VERIFY_WITH_TIMEOUT(recovered, 6000);
+        QCOMPARE(controller.thread(id)->queued.text, followup);
+        QVERIFY(!controller.runtime(id).autoRunQueued);
+        QVERIFY(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
+            return args.value(0).toString().contains("排队消息已暂停");
+        }));
+        QTRY_VERIFY_WITH_TIMEOUT(!profile.threads().value(id).interrupted, 5000);
+        QCOMPARE(controller.runtime(id).phase, Phase::Ready);
+        QCOMPARE(controller.thread(id)->messages.size(), 2);
+        QCOMPARE(profile.threads().value(id).queued.text, followup);
+        QVERIFY(controller.thread(id)->draft.empty());
+    }
+
     void stoppingDisablesFollowupsEvenIfTheEngineCompletesNormally()
     {
         QTemporaryDir temp;

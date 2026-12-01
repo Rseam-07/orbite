@@ -979,11 +979,18 @@ void Controller::endTurn(const QString &id, const QString &reason, const QString
     else
         run.status = "本轮结束 · " + reason;
     resetPending(run);
-    saveNow(id);
+    const bool saved = saveNow(id, !next);
+    if (!saved) {
+        saveLater(id);
+        if (next)
+            emit statusMessage("本轮结果尚未保存，排队消息已暂停。保存恢复后也不会自动发送。");
+    }
     emit navigationChanged();
     emit threadChanged(id);
     emit transcriptChanged(id);
-    if (next && !shuttingDown_) {
+    // Don't send a new turn on top of an outcome we couldn't record.
+    // A later save retry does not re-arm the queue.
+    if (next && saved && !shuttingDown_) {
         const Draft expected = thread.queued;
         QTimer::singleShot(0, this, [this, id, expected, readyClient, queueWithdrawal] {
             const auto &current = runtime_.value(id);
