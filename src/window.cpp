@@ -3693,9 +3693,11 @@ void Window::exportConversation(const QString &id)
     QByteArray text = QStringLiteral("# Orbite 会话\n\n").toUtf8();
     if (thread->interrupted)
         text += QStringLiteral("> 最近一轮未确认，正文可能不完整。\n\n").toUtf8();
-    bool hasText = false;
+    bool hasExportableTurn = false;
     for (const auto &message : thread->messages) {
-        if (message.text.trimmed().isEmpty())
+        const bool hasText = !message.text.trimmed().isEmpty();
+        const bool attachmentOnly = !hasText && message.role == "user" && !message.attachments.isEmpty();
+        if (!hasText && !attachmentOnly)
             continue;
         QString heading;
         if (message.role == "user")
@@ -3706,12 +3708,13 @@ void Window::exportConversation(const QString &id)
             heading = QStringLiteral("## 助手\n\n");
         else
             continue;
-        hasText = true;
+        hasExportableTurn = true;
         text += heading.toUtf8();
-        text += message.text.toUtf8();
+        // Keep the sequence without exporting filenames, paths or file contents.
+        text += (attachmentOnly ? QStringLiteral("（本轮附件未包含在正文导出中。）") : message.text).toUtf8();
         text += "\n\n";
     }
-    if (!hasText) {
+    if (!hasExportableTurn) {
         info("此会话没有可以导出的对话正文。");
         return;
     }

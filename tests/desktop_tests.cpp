@@ -1898,13 +1898,16 @@ private slots:
                           {"system", "private rejected supplement", {}, {}},
                           {"steer", "补充：用终端示例。", {}, {}},
                           {"system", "private tool output", {}, {}},
+                          {"user", "  ", {}, {}},
+                          {"system", "", {"private non-user file.txt"}, {}},
+                          {"user", "", {"private attachment-only file.txt"}, {}, "/private/fixture-batch"},
                           {"assistant", "### 示例\n\n\x60\x60\x60text\nanswer\n\x60\x60\x60", {}, {}}};
         profile.save(first);
         Thread other;
         other.id = "second";
         other.project = "other";
         other.title = first.title;
-        other.messages = {{"assistant", "wrong conversation fixture", {}, {}}};
+        other.messages = {{"user", "", {"private wrong conversation file.txt"}, {}}};
         profile.save(other);
         Controller controller(profile);
         controller.setSetting("reduceMotion", "true");
@@ -1929,6 +1932,7 @@ private slots:
         const auto contents = QString::fromUtf8(saved.readAll());
         QCOMPARE(contents, "# Orbite 会话\n\n> 最近一轮未确认，正文可能不完整。\n\n"
                            "## 用户\n\n问题：示例？\n\n## 用户 · 补充\n\n补充：用终端示例。\n\n"
+                           "## 用户\n\n（本轮附件未包含在正文导出中。）\n\n"
                            "## 助手\n\n" + first.messages.last().text + "\n\n");
         QCOMPARE(controller.thread(first.id)->draft.text, first.draft.text);
         QCOMPARE(controller.thread(first.id)->queued.text, first.queued.text);
