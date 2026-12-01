@@ -5651,11 +5651,12 @@ private slots:
         QVERIFY(!rechecked[1]->property("staleAttachment").toBool());
         QVERIFY(QFile::rename(right, moved));
 
-        QSignalSpy notices(&controller, &Controller::statusMessage);
+        auto *preparation = window.findChild<QLabel *>("connectionNotice");
+        QVERIFY(preparation);
         QTest::mouseClick(send, Qt::LeftButton);
-        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(notices.cbegin(), notices.cend(), [](const auto &args) {
-            return args.value(0).toString().contains("无法添加此附件");
-        }), 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(preparation->isVisible() &&
+                                 preparation->text().contains("无法添加此附件"), 6000);
+        QVERIFY(preparation->text().contains("草稿已保留，未发送"));
         QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
         QCOMPARE(controller.thread(id)->draft.text, prompt);
         QVERIFY(controller.thread(id)->messages.isEmpty());
