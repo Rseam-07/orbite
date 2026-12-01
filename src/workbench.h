@@ -6,6 +6,7 @@
 class QFrame;
 class QGridLayout;
 class QPushButton;
+class QScrollArea;
 class QVBoxLayout;
 
 namespace orbite {
@@ -54,7 +55,14 @@ private:
     void setProjectDropActive(bool active);
     void setFirstRun(bool firstRun);
 
+    static constexpr int initialRecentLimit_ = 7;
+    static constexpr int recentPageSize_ = 12;
+
     Controller &controller_;
+    QScrollArea *scroll_ = nullptr;
+    QPushButton *moreRecent_ = nullptr;
+    qsizetype recentLimit_ = initialRecentLimit_;
+    qsizetype focusRecentIndex_ = -1;
     bool firstRun_ = false;
     QString scopedProject_;
     QGridLayout *heading_ = nullptr;

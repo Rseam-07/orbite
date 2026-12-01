@@ -939,6 +939,82 @@ private slots:
         QCOMPARE(profile.threads().value("kept").draft.text, "This draft is private");
     }
 
+    void workbenchRevealsEarlierSessionsWithoutChangingScope()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir(root).mkdir("alpha") && QDir(root).mkdir("beta"));
+        Profile profile(root + "/profile");
+        profile.save(Project{"alpha", root + "/alpha"});
+        profile.save(Project{"beta", root + "/beta"});
+        const auto add = [&](const QString &id, const QString &project, int age, bool archived = false) {
+            Thread thread;
+            thread.id = id;
+            thread.title = "重复的会话名称";
+            thread.project = project;
+            thread.updated = QDateTime::fromString("2026-11-29T12:00:00Z", Qt::ISODate).addDays(-age);
+            thread.archived = archived;
+            profile.save(thread);
+        };
+        for (int i = 0; i < 23; ++i)
+            add(QString("earlier-%1").arg(i), "alpha", i);
+        add("elsewhere", "beta", 25);
+        add("archived", "alpha", 29, true);
+        Controller controller(profile);
+        Workbench view(controller, nullptr);
+        view.resize(510, 510);
+        view.rebuild("alpha");
+        view.show();
+        QApplication::setActiveWindow(&view);
+        const auto rows = [&]() {
+            QList<QPushButton *> visible;
+            for (auto *row : view.findChildren<QPushButton *>("workbenchRecentRow")) {
+                if (row->isVisibleTo(&view))
+                    visible.append(row);
+            }
+            return visible;
+        };
+        const auto id = [](const QPushButton *row) { return row->property("workbenchThreadId").toString(); };
+        auto *more = view.findChild<QPushButton *>("workbenchMoreRecent");
+        QVERIFY(more && more->isVisible());
+        QCOMPARE(more->text(), "显示更早的会话（还剩 16 个）");
+        QCOMPARE(rows().size(), 7);
+        auto *lastVisible = rows().last();
+        QCOMPARE(id(lastVisible), "earlier-6");
+        lastVisible->setFocus();
+        QTest::keyClick(lastVisible, Qt::Key_Tab);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(more));
+        QSignalSpy selected(&view, &Workbench::threadSelected);
+        QTest::keyClick(more, Qt::Key_Space);
+        QTRY_COMPARE(rows().size(), 19);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows()[7]));
+        QCOMPARE(id(rows()[7]), "earlier-7");
+        QCOMPARE(selected.size(), 0);
+        QCOMPARE(more->text(), "显示更早的会话（还剩 4 个）");
+
+        view.rebuild("alpha"); // The regular background refresh must not collapse the page.
+        QCOMPARE(rows().size(), 19);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows()[7]));
+        more->click();
+        QTRY_COMPARE(rows().size(), 23);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows()[19]));
+        QVERIFY(!more->isVisible());
+        QCOMPARE(id(rows().last()), "earlier-22");
+        QCOMPARE(selected.size(), 0);
+        QTest::keyClick(rows().last(), Qt::Key_Space);
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(selected.first().first().toString(), "earlier-22");
+
+        view.rebuild("beta");
+        QCOMPARE(rows().size(), 1);
+        QCOMPARE(id(rows().first()), "elsewhere");
+        QVERIFY(!more->isVisible());
+        view.rebuild("alpha");
+        QCOMPARE(rows().size(), 7);
+        QCOMPARE(more->text(), "显示更早的会话（还剩 16 个）");
+    }
+
     void projectWorkbenchCreatesAnEmptySessionInTheSelectedFolder()
     {
         QTemporaryDir temp;

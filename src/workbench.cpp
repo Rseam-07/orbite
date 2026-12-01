@@ -185,12 +185,12 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     setAcceptDrops(true);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
-    auto *scroll = new QScrollArea(this);
-    scroll->setObjectName("workbenchScroll");
-    scroll->setWidgetResizable(true);
-    outer->addWidget(scroll);
+    scroll_ = new QScrollArea(this);
+    scroll_->setObjectName("workbenchScroll");
+    scroll_->setWidgetResizable(true);
+    outer->addWidget(scroll_);
 
-    auto *body = new QWidget(scroll);
+    auto *body = new QWidget(scroll_);
     body->setObjectName("workbench");
     auto *horizontal = new QHBoxLayout(body);
     horizontal->setContentsMargins(30, 34, 30, 24);
@@ -200,7 +200,7 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     content->setMaximumWidth(870);
     horizontal->addWidget(content, 100);
     horizontal->addStretch(1);
-    scroll->setWidget(body);
+    scroll_->setWidget(body);
     auto *layout = new QVBoxLayout(content);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
@@ -276,6 +276,18 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     recent_->setContentsMargins(0, 0, 0, 0);
     recent_->setSpacing(0);
     layout->addWidget(recentTable_);
+    moreRecent_ = new QPushButton(content);
+    moreRecent_->setObjectName("workbenchMoreRecent");
+    moreRecent_->setProperty("ghost", true);
+    moreRecent_->setCursor(Qt::PointingHandCursor);
+    moreRecent_->setFocusPolicy(Qt::StrongFocus);
+    layout->addWidget(moreRecent_, 0, Qt::AlignLeft);
+    moreRecent_->hide();
+    connect(moreRecent_, &QPushButton::clicked, this, [this] {
+        focusRecentIndex_ = recentLimit_;
+        recentLimit_ += recentPageSize_;
+        rebuild(scopedProject_);
+    });
     emptyProject_ = label("此项目还没有会话。", "workbenchEmptyProject", content);
     emptyProject_->hide();
     layout->addWidget(emptyProject_);
@@ -366,6 +378,16 @@ void Workbench::setFirstRun(bool firstRun)
 
 void Workbench::rebuild(const QString &project)
 {
+    // Copy before updating scopedProject_: the pager passes it by reference.
+    const auto wantedScope = project;
+    const auto currentProject = controller_.projects().value(wantedScope);
+    const auto newScope = currentProject.root.isEmpty() ? QString() : wantedScope;
+    if (newScope != scopedProject_) {
+        recentLimit_ = initialRecentLimit_;
+        focusRecentIndex_ = -1;
+    }
+    scopedProject_ = newScope;
+    const bool scoped = !scopedProject_.isEmpty();
     // Background navigation updates replace row widgets. Keep the keyboard
     // target by identity, even when the row moves or two titles are identical.
     QString focusedProject, focusedThread;
@@ -385,15 +407,12 @@ void Workbench::rebuild(const QString &project)
     });
     QList<const Thread *> threads;
     for (const auto &thread : controller_.threads()) {
-        if (!thread.archived && (project.isEmpty() || thread.project == project))
+        if (!thread.archived && (!scoped || thread.project == scopedProject_))
             threads << &thread;
     }
     std::sort(threads.begin(), threads.end(), [](const auto *a, const auto *b) { return a->updated > b->updated; });
 
     setFirstRun(ordered.isEmpty());
-    const auto currentProject = controller_.projects().value(project);
-    scopedProject_ = currentProject.root.isEmpty() ? QString() : project;
-    const bool scoped = !scopedProject_.isEmpty();
     headingTitle_->setText(scoped ? projectName(currentProject) : (firstRun_ ? "从项目开始" : "工作台"));
     headingPath_->setText(scoped ? displayPath(currentProject.root) : QString());
     headingPath_->setAccessibleName(scoped ? currentProject.root : QString());
@@ -402,7 +421,7 @@ void Workbench::rebuild(const QString &project)
     openProject_->setText(scoped ? "新建会话" : "打开项目");
     openProject_->setAccessibleDescription(scoped ? "在当前项目里新建会话" : QString());
 
-    const bool showProjects = project.isEmpty() && !ordered.isEmpty();
+    const bool showProjects = !scoped && !ordered.isEmpty();
     projectTitle_->setVisible(showProjects);
     projectTable_->setVisible(showProjects);
     if (showProjects) {
@@ -457,20 +476,25 @@ void Workbench::rebuild(const QString &project)
     // A pinned conversation is already easy to find and only appears once.
     QHash<QString, SessionRowStatus> statuses;
     bool hasAttention = false;
-    bool hasRecent = false;
+    qsizetype totalRecent = 0;
     for (const auto *thread : threads) {
         const auto status = sessionNavigationStatus(*thread, controller_.runtime(thread->id));
         statuses.insert(thread->id, status);
         if (!thread->pinned) {
             const bool actionable = needsAttention(status);
             hasAttention |= actionable;
-            hasRecent |= !actionable;
+            if (!actionable)
+                ++totalRecent;
         }
     }
     attentionTitle_->setVisible(hasAttention);
     attentionTable_->setVisible(hasAttention);
-    recentTitle_->setVisible(hasRecent);
-    recentTable_->setVisible(hasRecent);
+    recentTitle_->setVisible(totalRecent > 0);
+    recentTable_->setVisible(totalRecent > 0);
+    const auto remaining = totalRecent - recentLimit_;
+    moreRecent_->setVisible(remaining > 0);
+    if (remaining > 0)
+        moreRecent_->setText(QString("显示更早的会话（还剩 %1 个）").arg(remaining));
     emptyProject_->setVisible(scoped && threads.isEmpty());
     const auto &allProjects = controller_.projects();
     QHash<QString, int> projectNames, projectParents;
@@ -478,18 +502,19 @@ void Workbench::rebuild(const QString &project)
         const auto parent = QFileInfo(QFileInfo(item.root).absolutePath()).fileName();
         return parent.isEmpty() ? displayPath(item.root) : parent + "/" + projectName(item);
     };
-    if (project.isEmpty()) {
+    if (!scoped) {
         for (const auto &item : allProjects) {
             ++projectNames[projectName(item).toCaseFolded()];
             ++projectParents[parentAndName(item).toCaseFolded()];
         }
     }
-    int recentCount = 0;
+    QPushButton *firstNewRecent = nullptr;
+    qsizetype recentCount = 0;
     for (const auto *thread : threads) {
         const auto status = statuses.value(thread->id);
         const bool actionable = !thread->pinned && needsAttention(status);
         if (!thread->pinned && !actionable) {
-            if (recentCount == 7)
+            if (recentCount >= recentLimit_)
                 continue;
             ++recentCount;
         }
@@ -502,7 +527,7 @@ void Workbench::rebuild(const QString &project)
         const bool duplicateWorkspaceName = projectNames.value(workspaceName.toCaseFolded()) > 1;
         QString context;
         bool fullPath = false;
-        if (project.isEmpty() && !workspace.root.isEmpty()) {
+        if (!scoped && !workspace.root.isEmpty()) {
             context = duplicateWorkspaceName ? parentAndName(workspace) : workspaceName;
             if (duplicateWorkspaceName && projectParents.value(context.toCaseFolded()) > 1) {
                 context = displayPath(workspace.root);
@@ -520,6 +545,8 @@ void Workbench::rebuild(const QString &project)
         button->setProperty("workbenchThreadId", thread->id);
         if (!focusedThread.isEmpty() && focusedThread == thread->id)
             replacement = button;
+        if (!thread->pinned && !actionable && recentCount - 1 == focusRecentIndex_)
+            firstNewRecent = button;
         QStringList details;
         if (!context.isEmpty())
             details << ("项目：" + workspace.root);
@@ -564,11 +591,16 @@ void Workbench::rebuild(const QString &project)
             previous = button;
         }
     }
-    if (replacement) {
+    if (remaining > 0)
+        QWidget::setTabOrder(previous, moreRecent_);
+    focusRecentIndex_ = -1;
+    if (auto *target = firstNewRecent ? firstNewRecent : replacement) {
         // A newly added layout item may not have received its deferred show yet.
-        replacement->parentWidget()->show();
-        replacement->show();
-        replacement->setFocus();
+        target->parentWidget()->show();
+        target->show();
+        target->setFocus();
+        if (firstNewRecent)
+            scroll_->ensureWidgetVisible(target, 0, 12);
     } else if (!focusedProject.isEmpty() || !focusedThread.isEmpty()) {
         openProject_->setFocus();
     }
