@@ -917,7 +917,9 @@ private slots:
         auto *path = workbench->findChild<QLabel *>("workbenchProjectPath");
         auto *primary = workbench->findChild<QPushButton *>("workbenchOpenProject");
         auto *home = window.findChild<QPushButton *>("workbenchButton");
-        QVERIFY(heading && path && primary && home);
+        auto *empty = workbench->findChild<QLabel *>("workbenchEmptyProject");
+        QVERIFY(heading && path && primary && home && empty);
+        QVERIFY(!empty->isVisible());
         QCOMPARE(primary->text(), "打开项目");
         QVERIFY(!path->isVisible());
         const auto projectButton = [&](const QString &id) -> QPushButton * {
@@ -930,7 +932,8 @@ private slots:
         auto *target = projectButton("two");
         QVERIFY(target);
         target->click();
-        QTRY_VERIFY(path->isVisible());
+        QTRY_VERIFY(path->isVisible() && empty->isVisible() && empty->width() > 0);
+        QCOMPARE(empty->text(), "此项目还没有会话。");
         QCOMPARE(heading->text(), "Orbite");
         QCOMPARE(path->accessibleName(), two);
         QCOMPARE(primary->text(), "新建会话");

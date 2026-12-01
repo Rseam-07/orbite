@@ -276,6 +276,9 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     recent_->setContentsMargins(0, 0, 0, 0);
     recent_->setSpacing(0);
     layout->addWidget(recentTable_);
+    emptyProject_ = label("此项目还没有会话。", "workbenchEmptyProject", content);
+    emptyProject_->hide();
+    layout->addWidget(emptyProject_);
     layout->addStretch(1);
 }
 
@@ -466,14 +469,9 @@ void Workbench::rebuild(const QString &project)
     }
     attentionTitle_->setVisible(hasAttention);
     attentionTable_->setVisible(hasAttention);
-    const bool showRecent = hasRecent || (threads.isEmpty() && !project.isEmpty());
-    recentTitle_->setVisible(showRecent);
-    recentTable_->setVisible(showRecent);
-    if (threads.isEmpty() && showRecent) {
-        auto *empty = label("此项目还没有会话。", "homeMuted", recentTable_);
-        empty->setContentsMargins(12, 15, 12, 15);
-        recent_->addWidget(empty);
-    }
+    recentTitle_->setVisible(hasRecent);
+    recentTable_->setVisible(hasRecent);
+    emptyProject_->setVisible(scoped && threads.isEmpty());
     const auto &allProjects = controller_.projects();
     QHash<QString, int> projectNames, projectParents;
     const auto parentAndName = [](const Project &item) {

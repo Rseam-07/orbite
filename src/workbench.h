@@ -72,6 +72,7 @@ private:
     QVBoxLayout *attention_ = nullptr;
     QFrame *recentTable_ = nullptr;
     QLabel *recentTitle_ = nullptr;
+    QLabel *emptyProject_ = nullptr;
     QLabel *projectTitle_ = nullptr;
     QVBoxLayout *projects_ = nullptr;
     QVBoxLayout *recent_ = nullptr;
