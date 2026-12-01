@@ -7,6 +7,7 @@
 #include <QFileDialog>
 #include <QFontDatabase>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -190,17 +191,57 @@ QPlainTextEdit *reader(const QString &name, QWidget *parent)
     return edit;
 }
 
-QLineEdit *filterBox(const QString &name, QWidget *parent)
-{
-    auto *edit = new QLineEdit(parent);
-    edit->setObjectName(name);
-    edit->setPlaceholderText("筛选文件名或路径");
-    edit->setClearButtonEnabled(true);
-    auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), edit);
-    escape->setContext(Qt::WidgetShortcut);
-    QObject::connect(escape, &QShortcut::activated, edit, &QLineEdit::clear);
-    return edit;
-}
+class ReviewFilter : public QLineEdit {
+public:
+    ReviewFilter(const QString &name, QListWidget *files, QPlainTextEdit *diff, QWidget *parent)
+        : QLineEdit(parent), files_(files), diff_(diff)
+    {
+        setObjectName(name);
+        setPlaceholderText("筛选文件名或路径");
+        setAccessibleName("筛选变更文件");
+        setToolTip("↑ ↓ 选择匹配文件，Enter 查看差异，Esc 清除筛选");
+        setAccessibleDescription(toolTip());
+        setClearButtonEnabled(true);
+        auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+        escape->setContext(Qt::WidgetShortcut);
+        connect(escape, &QShortcut::activated, this, &QLineEdit::clear);
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const auto key = event->key();
+        if ((event->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+            if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+                if (const auto *item = files_->currentItem(); item && !item->isHidden())
+                    diff_->setFocus(Qt::ShortcutFocusReason);
+                event->accept();
+                return;
+            }
+            if (key == Qt::Key_Up || key == Qt::Key_Down) {
+                const int step = key == Qt::Key_Up ? -1 : 1;
+                const int current = files_->currentRow();
+                const int start = current >= 0 ? current + step :
+                                  step > 0 ? 0 : files_->count() - 1;
+                for (int row = start; row >= 0 && row < files_->count(); row += step) {
+                    auto *item = files_->item(row);
+                    if (!item->isHidden()) {
+                        files_->setCurrentRow(row);
+                        files_->scrollToItem(item);
+                        break;
+                    }
+                }
+                event->accept();
+                return;
+            }
+        }
+        QLineEdit::keyPressEvent(event);
+    }
+
+private:
+    QListWidget *files_;
+    QPlainTextEdit *diff_;
+};
 
 int selectFiltered(QListWidget *list, const QString &query, const QString &preferred)
 {
@@ -266,8 +307,6 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     summary_->setTextFormat(Qt::PlainText);
     summary_->setWordWrap(true);
     workspaceLayout->addWidget(summary_);
-    workspaceSearch_ = filterBox("workspaceFilter", workspace);
-    workspaceLayout->addWidget(workspaceSearch_);
     auto *split = new QSplitter(Qt::Vertical, workspace);
     files_ = new QListWidget(split);
     files_->setObjectName("changedFiles");
@@ -281,7 +320,11 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     highlighter_ = new DiffColors(patch_->document());
     split->setChildrenCollapsible(false);
     split->setSizes({112, 420});
+    workspaceSearch_ = new ReviewFilter("workspaceFilter", files_, patch_, workspace);
+    workspaceLayout->addWidget(workspaceSearch_);
     workspaceLayout->addWidget(split, 1);
+    setTabOrder(workspaceSearch_, files_);
+    setTabOrder(files_, patch_);
     workspaceLayout->addWidget(new HunkNavigation(patch_, workspace));
     auto *actions = new QHBoxLayout;
     reference_ = new QPushButton("引用到草稿", this);
@@ -304,15 +347,17 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     auto *session = new QWidget(tabs_);
     auto *sessionLayout = new QVBoxLayout(session);
     sessionLayout->setContentsMargins(0, 8, 0, 0);
-    sessionSearch_ = filterBox("sessionFilter", session);
-    sessionLayout->addWidget(sessionSearch_);
     auto *sessionSplit = new QSplitter(Qt::Vertical, session);
     changes_ = new QListWidget(sessionSplit);
     sessionDiff_ = reader("sessionDiff", sessionSplit);
     sessionDiff_->setFont(monospace);
     sessionSplit->setChildrenCollapsible(false);
     sessionSplit->setSizes({145, 360});
+    sessionSearch_ = new ReviewFilter("sessionFilter", changes_, sessionDiff_, session);
+    sessionLayout->addWidget(sessionSearch_);
     sessionLayout->addWidget(sessionSplit, 1);
+    setTabOrder(sessionSearch_, changes_);
+    setTabOrder(changes_, sessionDiff_);
     tabs_->addTab(session, "会话变更");
 
     auto *activityPage = new QWidget(tabs_);

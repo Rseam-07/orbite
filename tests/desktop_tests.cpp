@@ -289,6 +289,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(sessionDiff->toPlainText().contains("Qt 工作树验收"), 5000);
         sessionFilter->setText("missing.txt");
         QVERIFY(sessionDiff->toPlainText().isEmpty());
+        QApplication::setActiveWindow(&window);
+        sessionFilter->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(sessionFilter));
+        QTest::keyClick(sessionFilter, Qt::Key_Return);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(sessionFilter));
+        sessionFilter->setText("REVIEW");
+        QTRY_VERIFY(sessionDiff->toPlainText().contains("Qt 工作树验收"));
+        QTest::keyClick(sessionFilter, Qt::Key_Enter, Qt::KeypadModifier);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(sessionDiff));
+        QVERIFY(input->toPlainText().isEmpty());
         tabs->setCurrentIndex(0);
         QVERIFY(filter->text().isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(list->isVisible() &&
@@ -614,6 +624,28 @@ private slots:
         filter->setText("LINES");
         QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled() && patch->toPlainText() == originalPatch, 6000);
         QCOMPARE(patch->textCursor().blockNumber(), contextBlock);
+
+        // Filtered keyboard review skips hidden rows and does not edit or send the draft.
+        filter->setText("Z-");
+        filter->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(filter));
+        const auto currentFile = [&] { return files->currentItem() ?
+            files->currentItem()->data(Qt::UserRole).toString() : QString(); };
+        QCOMPARE(currentFile(), "Z-DELETED.txt");
+        const auto draftBeforeKeys = composer->toPlainText();
+        QTest::keyClick(filter, Qt::Key_Down);
+        QCOMPARE(currentFile(), "Z-OPAQUE.bin");
+        QTest::keyClick(filter, Qt::Key_Down);
+        QCOMPARE(currentFile(), "Z-OPAQUE.bin");
+        QTest::keyClick(filter, Qt::Key_Up);
+        QCOMPARE(currentFile(), "Z-DELETED.txt");
+        QTest::keyClick(filter, Qt::Key_Up);
+        QCOMPARE(currentFile(), "Z-DELETED.txt");
+        QTest::keyClick(filter, Qt::Key_Return);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(patch));
+        QTRY_VERIFY_WITH_TIMEOUT(reference->isEnabled() && patch->toPlainText().contains("-obsolete"), 6000);
+        QCOMPARE(composer->toPlainText(), draftBeforeKeys);
+        QCOMPARE(controller.thread(id)->draft.text, draftBeforeKeys);
 
         // A fresh diff of the same path must not inherit stale coordinates.
         filter->clear();
