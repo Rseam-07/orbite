@@ -994,7 +994,8 @@ private slots:
         QCOMPARE(more->text(), "显示更早的会话（还剩 4 个）");
 
         view.rebuild("alpha"); // The regular background refresh must not collapse the page.
-        QCOMPARE(rows().size(), 19);
+        // A rebuild defers showing new row containers until processing layout events.
+        QTRY_COMPARE(rows().size(), 19);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows()[7]));
         more->click();
         QTRY_COMPARE(rows().size(), 23);
@@ -1007,11 +1008,11 @@ private slots:
         QCOMPARE(selected.first().first().toString(), "earlier-22");
 
         view.rebuild("beta");
-        QCOMPARE(rows().size(), 1);
+        QTRY_COMPARE(rows().size(), 1);
         QCOMPARE(id(rows().first()), "elsewhere");
         QVERIFY(!more->isVisible());
         view.rebuild("alpha");
-        QCOMPARE(rows().size(), 7);
+        QTRY_COMPARE(rows().size(), 7);
         QCOMPARE(more->text(), "显示更早的会话（还剩 16 个）");
     }
 
