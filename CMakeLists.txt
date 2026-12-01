@@ -16,6 +16,17 @@ endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Concurrent Sql)
 
+# Qt 6.8.3 exports an unused AGL dependency, removed by the macOS 26 SDK.
+# Backport the link-interface part of qtbase cdb33c3d562 without changing
+# the Qt binaries, deployment target, or any other graphics framework.
+if(APPLE AND TARGET WrapOpenGL::WrapOpenGL)
+    get_target_property(orbite_opengl_links WrapOpenGL::WrapOpenGL INTERFACE_LINK_LIBRARIES)
+    if(orbite_opengl_links)
+        list(FILTER orbite_opengl_links EXCLUDE REGEX "^-framework AGL$|(^|/)AGL[.]framework(/|$)")
+        set_property(TARGET WrapOpenGL::WrapOpenGL PROPERTY INTERFACE_LINK_LIBRARIES "${orbite_opengl_links}")
+    endif()
+endif()
+
 add_library(orbite_core STATIC
     src/common.cpp src/profile.cpp src/workspace.cpp src/attachments.cpp
     src/rpc.cpp src/acp.cpp src/computer_use.cpp)
