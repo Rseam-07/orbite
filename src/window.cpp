@@ -3214,6 +3214,17 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     Draft draft = thread->draft;
     const auto before = draft.files.size();
     const auto existing = draft.files;
+    // Folder contents are checked by staging, not by walking directories on
+    // the UI thread. Only count the known regular-file portion of the budget.
+    qint64 remainingBytes = AttachmentByteLimit;
+    for (const auto &path : existing) {
+        try {
+            const auto file = describeAttachment(path);
+            remainingBytes -= qMin(remainingBytes, file.size);
+        } catch (const Failure &) {
+            // An unavailable or changed source stays in the draft for repair.
+        }
+    }
     QSet<QString> alreadyAttached;
     QStringList rejected;
     bool skippedAtLimit = false;
@@ -3232,10 +3243,16 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
         }
         try {
             const auto file = describeAttachment(path);
-            if (existing.contains(file.path))
+            if (existing.contains(file.path)) {
                 alreadyAttached.insert(file.path);
-            else if (!draft.files.contains(file.path))
+            } else if (!draft.files.contains(file.path)) {
+                if (file.size > remainingBytes) {
+                    rejected << QString("文件「%1」未添加：已选文件的总大小会超过 64 MiB。").arg(file.name);
+                    continue;
+                }
                 draft.files << file.path;
+                remainingBytes -= file.size;
+            }
         } catch (const Failure &error) {
             rejected << error.text;
         }

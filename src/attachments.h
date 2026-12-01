@@ -10,6 +10,8 @@ class QTemporaryDir;
 
 namespace orbite {
 
+inline constexpr qint64 AttachmentByteLimit = 64 * 1024 * 1024;
+
 struct Attachment {
     QString name;
     QString path;

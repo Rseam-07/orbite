@@ -4667,6 +4667,62 @@ private slots:
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
     }
 
+    void droppingFilesChecksTheDraftByteBudgetBeforeSend()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/project";
+        const auto folder = workspace + "/folder";
+        QVERIFY(QDir().mkpath(folder));
+        const auto existing = workspace + "/existing.bin";
+        const auto rejected = workspace + "/over.bin";
+        const auto fits = workspace + "/exact.bin";
+        const auto makeFile = [](const QString &path, qint64 size) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly) && file.resize(size);
+        };
+        QVERIFY(makeFile(existing, AttachmentByteLimit - 8));
+        QVERIFY(makeFile(rejected, 9));
+        QVERIFY(makeFile(fits, 8));
+
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        auto *input = window.findChild<QPlainTextEdit *>("composerEdit");
+        auto *notice = window.findChild<QLabel *>("attachmentIntakeNoticeText");
+        QVERIFY(frame && input && notice);
+        input->setPlainText("Keep this draft");
+        const auto dropPaths = [frame](const QList<QUrl> &urls) {
+            QMimeData mime;
+            mime.setUrls(urls);
+            QDragEnterEvent enter(QPoint(2, 2), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(frame, &enter);
+            QDropEvent drop(QPoint(2, 2), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(frame, &drop);
+            return enter.isAccepted() && drop.isAccepted();
+        };
+        QVERIFY(dropPaths({QUrl::fromLocalFile(existing)}));
+        QVERIFY(dropPaths({QUrl::fromLocalFile(existing), QUrl::fromLocalFile(rejected),
+                           QUrl::fromLocalFile(fits), QUrl::fromLocalFile(folder)}));
+        const QStringList expected{QFileInfo(existing).canonicalFilePath(), QFileInfo(fits).canonicalFilePath(),
+                                   QFileInfo(folder).canonicalFilePath()};
+        QCOMPARE(controller.thread(id)->draft.files, expected);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Keep this draft"));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(notice->isVisible());
+        QVERIFY(notice->text().contains("已添加 2 项"));
+        QVERIFY(notice->text().contains("over.bin"));
+        QVERIFY(notice->text().contains("总大小会超过 64 MiB"));
+    }
+
     void oversizedDropKeepsTheValidFileAndTheUnsentDraft()
     {
         QTemporaryDir temp;

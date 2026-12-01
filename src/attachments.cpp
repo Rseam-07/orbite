@@ -19,7 +19,6 @@
 namespace orbite {
 namespace {
 
-constexpr qint64 maxBytes = 64 * 1024 * 1024;
 constexpr int maxEntries = 1000;
 constexpr auto privateDirectory = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner;
 constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
@@ -93,7 +92,7 @@ public:
         QFile input(sourcePath);
         openSource(input, sourcePath);
         const auto length = input.size();
-        if (length < 0 || length > maxBytes - bytes)
+        if (length < 0 || length > AttachmentByteLimit - bytes)
             throw Failure("附件总大小超过 64 MiB。");
         QFile output(target);
         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly) || !output.setPermissions(privateFile))
@@ -139,7 +138,7 @@ Attachment describeAttachment(const QString &path)
     const auto size = directory ? qint64(0) : file.size();
     // This check is only metadata. Folders and combined size still need
     // the bounded staging pass; keep that check when a source changes.
-    if (size > maxBytes)
+    if (size > AttachmentByteLimit)
         throw Failure(QString("文件「%1」超过 64 MiB，请减小后重试。").arg(name));
     return {name, canonical, directory, size};
 }
