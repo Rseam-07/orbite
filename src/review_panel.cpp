@@ -243,6 +243,31 @@ private:
     QPlainTextEdit *diff_;
 };
 
+QLabel *addFilterRow(QVBoxLayout *layout, QLineEdit *filter, const char *name, QWidget *parent)
+{
+    auto *row = new QHBoxLayout;
+    row->setSpacing(6);
+    row->addWidget(filter, 1);
+    auto *count = new QLabel(parent);
+    count->setObjectName(name);
+    count->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    count->hide();
+    row->addWidget(count);
+    layout->addLayout(row);
+    return count;
+}
+
+void showFilterCount(QLabel *count, bool visible, int matches, int total)
+{
+    if (visible) {
+        const auto detail = QString("匹配 %1 项，共 %2 项文件").arg(matches).arg(total);
+        count->setText(QString("%1 / %2").arg(matches).arg(total));
+        count->setAccessibleName(detail);
+        count->setToolTip(detail);
+    }
+    count->setVisible(visible);
+}
+
 int selectFiltered(QListWidget *list, const QString &query, const QString &preferred)
 {
     const QSignalBlocker blocked(list);
@@ -310,6 +335,7 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     auto *split = new QSplitter(Qt::Vertical, workspace);
     files_ = new QListWidget(split);
     files_->setObjectName("changedFiles");
+    files_->setTextElideMode(Qt::ElideMiddle);
     files_->setMinimumHeight(40);
     files_->setMaximumHeight(175);
     patch_ = reader("gitPatch", split);
@@ -321,7 +347,7 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     split->setChildrenCollapsible(false);
     split->setSizes({112, 420});
     workspaceSearch_ = new ReviewFilter("workspaceFilter", files_, patch_, workspace);
-    workspaceLayout->addWidget(workspaceSearch_);
+    workspaceMatches_ = addFilterRow(workspaceLayout, workspaceSearch_, "workspaceReviewMatches", workspace);
     workspaceLayout->addWidget(split, 1);
     setTabOrder(workspaceSearch_, files_);
     setTabOrder(files_, patch_);
@@ -349,12 +375,13 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     sessionLayout->setContentsMargins(0, 8, 0, 0);
     auto *sessionSplit = new QSplitter(Qt::Vertical, session);
     changes_ = new QListWidget(sessionSplit);
+    changes_->setTextElideMode(Qt::ElideMiddle);
     sessionDiff_ = reader("sessionDiff", sessionSplit);
     sessionDiff_->setFont(monospace);
     sessionSplit->setChildrenCollapsible(false);
     sessionSplit->setSizes({145, 360});
     sessionSearch_ = new ReviewFilter("sessionFilter", changes_, sessionDiff_, session);
-    sessionLayout->addWidget(sessionSearch_);
+    sessionMatches_ = addFilterRow(sessionLayout, sessionSearch_, "sessionReviewMatches", session);
     sessionLayout->addWidget(sessionSplit, 1);
     setTabOrder(sessionSearch_, changes_);
     setTabOrder(changes_, sessionDiff_);
@@ -430,6 +457,8 @@ void ReviewPanel::bind(const QString &id)
     activity_->clear();
     activityDirty_ = true;
     review_ = {};
+    workspaceLoaded_ = false;
+    workspaceMatches_->hide();
     refreshing_ = false;
     patchReady_ = false;
     ++refreshSequence_;
@@ -447,6 +476,7 @@ void ReviewPanel::bind(const QString &id)
         sessionSearch_->setText(sessionFilters_.value(id).text);
     }
     summary_->setText(id_.isEmpty() ? "选择一个会话以查看变更。" : "点击刷新查看工作区。");
+    filterSession();
     updateActivity();
     updateActions();
     if (isVisible() && !id_.isEmpty())
@@ -461,6 +491,8 @@ void ReviewPanel::refresh()
     const auto generation = ++refreshSequence_;
     ++fileSequence_;
     refreshing_ = true;
+    workspaceLoaded_ = false;
+    workspaceMatches_->hide();
     patchReady_ = false;
     updateActions();
     try {
@@ -475,6 +507,7 @@ void ReviewPanel::refresh()
             if (generation != refreshSequence_)
                 return;
             refreshing_ = false;
+            workspaceLoaded_ = result.value.has_value();
             {
                 const QSignalBlocker block(files_);
                 files_->clear();
@@ -512,7 +545,9 @@ void ReviewPanel::refresh()
 void ReviewPanel::filterWorkspace(bool reload)
 {
     const auto filter = workspaceFilters_.value(id_);
-    const auto matches = selectFiltered(files_, filter.text.trimmed(), filter.selection);
+    const auto query = filter.text.trimmed();
+    const auto matches = selectFiltered(files_, query, filter.selection);
+    showFilterCount(workspaceMatches_, workspaceLoaded_ && !query.isEmpty(), matches, files_->count());
     files_->setMaximumHeight(qBound(43, matches * 32 + 8, 175));
     const auto row = files_->currentRow();
     if (row < 0) {
@@ -530,7 +565,9 @@ void ReviewPanel::filterWorkspace(bool reload)
 void ReviewPanel::filterSession()
 {
     const auto filter = sessionFilters_.value(id_);
-    selectFiltered(changes_, filter.text.trimmed(), filter.selection);
+    const auto query = filter.text.trimmed();
+    const auto matches = selectFiltered(changes_, query, filter.selection);
+    showFilterCount(sessionMatches_, !id_.isEmpty() && !query.isEmpty(), matches, changes_->count());
     setSessionDiff();
 }
 
@@ -624,6 +661,7 @@ void ReviewPanel::updateActivity()
             for (const auto &path : paths) {
                 auto *row = new QListWidgetItem(path, changes_);
                 row->setData(Qt::UserRole, path);
+                row->setToolTip(path);
             }
             filterSession();
         } else {

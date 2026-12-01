@@ -67,12 +67,15 @@ private:
     qsizetype refreshSequence_ = 0;
     qsizetype fileSequence_ = 0;
     bool refreshing_ = false;
+    bool workspaceLoaded_ = false;
     bool patchReady_ = false;
     bool exporting_ = false;
     QTabWidget *tabs_ = nullptr;
     QLabel *summary_ = nullptr;
     QLineEdit *workspaceSearch_ = nullptr;
     QLineEdit *sessionSearch_ = nullptr;
+    QLabel *workspaceMatches_ = nullptr;
+    QLabel *sessionMatches_ = nullptr;
     QListWidget *files_ = nullptr;
     QListWidget *changes_ = nullptr;
     QPlainTextEdit *patch_ = nullptr;

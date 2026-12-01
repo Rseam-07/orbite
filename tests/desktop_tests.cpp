@@ -273,22 +273,35 @@ private slots:
         QVERIFY(list);
         QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, 5000);
         auto *filter = window.findChild<QLineEdit *>("workspaceFilter");
-        QVERIFY(filter);
+        auto *workspaceMatches = window.findChild<QLabel *>("workspaceReviewMatches");
+        QVERIFY(filter && workspaceMatches);
+        QVERIFY(!workspaceMatches->isVisible());
+        QCOMPARE(list->textElideMode(), Qt::ElideMiddle);
         filter->setText("different.txt");
         QCOMPARE(list->currentRow(), -1);
         QVERIFY(patchView->toPlainText().isEmpty());
+        QVERIFY(workspaceMatches->isVisible());
+        QCOMPARE(workspaceMatches->text(), "0 / 1");
         filter->setText("REVIEW");
         QTRY_VERIFY_WITH_TIMEOUT(patchView->toPlainText().contains("Qt 工作树验收"), 5000);
+        QCOMPARE(workspaceMatches->text(), "1 / 1");
+        QCOMPARE(workspaceMatches->accessibleName(), "匹配 1 项，共 1 项文件");
+        QVERIFY(captureView(window, "-review-filter"));
         filter->clear();
+        QVERIFY(!workspaceMatches->isVisible());
         auto *tabs = panel->findChild<QTabWidget *>();
         QVERIFY(tabs);
         tabs->setCurrentIndex(1);
         auto *sessionFilter = window.findChild<QLineEdit *>("sessionFilter");
         auto *sessionDiff = window.findChild<QPlainTextEdit *>("sessionDiff");
-        QVERIFY(sessionFilter && sessionDiff);
+        auto *sessionMatches = window.findChild<QLabel *>("sessionReviewMatches");
+        QVERIFY(sessionFilter && sessionDiff && sessionMatches);
         QTRY_VERIFY_WITH_TIMEOUT(sessionDiff->toPlainText().contains("Qt 工作树验收"), 5000);
+        QVERIFY(!sessionMatches->isVisible());
         sessionFilter->setText("missing.txt");
         QVERIFY(sessionDiff->toPlainText().isEmpty());
+        QVERIFY(sessionMatches->isVisible());
+        QCOMPARE(sessionMatches->text(), "0 / 1");
         QApplication::setActiveWindow(&window);
         sessionFilter->setFocus();
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(sessionFilter));
@@ -627,6 +640,9 @@ private slots:
 
         // Filtered keyboard review skips hidden rows and does not edit or send the draft.
         filter->setText("Z-");
+        auto *matches = window.findChild<QLabel *>("workspaceReviewMatches");
+        QVERIFY(matches && matches->isVisible());
+        QCOMPARE(matches->text(), "2 / 3");
         filter->setFocus();
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(filter));
         const auto currentFile = [&] { return files->currentItem() ?
