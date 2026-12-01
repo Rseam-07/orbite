@@ -128,7 +128,7 @@ int main(int argc, char **argv)
     const bool terminalHistory = projectName == "history-terminal-login";
     const bool terminalOnly = projectName == "auth-terminal" || terminalHistory;
     bool authenticated = (projectName != "auth" && !terminalOnly) ||
-                         (terminalHistory && QFileInfo::exists(cwd + "/fixture-signed-in"));
+                         (terminalOnly && QFileInfo::exists(cwd + "/fixture-signed-in"));
     QString session = "fixture-session";
     QString model = "test";
     QString effort = "medium";

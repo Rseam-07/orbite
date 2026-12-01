@@ -3497,6 +3497,46 @@ private slots:
         QCOMPARE(connectButton->text(), "重新连接");
         QCOMPARE(controller.thread(id)->draft.text, QString("Keep the terminal sign-in draft"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        bool staleDisabled = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("terminalLoginDialog");
+            if (!dialog)
+                return;
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto *retry = dialog->findChild<QPushButton *>("retryTerminalSession");
+            if (!retry || !retry->isEnabled())
+                return;
+            window.openPath(root + "/auth");
+            window.openPath(root + "/auth-terminal");
+            staleDisabled = window.currentId() == id && !retry->isEnabled();
+            retry->click();
+        });
+        help->click();
+        QVERIFY(staleDisabled);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+
+        bool retried = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("terminalLoginDialog");
+            if (!dialog)
+                return;
+            const auto close = qScopeGuard([&] { if (!retried) dialog->reject(); });
+            auto *target = dialog->findChild<QLabel *>("terminalLoginSessionTarget");
+            auto *retry = dialog->findChild<QPushButton *>("retryTerminalSession");
+            QVERIFY(target && target->accessibleName().contains(controller.thread(id)->title));
+            QVERIFY(retry && retry->isEnabled());
+            QFile marker(root + "/auth-terminal/fixture-signed-in");
+            QVERIFY(marker.open(QIODevice::WriteOnly));
+            marker.close();
+            retry->click();
+            retried = true;
+        });
+        help->click();
+        QVERIFY(retried);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        QCOMPARE(controller.thread(id)->draft.text, "Keep the terminal sign-in draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
     void autosaveRetriesTransientFailureAndStopsAfterItsBudget()

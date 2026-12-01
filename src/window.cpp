@@ -1887,7 +1887,16 @@ void Window::showTerminalLogin(const QString &command, const QString &historyPro
         return;
     const bool history = !historyProject.isEmpty();
     const auto project = controller_.projects().value(historyProject);
-    if (history && project.root.isEmpty())
+    const auto targetId = current_;
+    const auto targetView = sessionViewSerial_;
+    const auto canReconnect = [this, targetId, targetView, command] {
+        const auto *thread = controller_.thread(targetId);
+        const auto run = controller_.runtime(targetId);
+        return current_ == targetId && sessionViewSerial_ == targetView && thread && !thread->archived &&
+               run.phase == Phase::Offline && run.recovery == ConnectionRecovery::TerminalLogin &&
+               run.terminalLogin == command;
+    };
+    if ((history && project.root.isEmpty()) || (!history && !canReconnect()))
         return;
 #ifdef Q_OS_WIN
     const QString shell = "PowerShell";
@@ -1897,7 +1906,7 @@ void Window::showTerminalLogin(const QString &command, const QString &historyPro
     QDialog dialog(this);
     dialog.setObjectName("terminalLoginDialog");
     dialog.setWindowTitle("在终端登录 Antigravity");
-    dialog.resize(510, history ? 210 : 180);
+    dialog.resize(510, 210);
     auto *layout = new QVBoxLayout(&dialog);
     const QString steps = history
         ? "在 %1 中运行下方命令。完成 Google 登录后，点击「重新读取会话」。不会自动导入。"
@@ -1912,6 +1921,13 @@ void Window::showTerminalLogin(const QString &command, const QString &historyPro
         destination->setTextFormat(Qt::PlainText);
         destination->setAccessibleName("读取会话的原项目：" + path);
         destination->setToolTip(QString("<p>%1</p>").arg(path.toHtmlEscaped()));
+        layout->addWidget(destination);
+    } else {
+        const auto target = controller_.thread(targetId)->title;
+        auto *destination = new ElidedLabel("重新连接：" + target, &dialog);
+        destination->setObjectName("terminalLoginSessionTarget");
+        destination->setTextFormat(Qt::PlainText);
+        destination->setAccessibleName("重新连接：" + target);
         layout->addWidget(destination);
     }
     auto *commandView = new QPlainTextEdit(command, &dialog);
@@ -1931,17 +1947,32 @@ void Window::showTerminalLogin(const QString &command, const QString &historyPro
             QGuiApplication::clipboard()->setText(command);
         copy->setText("已复制");
     });
-    if (history) {
-        auto *retry = buttons->addButton("重新读取会话", QDialogButtonBox::ActionRole);
-        retry->setObjectName("retryTerminalHistory");
-        retry->setAutoDefault(false);
-        connect(retry, &QPushButton::clicked, &dialog, &QDialog::accept);
+    auto *retry = buttons->addButton(history ? "重新读取会话" : "重新连接", QDialogButtonBox::ActionRole);
+    retry->setObjectName(history ? "retryTerminalHistory" : "retryTerminalSession");
+    retry->setAutoDefault(false);
+    if (!history) {
+        const auto refreshRetry = [retry, instructions, canReconnect, prompt = steps.arg(shell)] {
+            const bool available = canReconnect();
+            retry->setEnabled(available);
+            instructions->setText(available ? prompt : QString("原会话已切换或不再需要此命令。请关闭后回到目标会话。"));
+        };
+        connect(this, &Window::sessionViewChanged, &dialog, refreshRetry);
+        connect(&controller_, &Controller::threadChanged, &dialog, [targetId, refreshRetry](const QString &id) {
+            if (id == targetId)
+                refreshRetry();
+        });
+        refreshRetry();
     }
+    connect(retry, &QPushButton::clicked, &dialog, &QDialog::accept);
     layout->addWidget(buttons);
     commandView->setFocus(Qt::OtherFocusReason);
-    if (dialog.exec() == QDialog::Accepted && history) {
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    if (history) {
         info("正在重新读取原项目的 Antigravity 会话…");
         controller_.listRemote(historyProject);
+    } else if (canReconnect()) {
+        controller_.connectThread(targetId);
     }
 }
 
