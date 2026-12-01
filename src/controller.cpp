@@ -99,6 +99,18 @@ void Controller::setSetting(const QString &key, const QString &value)
     profile_.setSetting(key, value);
     if (changedDriver) {
         ++driverConfigurationRevision_;
+        QStringList pending;
+        for (auto run = runtime_.cbegin(); run != runtime_.cend(); ++run) {
+            const auto *session = thread(run.key());
+            if (session && session->useCua &&
+                (run->phase == Phase::Connecting || run->phase == Phase::NeedAuth))
+                pending << run.key();
+        }
+        // These attempts can carry a pending send. Never attach the previous
+        // driver or resume that send after the configured path has changed.
+        for (const auto &id : pending)
+            abortConnection(id, "驱动路径已更改，本次连接已取消。草稿和排队消息已保留，请手动重新连接。",
+                            ConnectionRecovery::DriverUnavailable);
         emit driverConfigurationChanged();
     }
 }

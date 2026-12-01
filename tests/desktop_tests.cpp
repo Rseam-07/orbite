@@ -3199,6 +3199,64 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void changingDriverCancelsPendingComputerUseConnectionWithoutSending()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/pending-driver";
+        const auto plain = root + "/plain-session";
+        QVERIFY(QDir().mkdir(project) && QDir().mkdir(plain));
+        const auto marker = root + "/old-driver-started";
+        const auto restore = qScopeGuard([] {
+            qunsetenv("ORBITE_TEST_DRIVER_STATUS");
+            qunsetenv("ORBITE_TEST_DRIVER_PROBE_MARKER");
+        });
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", "delayed-ready"));
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_PROBE_MARKER", QFile::encodeName(marker)));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("driver", fixture);
+        const auto id = controller.newThread(controller.openProject(project));
+        const auto unaffected = controller.newThread(controller.openProject(plain));
+        controller.setCua(id, true);
+        controller.setDraft(id, {"Never send after a driver choice changes", {}});
+        controller.connectThread(unaffected);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(unaffected).phase, Phase::Ready, 6000);
+        controller.send(id);
+        QCOMPARE(controller.runtime(id).phase, Phase::Connecting);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker), 4000);
+        controller.setSetting("driver", fixture + "-not-selected-anymore");
+        QVERIFY(controller.thread(id)->useCua);
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QVERIFY(controller.runtime(id).recovery == ConnectionRecovery::DriverUnavailable);
+        QVERIFY(controller.runtime(id).status.contains("驱动路径已更改"));
+        QCOMPARE(controller.runtime(id).source, SendSource::None);
+        QVERIFY(!controller.runtime(id).client);
+        QCOMPARE(controller.runtime(unaffected).phase, Phase::Ready);
+
+        controller.setSetting("driver", fixture);
+        QFile release(marker + ".resume");
+        QVERIFY(release.open(QIODevice::WriteOnly));
+        release.close();
+        QVERIFY(QThreadPool::globalInstance()->waitForDone(6000));
+        QCoreApplication::processEvents();
+        QVERIFY(!controller.runtime(id).client && controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        QCOMPARE(controller.thread(id)->draft.text, QString("Never send after a driver choice changes"));
+
+        qunsetenv("ORBITE_TEST_DRIVER_STATUS");
+        controller.connectThread(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+        QCOMPARE(controller.runtime(id).source, SendSource::None);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.thread(id)->draft.text, QString("Never send after a driver choice changes"));
+    }
+
     void computerUseCanBeRevokedWhileCheckingTheDriver()
     {
         QTemporaryDir temp;
