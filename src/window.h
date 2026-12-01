@@ -70,6 +70,7 @@ private:
     void chooseAttachment(bool folder);
     void replaceAttachment(const QString &id, const QString &path, bool folder);
     void renderFiles(const Draft &draft);
+    void showAttachmentNotice(const QString &message = {});
     void syncAttachmentTray();
     void removeDraftAttachments(const QString &id, const QString &path = {});
     void restoreRemovedAttachment();
@@ -172,6 +173,8 @@ private:
     QFrame *composer_ = nullptr;
     QPlainTextEdit *input_ = nullptr;
     QWidget *files_ = nullptr;
+    QWidget *attachmentNotice_ = nullptr;
+    QLabel *attachmentNoticeText_ = nullptr;
     QPointer<QFileDialog> attachmentPicker_;
     QHash<QString, QString> attachmentPickerLocations_;
     QPushButton *attachmentTrayToggle_ = nullptr;

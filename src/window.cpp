@@ -1269,6 +1269,30 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         syncAttachmentTray();
     });
     composerLayout->addWidget(files_);
+    attachmentNotice_ = new QWidget(composer_);
+    attachmentNotice_->setObjectName("attachmentIntakeNotice");
+    auto *attachmentNoticeRow = new QHBoxLayout(attachmentNotice_);
+    attachmentNoticeRow->setContentsMargins(3, 0, 0, 0);
+    attachmentNoticeRow->setSpacing(4);
+    attachmentNoticeText_ = label({}, "attachmentIntakeNoticeText", attachmentNotice_);
+    attachmentNoticeText_->setWordWrap(true);
+    attachmentNoticeText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    attachmentNoticeRow->addWidget(attachmentNoticeText_, 1);
+    auto *dismissAttachmentNotice = button("×", attachmentNotice_);
+    dismissAttachmentNotice->setObjectName("dismissAttachmentIntakeNotice");
+    dismissAttachmentNotice->setProperty("small", true);
+    dismissAttachmentNotice->setProperty("ghost", true);
+    dismissAttachmentNotice->setAccessibleName("关闭附件提示");
+    dismissAttachmentNotice->setToolTip("关闭附件提示，不移除附件");
+    attachmentNoticeRow->addWidget(dismissAttachmentNotice, 0, Qt::AlignTop);
+    connect(dismissAttachmentNotice, &QPushButton::clicked, this, [this, dismissAttachmentNotice] {
+        const bool restoreFocus = dismissAttachmentNotice->hasFocus();
+        showAttachmentNotice();
+        if (restoreFocus && input_->isEnabled())
+            input_->setFocus(Qt::OtherFocusReason);
+    });
+    attachmentNotice_->hide();
+    composerLayout->addWidget(attachmentNotice_);
     undoAttachment_ = button("撤销移除附件", composer_);
     undoAttachment_->setObjectName("undoAttachmentRemoval");
     undoAttachment_->setProperty("ghost", true);
@@ -2182,6 +2206,7 @@ void Window::selectThread(const QString &id)
     if (id != current_) {
         ++sessionViewSerial_;
         attachmentTrayExpanded_ = false;
+        showAttachmentNotice();
         closeTranscriptFind(false);
         clearSearchHighlight();
         searchHistoryEnd_ = 0;
@@ -3080,6 +3105,12 @@ void Window::syncApprovalDetail()
     allow_->setEnabled(!approval.allow.isEmpty());
 }
 
+void Window::showAttachmentNotice(const QString &message)
+{
+    attachmentNoticeText_->setText(message);
+    attachmentNotice_->setVisible(!message.isEmpty());
+}
+
 void Window::appendFiles(const QStringList &paths, const QImage &image)
 {
     const auto *thread = controller_.thread(current_);
@@ -3148,7 +3179,19 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
         feedback << (screenshotAtLimit ? QString("截图未加入，移除一项后可重新粘贴。")
                                        : QString("其余附件未加入，移除一项后可重试。"));
     }
-    feedback.append(rejected);
+    QStringList warning;
+    if (skippedAtLimit)
+        warning << feedback.last();
+    QStringList rejection;
+    if (!rejected.isEmpty())
+        rejection << rejected.first().simplified();
+    if (rejected.size() > 1)
+        rejection << QString("另有 %1 项未添加。").arg(rejected.size() - 1);
+    warning.append(rejection);
+    if (!warning.isEmpty() && added)
+        warning.prepend(QString("已添加 %1 项。").arg(added));
+    showAttachmentNotice(warning.join(" "));
+    feedback.append(rejection);
     info(feedback.join(" "));
 }
 
