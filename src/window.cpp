@@ -82,6 +82,7 @@
 #include <QVariantAnimation>
 #include <QWidgetAction>
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace orbite {
@@ -1931,26 +1932,59 @@ void Window::switchSession()
     constexpr int maxRows = 80;
     const auto refresh = [&] {
         results->clear();
-        const auto tokens = query->text().simplified().split(' ', Qt::SkipEmptyParts);
+        const auto phrase = query->text().simplified();
+        const auto tokens = phrase.split(' ', Qt::SkipEmptyParts);
+        // Keep recency within each rank, but don't let dozens of path-only
+        // matches hide an older session whose title is the exact query.
+        std::array<QList<const Entry *>, 4> ranked;
         int matches = 0;
         for (const auto &entry : entries) {
-            const bool matched = std::all_of(tokens.cbegin(), tokens.cend(), [&](const QString &token) {
-                return entry.title.contains(token, Qt::CaseInsensitive) ||
-                       entry.path.contains(token, Qt::CaseInsensitive);
-            });
-            if (!matched)
-                continue;
-            if (++matches > maxRows)
+            int rank = 0;
+            if (!phrase.isEmpty()) {
+                if (entry.title.compare(phrase, Qt::CaseInsensitive) == 0) {
+                    rank = 0;
+                } else if (entry.title.startsWith(phrase, Qt::CaseInsensitive)) {
+                    rank = 1;
+                } else {
+                    bool matched = true;
+                    bool allInTitle = true;
+                    for (const auto &token : tokens) {
+                        if (entry.title.contains(token, Qt::CaseInsensitive))
+                            continue;
+                        allInTitle = false;
+                        if (!entry.path.contains(token, Qt::CaseInsensitive)) {
+                            matched = false;
+                            break;
+                        }
+                    }
+                    if (!matched)
+                        continue;
+                    rank = allInTitle ? 2 : 3;
+                }
+            }
+            if (matches <= maxRows)
+                ++matches;
+            if (ranked[rank].size() < maxRows)
+                ranked[rank].append(&entry);
+            if (phrase.isEmpty() && matches > maxRows)
                 break;
-            auto *row = new QTreeWidgetItem(results, {entry.title, entry.workspace});
-            row->setData(0, Qt::UserRole, entry.id);
-            row->setToolTip(0, entry.title);
-            row->setToolTip(1, entry.path);
-            updateStatus(row);
+        }
+        int displayed = 0;
+        for (const auto &group : ranked) {
+            for (const auto *entry : group) {
+                if (displayed >= maxRows)
+                    break;
+                auto *row = new QTreeWidgetItem(results, {entry->title, entry->workspace});
+                row->setData(0, Qt::UserRole, entry->id);
+                row->setToolTip(0, entry->title);
+                row->setToolTip(1, entry->path);
+                updateStatus(row);
+                ++displayed;
+            }
         }
         results->setCurrentItem(results->topLevelItem(0));
         hint->setText(matches == 0 ? (entries.isEmpty() ? "暂无可切换的会话" : "没有匹配的会话") :
-                      matches > maxRows ? "仅显示最近 80 条匹配，请缩小搜索范围" :
+                      matches > maxRows ? "仅显示前 80 条匹配，请缩小搜索范围" :
                       "↑ ↓ 选择   ·   Enter 打开   ·   Esc 取消");
     };
     const auto openSelected = [&] {

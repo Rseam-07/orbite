@@ -1741,6 +1741,62 @@ private slots:
         QVERIFY(!sidebar->isChecked());
     }
 
+    void quickSwitchRanksOldExactTitlesAheadOfNewerPathMatches()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/meetings";
+        QVERIFY(QDir().mkdir(project));
+        Profile profile(root + "/profile");
+        profile.save(Project{"meetings", project});
+        const auto stamp = QDateTime::currentDateTimeUtc().addDays(-80);
+        const auto add = [&](const QString &id, const QString &title, int minutes) {
+            Thread thread;
+            thread.id = id;
+            thread.project = "meetings";
+            thread.title = title;
+            thread.updated = stamp.addSecs(minutes * 60);
+            profile.save(thread);
+        };
+        add("exact", "Meetings", 0);
+        add("prefix", "Meetings summary", 1);
+        add("title", "Notes for meetings", 2);
+        for (int i = 0; i < 86; ++i)
+            add(QString("recent-%1").arg(i), QString("Recent day %1").arg(i), 3 + i);
+        profile.setSetting("selected", "recent-85");
+        profile.setSetting("reduceMotion", "true");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        auto *action = window.findChild<QAction *>("quickSwitchSession");
+        QVERIFY(action);
+        bool checked = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("sessionSwitcher");
+            if (!dialog)
+                return;
+            const auto rejectIfOpen = qScopeGuard([&] { if (dialog->isVisible()) dialog->reject(); });
+            auto *query = dialog->findChild<QLineEdit *>("sessionSwitchQuery");
+            auto *results = dialog->findChild<QTreeWidget *>("sessionSwitchResults");
+            QVERIFY(query && results);
+            QCOMPARE(results->topLevelItemCount(), 80);
+            QVERIFY(results->topLevelItem(0)->text(0).startsWith("Recent day"));
+            query->setText("  MEETINGS ");
+            QCOMPARE(results->topLevelItemCount(), 80);
+            QCOMPARE(results->topLevelItem(0)->text(0), "Meetings");
+            QCOMPARE(results->topLevelItem(1)->text(0), "Meetings summary");
+            QCOMPARE(results->topLevelItem(2)->text(0), "Notes for meetings");
+            QCOMPARE(results->currentItem(), results->topLevelItem(0));
+            checked = true;
+            QTest::keyClick(query, Qt::Key_Return);
+        });
+        action->trigger();
+        QVERIFY(checked);
+        QCOMPARE(window.currentId(), QString("exact"));
+        QVERIFY(!controller.busy());
+    }
+
     void reducedMotionKeepsWorkbenchNavigationImmediate()
     {
         QTemporaryDir temp;
