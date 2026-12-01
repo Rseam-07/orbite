@@ -132,6 +132,7 @@ private:
         QStringList removed;
         QStringList remaining;
         qsizetype messageCount;
+        quint64 draftTransfer;
     };
     std::optional<RemovedAttachment> removedAttachment_;
     QStringList permissionKeys_;

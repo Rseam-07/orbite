@@ -4016,6 +4016,73 @@ private slots:
         QCOMPARE(controller.thread(id)->messages.size(), messages);
     }
 
+    void attachmentRemovalUndoCannotFollowDraftIntoAndOutOfQueue()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/attachments";
+        QVERIFY(QDir().mkdir(workspace));
+        QFile source(workspace + "/只留在原草稿.txt");
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        QCOMPARE(source.write("fixture"), 7);
+        source.close();
+        const QStringList files{QFileInfo(source).canonicalFilePath()};
+        QVERIFY(!files.first().isEmpty());
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *undo = window.findChild<QPushButton *>("undoAttachmentRemoval");
+        QVERIFY(!id.isEmpty() && undo);
+        controller.setDraft(id, {"activity wait", {}});
+        controller.send(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Running, 6000);
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(transcript);
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("Later fixture answer"), 6000);
+        const auto transcriptSize = controller.thread(id)->messages.size();
+        const auto chip = [&]() -> QPushButton * {
+            for (auto *button : window.findChildren<QPushButton *>("removeStagedAttachment")) {
+                if (button->isVisible())
+                    return button;
+            }
+            return nullptr;
+        };
+        controller.setDraft(id, {"original queued draft", files});
+        QTRY_VERIFY(chip());
+        chip()->click();
+        QVERIFY(undo->isVisible());
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{});
+        controller.queueDraft(id);
+        QCOMPARE(controller.thread(id)->queued.text, "original queued draft");
+        QVERIFY(!undo->isVisible());
+        controller.setDraft(id, {"separate unsent draft", {}});
+        QVERIFY(!undo->isVisible());
+        undo->click(); // Guard against stale activation, not only a hidden button.
+        QCOMPARE(controller.thread(id)->draft.text, "separate unsent draft");
+        QVERIFY(controller.thread(id)->draft.files.isEmpty());
+        QVERIFY(controller.thread(id)->queued.files.isEmpty());
+        controller.setDraft(id, {});
+        controller.restoreQueue(id);
+        QCOMPARE(controller.thread(id)->draft.text, "original queued draft");
+        QVERIFY(!undo->isVisible());
+        undo->click();
+        QVERIFY(controller.thread(id)->draft.files.isEmpty());
+        QVERIFY(controller.thread(id)->queued.empty());
+        QCOMPARE(controller.thread(id)->messages.size(), transcriptSize);
+        QVERIFY(QFileInfo(source).isFile());
+        controller.stop(id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
+    }
+
     void removedAttachmentCanBeRestoredOnlyToItsUnsentDraft()
     {
         QTemporaryDir temp;

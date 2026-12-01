@@ -2284,7 +2284,8 @@ void Window::syncThread()
     if (removedAttachment_ &&
         (!thread || current_ != removedAttachment_->thread || thread->archived ||
          run.phase == Phase::Preparing || thread->draft.files != removedAttachment_->remaining ||
-         thread->messages.size() != removedAttachment_->messageCount))
+         thread->messages.size() != removedAttachment_->messageCount ||
+         run.draftTransfer != removedAttachment_->draftTransfer))
         removedAttachment_.reset();
     undoAttachment_->setVisible(removedAttachment_.has_value());
 
@@ -3467,7 +3468,8 @@ void Window::removeDraftAttachments(const QString &id, const QString &path)
         draft.files.removeAt(index);
         removed << path;
     }
-    removedAttachment_ = RemovedAttachment{id, original, removed, draft.files, thread->messages.size()};
+    removedAttachment_ = RemovedAttachment{id, original, removed, draft.files, thread->messages.size(),
+                                           controller_.runtime(id).draftTransfer};
     if (removed.size() == 1) {
         const auto name = QFileInfo(path).fileName();
         const auto shortName = undoAttachment_->fontMetrics().elidedText(name, Qt::ElideMiddle, 180);
@@ -3491,7 +3493,8 @@ void Window::restoreRemovedAttachment()
     const auto &removed = *removedAttachment_;
     const auto *thread = controller_.thread(current_);
     if (!thread || current_ != removed.thread || thread->archived ||
-        thread->draft.files != removed.remaining || thread->messages.size() != removed.messageCount) {
+        thread->draft.files != removed.remaining || thread->messages.size() != removed.messageCount ||
+        controller_.runtime(current_).draftTransfer != removed.draftTransfer) {
         removedAttachment_.reset();
         undoAttachment_->hide();
         return;
