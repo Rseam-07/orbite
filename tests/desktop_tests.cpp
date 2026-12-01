@@ -1,3 +1,4 @@
+#include "attachments.h"
 #include "theme.h"
 #include "window.h"
 #include "workbench.h"
@@ -4479,6 +4480,61 @@ private slots:
         QVERIFY(QFileInfo::exists(folder + "/nested/同名.txt"));
         window.close();
         QCOMPARE(profile.threads().value(id).draft.files, QStringList{expected.first()});
+    }
+
+    void oversizedDropKeepsTheValidFileAndTheUnsentDraft()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/project";
+        QVERIFY(QDir().mkdir(workspace));
+        const auto tooLarge = workspace + "/too-large.bin";
+        const auto valid = workspace + "/keep.txt";
+        constexpr qint64 limit = 64 * 1024 * 1024;
+        QFile big(tooLarge);
+        QVERIFY(big.open(QIODevice::WriteOnly));
+        QVERIFY(big.resize(limit));
+        big.close();
+        QCOMPARE(describeAttachment(tooLarge).size, limit);
+        QVERIFY(big.open(QIODevice::ReadWrite));
+        QVERIFY(big.resize(limit + 1));
+        big.close();
+        QFile small(valid);
+        QVERIFY(small.open(QIODevice::WriteOnly));
+        QCOMPARE(small.write("fixture"), qint64(7));
+        small.close();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(frame && editor);
+        editor->setPlainText("Draft stays");
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(tooLarge), QUrl::fromLocalFile(valid)});
+        QDragEnterEvent enter(QPoint(2, 2), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(frame, &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent drop(QPoint(2, 2), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(frame, &drop);
+        QVERIFY(drop.isAccepted());
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{QFileInfo(valid).canonicalFilePath()});
+        QCOMPARE(controller.thread(id)->draft.text, "Draft stays");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
+        const auto feedback = window.statusBar()->currentMessage();
+        QVERIFY(feedback.contains("已添加 1 项附件"));
+        QVERIFY(feedback.contains("文件「too-large.bin」超过 64 MiB"));
+        QCOMPARE(QFileInfo(tooLarge).size(), limit + 1);
+        QVERIFY(!QFileInfo::exists(workspace + "/.orbit-attachments"));
+        window.close();
+        QCOMPARE(profile.threads().value(id).draft.files, QStringList{QFileInfo(valid).canonicalFilePath()});
     }
 
     void attachmentPickerRemembersOnlyItsWorkspaceAndCannotRetarget()

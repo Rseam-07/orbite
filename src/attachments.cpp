@@ -135,7 +135,13 @@ Attachment describeAttachment(const QString &path)
     const QString canonical = file.canonicalFilePath();
     if (canonical.isEmpty() || canonical == QDir::rootPath() || canonical == QDir::homePath())
         throw Failure("请选择具体的文件或文件夹。");
-    return {name, canonical, file.isDir(), file.isFile() ? file.size() : 0};
+    const bool directory = file.isDir();
+    const auto size = directory ? qint64(0) : file.size();
+    // This check is only metadata. Folders and combined size still need
+    // the bounded staging pass; keep that check when a source changes.
+    if (size > maxBytes)
+        throw Failure(QString("文件「%1」超过 64 MiB，请减小后重试。").arg(name));
+    return {name, canonical, directory, size};
 }
 
 AttachmentBatch::AttachmentBatch(std::shared_ptr<QTemporaryDir> staging)
