@@ -125,6 +125,10 @@ private:
     QTimer transcriptTimer_;
     QStringList displayedFiles_;
     QSet<QString> foldedProjects_;
+    QString navigationQuery_;
+    QString navigationProject_;
+    QString navigationThread_;
+    bool navigationArchived_ = false;
     QSet<QString> unavailableFiles_;
     struct RemovedAttachment {
         QString thread;

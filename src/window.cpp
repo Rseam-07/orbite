@@ -1011,6 +1011,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     nav_->setIndentation(17);
     nav_->setTextElideMode(Qt::ElideRight);
     nav_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    nav_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     nav_->setContextMenuPolicy(Qt::CustomContextMenu);
     side->addWidget(nav_, 1);
     archiveFilter_ = new QCheckBox("已归档会话", rail);
@@ -2173,19 +2174,44 @@ void Window::selectThread(const QString &id)
 void Window::rebuildNavigation()
 {
     const QSignalBlocker guard(nav_);
+    const auto query = search_->text().trimmed();
+    const bool archived = archiveFilter_->isChecked();
+    const auto *selectedBefore = nav_->currentItem();
+    const bool selectedInTree = selectedBefore && selectedBefore->data(0, Qt::UserRole).toString() == project_ &&
+                                selectedBefore->data(0, Qt::UserRole + 1).toString() == current_;
+    const bool preservePosition = query == navigationQuery_ && archived == navigationArchived_ &&
+                                  (selectedInTree || (project_ == navigationProject_ && current_ == navigationThread_));
+    navigationQuery_ = query;
+    navigationArchived_ = archived;
+    navigationProject_ = project_;
+    navigationThread_ = current_;
+
+    QString anchorProject, anchorThread;
+    int anchorTop = 0;
+    auto *scroll = nav_->verticalScrollBar();
+    const int previousOffset = scroll->value();
+    if (preservePosition && previousOffset > 0) {
+        const int firstColumnX = nav_->header()->sectionViewportPosition(0) + nav_->header()->sectionSize(0) / 2;
+        if (auto *first = nav_->itemAt(firstColumnX, 0)) {
+            anchorProject = first->data(0, Qt::UserRole).toString();
+            anchorThread = first->data(0, Qt::UserRole + 1).toString();
+            anchorTop = nav_->visualItemRect(first).top();
+        }
+    }
+
     nav_->clear();
     auto ordered = controller_.projects().values();
     std::sort(ordered.begin(), ordered.end(), [](const Project &a, const Project &b) {
         return projectName(a).localeAwareCompare(projectName(b)) < 0;
     });
-    const auto query = search_->text().trimmed();
     QTreeWidgetItem *selection = nullptr;
+    QTreeWidgetItem *anchor = nullptr;
     for (const auto &project : ordered) {
         QList<const Thread *> threads;
         const auto name = projectName(project);
         const auto byProject = project.root.contains(query, Qt::CaseInsensitive);
         for (const auto &thread : controller_.threads()) {
-            if (thread.project != project.id || thread.archived != archiveFilter_->isChecked())
+            if (thread.project != project.id || thread.archived != archived)
                 continue;
             bool match = byProject || thread.title.contains(query, Qt::CaseInsensitive);
             if (!match) {
@@ -2213,6 +2239,8 @@ void Window::rebuildNavigation()
             root->setForeground(0, colors().accent);
         if (project.id == project_ && current_.isEmpty())
             selection = root;
+        if (project.id == anchorProject && anchorThread.isEmpty())
+            anchor = root;
         for (const auto *thread : threads) {
             const auto text = (thread->pinned ? QString("★  ") : QString()) + thread->title;
             const auto status = sessionRowStatus(*thread, controller_.runtime(thread->id)).text;
@@ -2225,11 +2253,24 @@ void Window::rebuildNavigation()
             // Selecting a hidden child can implicitly expand the branch in Qt.
             if (expanded && thread->id == current_)
                 selection = item;
+            if (expanded && project.id == anchorProject && thread->id == anchorThread)
+                anchor = item;
         }
         root->setExpanded(expanded);
     }
     if (selection)
         nav_->setCurrentItem(selection);
+    // Scanning old sessions should survive a background turn reordering the
+    // list. Match by project and session identity, never by a duplicate title.
+    if (preservePosition) {
+        if (anchor) {
+            nav_->scrollToItem(anchor, QAbstractItemView::PositionAtTop);
+            const auto newTop = nav_->visualItemRect(anchor).top();
+            scroll->setValue(scroll->value() + newTop - anchorTop);
+        } else {
+            scroll->setValue(previousOffset);
+        }
+    }
     if (current_.isEmpty())
         home_->rebuild(project_);
 }

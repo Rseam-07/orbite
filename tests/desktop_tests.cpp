@@ -24,6 +24,7 @@
 #include <QTabWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QHeaderView>
 #include <QImage>
 #include <QInputMethodEvent>
 #include <QJsonArray>
@@ -1800,6 +1801,59 @@ private slots:
         QVERIFY(branch("atlas") && branch("notes"));
         QVERIFY(!branch("atlas")->isExpanded() && !branch("notes")->isExpanded());
         QCOMPARE(window.currentId(), atlas);
+    }
+
+    void backgroundNavigationRefreshKeepsSidebarScrollAnchor()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/sidebar";
+        QVERIFY(QDir().mkdir(project));
+        Profile profile(root + "/profile");
+        profile.save(Project{"sidebar", project});
+        const auto base = QDateTime::currentDateTimeUtc().addDays(-1);
+        for (int i = 0; i < 65; ++i) {
+            Thread thread;
+            thread.id = QString("session-%1").arg(i);
+            thread.project = "sidebar";
+            thread.title = "重复的会话名";
+            thread.updated = base.addSecs(-i);
+            if (i == 0)
+                thread.draft.text = "stay on this session";
+            profile.save(thread);
+        }
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.resize(900, 620);
+        window.show();
+        window.openPath(project);
+        auto *nav = window.findChild<QTreeWidget *>("navigation");
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(nav && editor);
+        const auto findRow = [&](const QString &id) -> QTreeWidgetItem * {
+            for (QTreeWidgetItemIterator it(nav); *it; ++it)
+                if ((*it)->data(0, Qt::UserRole + 1).toString() == id)
+                    return *it;
+            return nullptr;
+        };
+        auto *first = findRow("session-24");
+        QVERIFY(first);
+        nav->scrollToItem(first, QAbstractItemView::PositionAtTop);
+        auto *scroll = nav->verticalScrollBar();
+        scroll->setValue(scroll->value() + 5);
+        const int firstColumnX = nav->header()->sectionViewportPosition(0) + nav->header()->sectionSize(0) / 2;
+        QTRY_COMPARE(nav->itemAt(firstColumnX, 0), first);
+        const auto offset = scroll->value();
+        const auto top = nav->visualItemRect(first).top();
+        QVERIFY(offset > 100 && top < 0);
+        controller.setPinned("session-44", true);
+        QTRY_VERIFY(findRow("session-24") && nav->itemAt(firstColumnX, 0) == findRow("session-24"));
+        QCOMPARE(nav->visualItemRect(findRow("session-24")).top(), top);
+        QVERIFY(scroll->value() > offset);
+        QCOMPARE(window.currentId(), "session-0");
+        QCOMPARE(editor->toPlainText(), "stay on this session");
     }
 
     void quickSessionSwitchFiltersProjectsAndPreservesDrafts()
