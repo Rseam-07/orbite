@@ -785,12 +785,13 @@ private slots:
         const auto root = QDir(temp.path()).canonicalPath();
         Profile profile(root + "/profile");
         profile.save(Project{"fixture", root});
-        const auto add = [&](const QString &id, bool interrupted, bool queued, bool draft) {
+        const auto add = [&](const QString &id, bool interrupted, bool queued, bool draft, bool pinned = false) {
             Thread thread;
             thread.id = id;
             thread.project = "fixture";
             thread.title = id;
             thread.interrupted = interrupted;
+            thread.pinned = pinned;
             if (queued)
                 thread.queued.text = "private queued fixture";
             if (draft)
@@ -803,6 +804,7 @@ private slots:
         add("Queued", false, true, true);
         add("Draft", false, false, true);
         add("Idle", false, false, false);
+        add("Pinned", false, false, false, true);
         for (int i = 0; i < 4; ++i)
             add(QString("Idle %1").arg(i), false, false, false);
 
@@ -811,11 +813,33 @@ private slots:
         view.resize(600, 500);
         view.rebuild({});
         view.show();
+        QApplication::setActiveWindow(&view);
         auto rows = view.findChildren<QPushButton *>("workbenchRecentRow");
         QCOMPARE(rows.size(), 7);
         const auto attention = view.findChildren<QPushButton *>("workbenchAttentionRow");
         QCOMPARE(attention.size(), 1);
         QCOMPARE(attention.first()->property("workbenchThreadId").toString(), QString("Interrupted"));
+        auto *open = view.findChild<QPushButton *>("workbenchOpenProject");
+        auto *pin = view.findChild<QPushButton *>("workbenchPinnedRow");
+        QPushButton *project = nullptr;
+        for (auto *candidate : view.findChildren<QPushButton *>()) {
+            if (candidate->property("workbenchProjectId").toString() == "fixture")
+                project = candidate;
+        }
+        QVERIFY(open && pin && project);
+        const auto y = [&](QWidget *row) { return row->mapTo(&view, QPoint()).y(); };
+        QTRY_VERIFY(y(attention.first()) < y(pin) && y(pin) < y(project) && y(project) < y(rows.first()));
+        const auto sections = view.findChildren<QLabel *>("sectionTitle");
+        QVERIFY(std::any_of(sections.cbegin(), sections.cend(), [](const QLabel *title) {
+            return title->isVisible() && title->text() == "需要处理 · 1";
+        }));
+        open->setFocus();
+        QTest::keyClick(open, Qt::Key_Tab);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(attention.first()));
+        QTest::keyClick(attention.first(), Qt::Key_Tab);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(pin));
+        QTest::keyClick(pin, Qt::Key_Tab);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(project));
         rows.append(attention);
         const QHash<QString, QString> expected{
             {"Interrupted", "已中断"}, {"Queued", "队列已暂停"}, {"Draft", "有草稿"}, {"Idle", "1月2日"}

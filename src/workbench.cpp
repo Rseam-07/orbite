@@ -236,6 +236,18 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     layout->addLayout(heading_);
     layout->addSpacing(8);
 
+    // Actionable sessions stay above lists that can grow with projects or pins.
+    attentionTitle_ = label("需要处理", "sectionTitle", content);
+    layout->addWidget(attentionTitle_);
+    attentionTable_ = new QFrame(content);
+    attentionTable_->setObjectName("homeTable");
+    attention_ = new QVBoxLayout(attentionTable_);
+    attention_->setContentsMargins(0, 0, 0, 0);
+    attention_->setSpacing(0);
+    layout->addWidget(attentionTable_);
+    attentionTitle_->hide();
+    attentionTable_->hide();
+
     pinnedTitle_ = label("置顶会话", "sectionTitle", content);
     layout->addWidget(pinnedTitle_);
     pinnedTable_ = new QFrame(content);
@@ -255,18 +267,6 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     projects_->setContentsMargins(0, 0, 0, 0);
     projects_->setSpacing(0);
     layout->addWidget(projectTable_);
-
-    layout->addSpacing(15);
-    attentionTitle_ = label("需要处理", "sectionTitle", content);
-    layout->addWidget(attentionTitle_);
-    attentionTable_ = new QFrame(content);
-    attentionTable_->setObjectName("homeTable");
-    attention_ = new QVBoxLayout(attentionTable_);
-    attention_->setContentsMargins(0, 0, 0, 0);
-    attention_->setSpacing(0);
-    layout->addWidget(attentionTable_);
-    attentionTitle_->hide();
-    attentionTable_->hide();
 
     recentTitle_ = label("最近会话", "sectionTitle", content);
     layout->addWidget(recentTitle_);
@@ -475,20 +475,22 @@ void Workbench::rebuild(const QString &project)
     // Do not let a newer conversation push an unresolved issue out of sight.
     // A pinned conversation is already easy to find and only appears once.
     QHash<QString, SessionRowStatus> statuses;
-    bool hasAttention = false;
+    qsizetype totalAttention = 0;
     qsizetype totalRecent = 0;
     for (const auto *thread : threads) {
         const auto status = sessionNavigationStatus(*thread, controller_.runtime(thread->id));
         statuses.insert(thread->id, status);
         if (!thread->pinned) {
             const bool actionable = needsAttention(status);
-            hasAttention |= actionable;
-            if (!actionable)
+            if (actionable)
+                ++totalAttention;
+            else
                 ++totalRecent;
         }
     }
-    attentionTitle_->setVisible(hasAttention);
-    attentionTable_->setVisible(hasAttention);
+    attentionTitle_->setText(QString("需要处理 · %1").arg(totalAttention));
+    attentionTitle_->setVisible(totalAttention > 0);
+    attentionTable_->setVisible(totalAttention > 0);
     recentTitle_->setVisible(totalRecent > 0);
     recentTable_->setVisible(totalRecent > 0);
     const auto remaining = totalRecent - recentLimit_;
@@ -585,7 +587,7 @@ void Workbench::rebuild(const QString &project)
     }
 
     auto *previous = openProject_;
-    for (const auto *group : {&pinnedButtons, &projectButtons, &attentionButtons, &recentButtons}) {
+    for (const auto *group : {&attentionButtons, &pinnedButtons, &projectButtons, &recentButtons}) {
         for (auto *button : *group) {
             QWidget::setTabOrder(previous, button);
             previous = button;
