@@ -77,6 +77,7 @@ private:
     void buildEffortMenu();
     void buildCommandMenu();
     void threadMenu(const QPoint &position, const QString &id);
+    void exportConversation(const QString &id);
     void showSettings();
     void showExtension();
     void showRemote(const QString &project, const QList<RemoteThread> &rows);

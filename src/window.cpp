@@ -63,6 +63,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStandardPaths>
 #include <QStringListModel>
 #include <QStyle>
 #include <QStyleOptionButton>
@@ -1466,6 +1467,13 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         controller_.listRemote(project_);
     })->setObjectName("importAntigravitySessions");
     fileMenu->addAction("导入 Orbite 0.7 资料…", this, &Window::importLegacy);
+    fileMenu->addSeparator();
+    auto *exportText = fileMenu->addAction("导出当前会话正文…", this, [this] { exportConversation(current_); });
+    exportText->setObjectName("exportConversation");
+    connect(fileMenu, &QMenu::aboutToShow, this, [this, exportText] {
+        const auto *thread = controller_.thread(current_);
+        exportText->setEnabled(thread && !thread->messages.isEmpty() && !controller_.runtime(current_).busy());
+    });
     auto *viewMenu = menuBar()->addMenu("视图");
     viewMenu->addAction("工作台", QKeySequence(Qt::CTRL | Qt::Key_1), this, &Window::showHome);
     auto *showSidebar = viewMenu->addAction("显示项目侧栏");
@@ -3667,6 +3675,67 @@ void Window::buildCommandMenu()
         commandMenu_->addAction("没有匹配的命令")->setEnabled(false);
 }
 
+void Window::exportConversation(const QString &id)
+{
+    if (auto *existing = findChild<QFileDialog *>("exportConversationPicker"); existing && existing->isVisible()) {
+        existing->raise();
+        existing->activateWindow();
+        return;
+    }
+    const auto *thread = controller_.thread(id);
+    if (!thread)
+        return;
+    if (controller_.runtime(id).busy()) {
+        info("请等本轮结束再导出会话。");
+        return;
+    }
+
+    QByteArray text = QStringLiteral("# Orbite 会话\n\n").toUtf8();
+    if (thread->interrupted)
+        text += QStringLiteral("> 最近一轮未确认，正文可能不完整。\n\n").toUtf8();
+    bool hasText = false;
+    for (const auto &message : thread->messages) {
+        if (message.text.trimmed().isEmpty() || (message.role != "user" && message.role != "assistant"))
+            continue;
+        hasText = true;
+        text += (message.role == "user" ? QStringLiteral("## 用户\n\n") : QStringLiteral("## 助手\n\n")).toUtf8();
+        text += message.text.toUtf8();
+        text += "\n\n";
+    }
+    if (!hasText) {
+        info("此会话没有可以导出的对话正文。");
+        return;
+    }
+
+    auto *picker = new QFileDialog(this, "导出会话正文（不含草稿和附件）",
+                                  QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                                  "Markdown (*.md)");
+    picker->setObjectName("exportConversationPicker");
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    picker->setAcceptMode(QFileDialog::AcceptSave);
+    picker->setFileMode(QFileDialog::AnyFile);
+    picker->setDefaultSuffix("md");
+    picker->selectFile("Orbite-会话.md");
+    // Export exactly the snapshot the user chose, even if another
+    // session becomes active while the save dialog is open.
+    connect(picker, &QFileDialog::accepted, this, [this, picker, text = std::move(text)] {
+        const auto path = picker->selectedFiles().value(0);
+        const QFileInfo target(path);
+        if (!target.isAbsolute() || target.suffix().compare("md", Qt::CaseInsensitive) != 0 ||
+            target.isSymLink() || (target.exists() && !target.isFile())) {
+            info("未导出。请选择一个普通的 .md 文件。");
+            return;
+        }
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit()) {
+            info("未能保存会话正文，请检查目标目录后重试。");
+            return;
+        }
+        info("已导出会话正文（不含草稿和附件）。");
+    });
+    picker->open();
+}
+
 void Window::threadMenu(const QPoint &position, const QString &id)
 {
     QMenu menu(this);
@@ -3690,6 +3759,8 @@ void Window::threadMenu(const QPoint &position, const QString &id)
                 archiveFilter_->setChecked(false);
             rebuildNavigation();
         })->setEnabled(!run.busy());
+        menu.addAction("导出会话正文…", this, [this, id] { exportConversation(id); })
+            ->setEnabled(!run.busy() && !thread->messages.isEmpty());
         if (!thread->archived) {
             auto *cua = menu.addAction("为此会话启用 Computer Use");
             cua->setCheckable(true);

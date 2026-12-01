@@ -1856,6 +1856,67 @@ private slots:
         QCOMPARE(editor->toPlainText(), "stay on this session");
     }
 
+    void exportsOnlySelectedConversationTextToMarkdown()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir().mkdir(root + "/source") && QDir().mkdir(root + "/other"));
+        Profile profile(root + "/profile");
+        profile.save(Project{"source", root + "/source"});
+        profile.save(Project{"other", root + "/other"});
+        Thread first;
+        first.id = "first";
+        first.project = "source";
+        first.title = "会话";
+        first.remote = "private-remote-id";
+        first.draft.text = "private unsent draft";
+        first.queued.text = "private queued text";
+        first.messages = {{"user", "问题：示例？", {"private attachment.txt"}, {}},
+                          {"system", "private tool output", {}, {}},
+                          {"assistant", "### 示例\n\n\x60\x60\x60text\nanswer\n\x60\x60\x60", {}, {}}};
+        profile.save(first);
+        Thread other;
+        other.id = "second";
+        other.project = "other";
+        other.title = first.title;
+        other.messages = {{"assistant", "wrong conversation fixture", {}, {}}};
+        profile.save(other);
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(root + "/source");
+        QCOMPARE(window.currentId(), first.id);
+        auto *exportText = window.findChild<QAction *>("exportConversation");
+        QVERIFY(exportText);
+        exportText->trigger();
+        auto *picker = window.findChild<QFileDialog *>("exportConversationPicker");
+        QVERIFY(picker && picker->isVisible());
+        QCOMPARE(picker->defaultSuffix(), "md");
+        window.openPath(root + "/other");
+        QCOMPARE(window.currentId(), other.id);
+        const auto destination = root + "/会话正文.md";
+        picker->selectFile(destination);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QTRY_VERIFY(QFileInfo::exists(destination));
+        QFile saved(destination);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const auto contents = QString::fromUtf8(saved.readAll());
+        QCOMPARE(contents, "# Orbite 会话\n\n## 用户\n\n问题：示例？\n\n## 助手\n\n" + first.messages.last().text + "\n\n");
+        QCOMPARE(controller.thread(first.id)->draft.text, first.draft.text);
+        QCOMPARE(controller.thread(first.id)->queued.text, first.queued.text);
+        QCOMPARE(window.currentId(), other.id);
+        QTRY_VERIFY(!window.findChild<QFileDialog *>("exportConversationPicker"));
+        exportText->trigger();
+        picker = window.findChild<QFileDialog *>("exportConversationPicker");
+        QVERIFY(picker && picker->isVisible());
+        const auto cancelled = root + "/未保存.md";
+        picker->selectFile(cancelled);
+        picker->reject();
+        QVERIFY(!QFileInfo::exists(cancelled));
+    }
+
     void quickSessionSwitchFiltersProjectsAndPreservesDrafts()
     {
         QTemporaryDir temp;
