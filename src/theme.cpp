@@ -198,9 +198,11 @@ void applyTheme(const QString &choice)
         #sectionTitle { font-size: 14px; font-weight: 650; }
         #homeProjectName { font-size: 14px; font-weight: 650; }
         #homeRecentName { font-size: 13px; font-weight: 570; }
+        #homeRecentProject, #homeRecentTime { font-size: 11px; color: @muted@; }
         #homeRecentState { font-size: 12px; color: @muted@; }
         #homeRecentState[tone="active"] { color: @accent@; font-weight: 650; }
         #homeRecentState[tone="attention"] { color: @removed@; font-weight: 650; }
+        #homeRecentState[tone="warning"] { color: @approval@; font-weight: 650; }
         #homeMuted, #sessionWorkspaceContext, #composerFootnote { font-size: 12px; color: @muted@; }
         #composerDropFeedback { color: @accent@; font-size: 11px; font-weight: 650; }
         #homePath { font-size: 11px; color: @muted@; }

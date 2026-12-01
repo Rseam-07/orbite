@@ -172,8 +172,9 @@ void ElidedLabel::paintEvent(QPaintEvent *)
     painter.setFont(font());
     painter.setPen(palette().color(QPalette::WindowText));
     const auto area = contentsRect();
+    const bool path = objectName() == "homePath" || property("projectPath").toBool();
     painter.drawText(area, alignment() | Qt::TextSingleLine,
-                     fontMetrics().elidedText(text(), objectName() == "homePath" ? Qt::ElideMiddle : Qt::ElideRight,
+                     fontMetrics().elidedText(text(), path ? Qt::ElideMiddle : Qt::ElideRight,
                                               qMax(0, area.width())));
 }
 
@@ -450,6 +451,18 @@ void Workbench::rebuild(const QString &project)
         empty->setContentsMargins(12, 15, 12, 15);
         recent_->addWidget(empty);
     }
+    const auto &allProjects = controller_.projects();
+    QHash<QString, int> projectNames, projectParents;
+    const auto parentAndName = [](const Project &item) {
+        const auto parent = QFileInfo(QFileInfo(item.root).absolutePath()).fileName();
+        return parent.isEmpty() ? displayPath(item.root) : parent + "/" + projectName(item);
+    };
+    if (project.isEmpty()) {
+        for (const auto &item : allProjects) {
+            ++projectNames[projectName(item).toCaseFolded()];
+            ++projectParents[parentAndName(item).toCaseFolded()];
+        }
+    }
     int recentCount = 0;
     for (const auto *thread : threads) {
         const auto status = statuses.value(thread->id);
@@ -462,29 +475,64 @@ void Workbench::rebuild(const QString &project)
         auto *table = thread->pinned ? pinnedTable_ : (actionable ? attentionTable_ : recentTable_);
         auto *section = thread->pinned ? pinned_ : (actionable ? attention_ : recent_);
         const auto &state = status.text;
-        const auto time = recentTime(thread->updated);
+        const auto time = thread->updated.isValid() ? recentTime(thread->updated) : QString();
+        const auto workspace = allProjects.value(thread->project);
+        const auto workspaceName = projectName(workspace);
+        const bool duplicateWorkspaceName = projectNames.value(workspaceName.toCaseFolded()) > 1;
+        QString context;
+        bool fullPath = false;
+        if (project.isEmpty() && !workspace.root.isEmpty()) {
+            context = duplicateWorkspaceName ? parentAndName(workspace) : workspaceName;
+            if (duplicateWorkspaceName && projectParents.value(context.toCaseFolded()) > 1) {
+                context = displayPath(workspace.root);
+                fullPath = true;
+            }
+        }
         const auto updated = thread->updated.isValid()
             ? QString("最近更新：") + thread->updated.toLocalTime().toString("yyyy年M月d日 HH:mm") : QString();
         const auto accessible = state.isEmpty() ? thread->title : thread->title + "，" + state;
-        auto *button = row(table, section, accessible, 40);
+        const bool hasSecondary = !context.isEmpty() || (!state.isEmpty() && !time.isEmpty());
+        auto *button = row(table, section, accessible, hasSecondary ? 47 : 40);
         (thread->pinned ? pinnedButtons : (actionable ? attentionButtons : recentButtons)).append(button);
         button->setObjectName(thread->pinned ? "workbenchPinnedRow"
                                             : (actionable ? "workbenchAttentionRow" : "workbenchRecentRow"));
         button->setProperty("workbenchThreadId", thread->id);
         if (!focusedThread.isEmpty() && focusedThread == thread->id)
             replacement = button;
-        button->setAccessibleDescription(updated);
-        button->setToolTip(updated.isEmpty() ? accessible : accessible + "\n" + updated);
+        QStringList details;
+        if (!context.isEmpty())
+            details << ("项目：" + workspace.root);
+        if (!updated.isEmpty())
+            details << updated;
+        button->setAccessibleDescription(details.join("，"));
+        button->setToolTip((QStringList{accessible} + details).join('\n'));
         auto *layout = new QHBoxLayout(button);
         layout->setContentsMargins(10, 0, 11, 0);
         layout->setSpacing(10);
         layout->addWidget(iconLabel(Icon::Chat, button, 15));
-        layout->addWidget(label(thread->title, "homeRecentName", button, true), 3);
-        if (project.isEmpty())
-            layout->addWidget(label(projectName(controller_.projects().value(thread->project)), "homeMuted", button, true), 1);
+
+        auto *identity = new QVBoxLayout;
+        identity->setSpacing(2);
+        identity->addWidget(label(thread->title, "homeRecentName", button, true));
+        if (!context.isEmpty()) {
+            auto *workspaceLabel = label(context, "homeRecentProject", button, true);
+            workspaceLabel->setProperty("projectPath", fullPath);
+            identity->addWidget(workspaceLabel);
+        }
+        layout->addLayout(identity, 1);
+
+        auto *meta = new QVBoxLayout;
+        meta->setSpacing(2);
         auto *metadata = label(state.isEmpty() ? time : state, "homeRecentState", button);
+        metadata->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         metadata->setProperty("tone", status.tone);
-        layout->addWidget(metadata);
+        meta->addWidget(metadata);
+        if (!state.isEmpty() && !time.isEmpty()) {
+            auto *when = label(time, "homeRecentTime", button);
+            when->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            meta->addWidget(when);
+        }
+        layout->addLayout(meta);
         connect(button, &QPushButton::clicked, this, [this, id = thread->id] { emit threadSelected(id); });
     }
 

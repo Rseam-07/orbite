@@ -791,10 +791,12 @@ private slots:
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const auto root = QDir(temp.path()).canonicalPath();
-        QVERIFY(QDir().mkpath(root + "/release") && QDir().mkpath(root + "/design"));
+        const auto release = root + "/工作区甲/Orbite";
+        const auto design = root + "/工作区乙/Orbite";
+        QVERIFY(QDir().mkpath(release) && QDir().mkpath(design));
         Profile profile(root + "/profile");
-        profile.save(Project{"release", root + "/release"});
-        profile.save(Project{"design", root + "/design"});
+        profile.save(Project{"release", release});
+        profile.save(Project{"design", design});
         const auto add = [&](const QString &id, const QString &title, const QString &project,
                              int age, bool pinned = false, bool archived = false) {
             Thread thread;
@@ -843,6 +845,22 @@ private slots:
         QVERIFY(pin && rowFor("workbenchPinnedRow", "other"));
         QVERIFY(pin->accessibleName().contains("有草稿"));
         QVERIFY(!pin->toolTip().contains("This draft is private"));
+        const auto *otherPin = rowFor("workbenchPinnedRow", "other");
+        const auto *firstContext = pin->findChild<QLabel *>("homeRecentProject");
+        const auto *secondContext = otherPin->findChild<QLabel *>("homeRecentProject");
+        const auto *time = pin->findChild<QLabel *>("homeRecentTime");
+        const auto *title = pin->findChild<QLabel *>("homeRecentName");
+        QVERIFY(firstContext && secondContext && time && title);
+        QCOMPARE(firstContext->text(), QString("工作区甲/Orbite"));
+        QCOMPARE(secondContext->text(), QString("工作区乙/Orbite"));
+        QVERIFY(pin->accessibleDescription().contains(release));
+        QVERIFY(otherPin->accessibleDescription().contains(design));
+        view.resize(490, 650);
+        QTRY_VERIFY(title->geometry().bottom() < firstContext->geometry().top());
+        QTRY_VERIFY(firstContext->geometry().right() < time->geometry().left());
+        QVERIFY(time->geometry().right() < pin->width());
+        view.resize(760, 650);
+        QApplication::processEvents();
         if (!capture.isEmpty())
             QVERIFY(view.grab().save(capture));
         auto *open = view.findChild<QPushButton *>("workbenchOpenProject");
@@ -858,6 +876,8 @@ private slots:
         pin = rowFor("workbenchPinnedRow", "kept");
         QVERIFY(pin);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(pin));
+        QVERIFY(!pin->findChild<QLabel *>("homeRecentProject"));
+        QVERIFY(pin->findChild<QLabel *>("homeRecentTime"));
         QSignalSpy selected(&view, &Workbench::threadSelected);
         QTest::keyClick(pin, Qt::Key_Space);
         QTRY_COMPARE(selected.size(), 1);
