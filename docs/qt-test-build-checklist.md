@@ -9,7 +9,7 @@
 
 ## 启动时隔离测试资料
 
-- **Windows x64**：整包解压；不要只取 `Orbite.exe`。在外层解包目录用 `Get-FileHash -Algorithm SHA256 .\Orbite-0.8.0-beta.2-windows-x64.zip` 核对校验文件。进入内层解压目录，在 PowerShell 运行 `.\Orbite.exe --build-info`，另用 `.\Orbite.exe --profile (Join-Path $env:TEMP ('Orbite-QA-' + [guid]::NewGuid().ToString('N')))` 启动。未安装运行库时参见 [Windows 安装说明](windows-qa-readme.txt)。
+- **Windows x64**：整包解压；不要只取 `Orbite.exe`。如果要同时打开测试项目，可在命令末尾加上项目目录（含空格时要加引号）。在外层解包目录用 `Get-FileHash -Algorithm SHA256 .\Orbite-0.8.0-beta.2-windows-x64.zip` 核对校验文件。进入内层解压目录，在 PowerShell 运行 `.\Orbite.exe --build-info`，另用 `.\Orbite.exe --profile (Join-Path $env:TEMP ('Orbite-QA-' + [guid]::NewGuid().ToString('N')))` 启动。未安装运行库时参见 [Windows 安装说明](windows-qa-readme.txt)。
 - **Ubuntu 24.04 x64**：参见 [Ubuntu 解包、校验和依赖步骤](ubuntu-qa-readme.txt)。使用顶层 `./Orbite --build-info`；用 `./Orbite --profile "$(mktemp -d)"` 启动。记录是 X11 还是 Wayland + XWayland（有 `DISPLAY`）；不把后者写成原生 Wayland。
 - **macOS**：根据「关于本机」选 arm64（Apple Silicon）或 x86_64（Intel）。用 `shasum -a 256 -c Orbite-0.8.0-beta.2-macOS-arm64.dmg.sha256` 校验（Intel 改架构名）。挂载 DMG 后，以其中 `Orbite.app/Contents/MacOS/Orbite` 的实际路径运行 `--build-info`，另以同一二进制运行 `--profile "$(mktemp -d)"`。包没有正式 Developer ID 公证；如果系统拦截，请记录原文，不要关闭系统保护，也不用覆盖已装的版本。
 

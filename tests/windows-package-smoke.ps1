@@ -8,9 +8,11 @@ $ErrorActionPreference = 'Stop'
 # Qt appends the application display name to a custom caption on Windows.
 $startError = '启动失败 - Orbite'
 
-function Test-Launch([string]$Profile, [string]$ExpectedTitle, [scriptblock]$WhileOpen = $null) {
+function Test-Launch([string]$Profile, [string]$ExpectedTitle, [scriptblock]$WhileOpen = $null, [string]$Project = '') {
     $dbPath = Join-Path $Profile 'orbite.sqlite3'
-    $process = Start-Process -FilePath $Executable -ArgumentList "--profile `"$Profile`"" -PassThru -WorkingDirectory (Split-Path $Executable)
+    $arguments = "--profile `"$Profile`""
+    if ($Project) { $arguments += " `"$Project`"" }
+    $process = Start-Process -FilePath $Executable -ArgumentList $arguments -PassThru -WorkingDirectory (Split-Path $Executable)
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
@@ -52,7 +54,8 @@ function Test-Launch([string]$Profile, [string]$ExpectedTitle, [scriptblock]$Whi
 }
 
 $root = Join-Path $TempRoot ("orbite-smoke-" + [Guid]::NewGuid().ToString('N'))
-$normal = Join-Path $root 'fresh profile'
+$normal = Join-Path $root '测试资料 fresh profile'
+$workspace = Join-Path $root '示例项目 project'
 $future = Join-Path $root 'unsupported profile'
 try {
     $codec = Start-Process -FilePath $Executable -ArgumentList '--check-jpeg-decoder' -PassThru -WorkingDirectory (Split-Path $Executable)
@@ -102,6 +105,39 @@ if version != 1 or not {"projects", "threads", "settings"}.issubset(names):
     & $Python -I -c $verify $normal
     if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP did not initialize the expected profile schema.' }
     Write-Output 'Windows ZIP opened the Orbite window and initialized the fresh profile.'
+
+    # Reopen a real packaged process with paths that contain wide characters
+    # and spaces. A visible window alone cannot prove that startup opened the
+    # requested project: openPath can handle a bad path and show the workbench.
+    New-Item -ItemType Directory -Path $workspace | Out-Null
+    $verifyProject = @'
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+import sys
+
+db = Path(sys.argv[1]) / "orbite.sqlite3"
+workspace = Path(sys.argv[2])
+with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as profile:
+    projects = profile.execute("SELECT id, root FROM projects").fetchall()
+    threads = profile.execute("SELECT id, project FROM threads").fetchall()
+if len(projects) != 1 or len(threads) != 1:
+    raise SystemExit(f"Expected one project and one session; got {len(projects)}, {len(threads)}")
+project_id, saved_path = projects[0]
+thread_id, linked_project = threads[0]
+if project_id != linked_project or not Path(saved_path).is_dir() or not Path(saved_path).samefile(workspace):
+    raise SystemExit("The session was not attached to the requested Unicode project")
+print(f"{project_id}:{thread_id}")
+'@
+    Test-Launch -Profile $normal -ExpectedTitle 'Orbite' -Project $workspace
+    $firstIdentity = & $Python -I -c $verifyProject $normal $workspace
+    if ($LASTEXITCODE -ne 0 -or -not $firstIdentity) { throw 'Windows ZIP did not open the exact Unicode project.' }
+    Test-Launch -Profile $normal -ExpectedTitle 'Orbite' -Project $workspace
+    $secondIdentity = & $Python -I -c $verifyProject $normal $workspace
+    if ($LASTEXITCODE -ne 0 -or $firstIdentity -cne $secondIdentity) {
+        throw 'Reopening the Unicode project did not retain the same project and session.'
+    }
+    Write-Output 'Windows ZIP opened the Unicode project and reused its exact session across launches.'
 
     New-Item -ItemType Directory -Path $future | Out-Null
     $create = @'
