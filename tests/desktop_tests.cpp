@@ -2877,6 +2877,52 @@ private slots:
         QCOMPARE(controller.thread(id)->messages.size(), 0);
     }
 
+    void closingKeepsTheWindowOpenUntilPendingDraftsCanBeSaved()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/unflushed drafts";
+        QVERIFY(QDir().mkdir(workspace));
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        auto *input = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(!id.isEmpty() && input);
+        const auto project = controller.thread(id)->project;
+        const auto background = controller.newThread(project);
+        QVERIFY(!background.isEmpty() && background != id);
+        const auto name = "close-save-fixture-" + QUuid::createUuid().toString();
+        const auto remove = qScopeGuard([&] { QSqlDatabase::removeDatabase(name); });
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(root + "/profile/orbite.sqlite3");
+        QVERIFY2(db.open(), qPrintable(db.lastError().text()));
+        QSqlQuery sql(db);
+        // Save the foreground draft normally but fail the other session, to
+        // prove closing accounts for more than the currently open editor.
+        const auto trigger = QString("CREATE TRIGGER test_close BEFORE UPDATE ON threads "
+                                     "WHEN NEW.id = '%1' BEGIN SELECT RAISE(FAIL, 'fixture rejects write'); END")
+                                 .arg(background);
+        QVERIFY2(sql.exec(trigger), qPrintable(sql.lastError().text()));
+        input->setPlainText("visible draft");
+        controller.setDraft(background, {"unsaved background draft", {}});
+        QVERIFY(!window.close());
+        QVERIFY(window.isVisible());
+        QVERIFY(window.statusBar()->currentMessage().contains("窗口保持打开"));
+        QCOMPARE(input->toPlainText(), "visible draft");
+        QCOMPARE(profile.threads().value(id).draft.text, "visible draft");
+        QCOMPARE(controller.thread(background)->draft.text, "unsaved background draft");
+        QVERIFY(profile.threads().value(background).draft.empty());
+        QVERIFY2(sql.exec("DROP TRIGGER test_close"), qPrintable(sql.lastError().text()));
+        QVERIFY(window.close());
+        QVERIFY(!window.isVisible());
+        QCOMPARE(profile.threads().value(background).draft.text, "unsaved background draft");
+    }
+
     void queueMovesKeepTheirSourceWhenStorageRejectsWrites()
     {
         QTemporaryDir temp;

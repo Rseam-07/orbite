@@ -65,7 +65,7 @@ public:
     void setDraft(const QString &id, const Draft &draft);
     void queueDraft(const QString &id);
     void restoreQueue(const QString &id);
-    void flush();
+    bool flush();
     bool autosaveFailed(const QString &id) const { return failedAutosaves_.contains(id); }
 
     void connectThread(const QString &id);

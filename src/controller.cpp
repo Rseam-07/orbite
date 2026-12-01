@@ -324,13 +324,16 @@ void Controller::flushAutosave()
     }
 }
 
-void Controller::flush()
+bool Controller::flush()
 {
     saveTimer_.stop();
     autosaveRetries_ = 0;
     const auto changed = dirty_;
     for (const auto &id : changed)
         saveNow(id);
+    if (!dirty_.isEmpty() && !shuttingDown_)
+        saveTimer_.start(600);
+    return dirty_.isEmpty();
 }
 
 QString Controller::projectRoot(const QString &project)

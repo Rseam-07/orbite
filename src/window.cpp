@@ -3984,6 +3984,13 @@ void Window::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
+    // An unsuccessful autosave must not turn a normal close into data loss.
+    // Try writing again without stopping the engine or changing the draft.
+    if (!controller_.flush()) {
+        info("还有会话内容未保存，窗口保持打开。请检查存储空间或写入权限，然后重试。");
+        event->ignore();
+        return;
+    }
     controller_.stopAll();
     event->accept();
 }
