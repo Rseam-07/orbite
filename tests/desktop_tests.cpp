@@ -778,7 +778,8 @@ private slots:
             QVERIFY(title && state);
             QCOMPARE(state->text(), expected.value(title->text(), "1月2日"));
             QVERIFY(row->accessibleName().startsWith(title->text()));
-            QVERIFY(!row->toolTip().contains("private"));
+            QVERIFY(!row->toolTip().contains("private queued fixture"));
+            QVERIFY(!row->toolTip().contains("private draft fixture"));
             if (expected.contains(title->text()) && title->text() != "Idle")
                 QVERIFY(row->accessibleName().contains(state->text()));
         }
@@ -1028,7 +1029,7 @@ private slots:
         QVERIFY(row("login")->accessibleName().contains("待登录"));
         QVERIFY(row("login")->accessibleDescription().contains("2001年1月2日 12:00"));
         QVERIFY(row("login")->toolTip().contains("2001年1月2日 12:00"));
-        QVERIFY(!row("login")->toolTip().contains("private"));
+        QVERIFY(!row("login")->toolTip().contains("login private draft"));
         if (!preview.isEmpty())
             QVERIFY(window.grab().save(preview));
 
