@@ -518,7 +518,10 @@ private slots:
         QCOMPARE(selector->count(), 2);
         QVERIFY(!allow->isEnabled() && reject->isEnabled());
         if (!capture.isEmpty()) {
-            QTest::qWait(70);
+            const auto *flip = window.findChild<QWidget *>("pageFlip");
+            QTRY_VERIFY_WITH_TIMEOUT(!flip || !flip->isVisible(), 1200);
+            QTest::qWait(40);
+            QVERIFY(details->isVisible());
             QVERIFY(window.grab().save(capture));
         }
         QTest::keyClick(details, Qt::Key_Space);
