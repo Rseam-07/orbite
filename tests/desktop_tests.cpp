@@ -1872,7 +1872,10 @@ private slots:
         first.remote = "private-remote-id";
         first.draft.text = "private unsent draft";
         first.queued.text = "private queued text";
+        first.interrupted = true;
         first.messages = {{"user", "问题：示例？", {"private attachment.txt"}, {}},
+                          {"system", "private rejected supplement", {}, {}},
+                          {"steer", "补充：用终端示例。", {}, {}},
                           {"system", "private tool output", {}, {}},
                           {"assistant", "### 示例\n\n\x60\x60\x60text\nanswer\n\x60\x60\x60", {}, {}}};
         profile.save(first);
@@ -1903,7 +1906,9 @@ private slots:
         QFile saved(destination);
         QVERIFY(saved.open(QIODevice::ReadOnly));
         const auto contents = QString::fromUtf8(saved.readAll());
-        QCOMPARE(contents, "# Orbite 会话\n\n## 用户\n\n问题：示例？\n\n## 助手\n\n" + first.messages.last().text + "\n\n");
+        QCOMPARE(contents, "# Orbite 会话\n\n> 最近一轮未确认，正文可能不完整。\n\n"
+                           "## 用户\n\n问题：示例？\n\n## 用户 · 补充\n\n补充：用终端示例。\n\n"
+                           "## 助手\n\n" + first.messages.last().text + "\n\n");
         QCOMPARE(controller.thread(first.id)->draft.text, first.draft.text);
         QCOMPARE(controller.thread(first.id)->queued.text, first.queued.text);
         QCOMPARE(window.currentId(), other.id);

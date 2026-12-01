@@ -3695,10 +3695,19 @@ void Window::exportConversation(const QString &id)
         text += QStringLiteral("> 最近一轮未确认，正文可能不完整。\n\n").toUtf8();
     bool hasText = false;
     for (const auto &message : thread->messages) {
-        if (message.text.trimmed().isEmpty() || (message.role != "user" && message.role != "assistant"))
+        if (message.text.trimmed().isEmpty())
+            continue;
+        QString heading;
+        if (message.role == "user")
+            heading = QStringLiteral("## 用户\n\n");
+        else if (message.role == "steer")
+            heading = QStringLiteral("## 用户 · 补充\n\n");
+        else if (message.role == "assistant")
+            heading = QStringLiteral("## 助手\n\n");
+        else
             continue;
         hasText = true;
-        text += (message.role == "user" ? QStringLiteral("## 用户\n\n") : QStringLiteral("## 助手\n\n")).toUtf8();
+        text += heading.toUtf8();
         text += message.text.toUtf8();
         text += "\n\n";
     }
