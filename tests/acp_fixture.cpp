@@ -370,10 +370,17 @@ int main(int argc, char **argv)
                 running = id;
                 syntheticDecisions.clear();
                 for (const auto &tag : {QString("alpha"), QString("beta")}) {
+                    QJsonObject detail{{"detail", tag + " details"}};
+                    if (tag == "beta") {
+                        QJsonArray steps;
+                        for (int i = 1; i <= 25; ++i)
+                            steps.append(QString("Synthetic review line %1").arg(i));
+                        detail.insert("steps", steps);
+                    }
                     write({{"id", "two-" + tag}, {"method", "session/request_permission"},
                            {"params", QJsonObject{{"sessionId", session},
                              {"toolCall", QJsonObject{{"title", tag + " fixture request"},
-                                 {"rawInput", QJsonObject{{"detail", tag + " details"}}}}},
+                                 {"rawInput", detail}}},
                              {"options", QJsonArray{QJsonObject{{"kind", "reject_once"},
                                                                {"optionId", "decline-" + tag}}}}}}});
                 }

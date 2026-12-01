@@ -1239,6 +1239,19 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     approvalBody_->setReadOnly(true);
     approvalBody_->setFixedHeight(90);
     permission->addWidget(approvalBody_);
+    approvalDetailToggle_ = button("展开详情", approvalCard_);
+    approvalDetailToggle_->setObjectName("approvalDetailToggle");
+    approvalDetailToggle_->setProperty("small", true);
+    approvalDetailToggle_->setProperty("ghost", true);
+    approvalDetailToggle_->hide();
+    permission->addWidget(approvalDetailToggle_, 0, Qt::AlignLeft);
+    connect(approvalBody_->verticalScrollBar(), &QScrollBar::rangeChanged,
+            this, &Window::updateApprovalDetailToggle);
+    connect(approvalDetailToggle_, &QPushButton::clicked, this, [this] {
+        approvalDetailExpanded_ = !approvalDetailExpanded_;
+        approvalBody_->setFixedHeight(approvalDetailExpanded_ ? qBound(90, height() / 3, 300) : 90);
+        updateApprovalDetailToggle();
+    });
     workLayout->addWidget(approvalCard_);
 
     queuedCard_ = new QFrame(work);
@@ -3160,13 +3173,30 @@ void Window::syncApprovalDetail()
         approvalTitle_->setToolTip(QString("<p>%1</p>").arg(approval.title.toHtmlEscaped()));
     }
     approvalChoice_->setToolTip(QString("<p>%1</p>").arg(approval.title.toHtmlEscaped()));
-    if (renderedApprovalSession_ != current_ || renderedApprovalKey_ != key ||
-        approvalBody_->toPlainText() != approval.detail)
-        approvalBody_->setPlainText(approval.detail);
+    const bool newRequest = renderedApprovalSession_ != current_ || renderedApprovalKey_ != key;
     renderedApprovalSession_ = current_;
     renderedApprovalKey_ = key;
+    if (newRequest) {
+        approvalDetailExpanded_ = false;
+        approvalBody_->setFixedHeight(90);
+    }
+    if (newRequest || approvalBody_->toPlainText() != approval.detail)
+        approvalBody_->setPlainText(approval.detail);
+    updateApprovalDetailToggle();
     reject_->setEnabled(!key.isEmpty());
     allow_->setEnabled(!approval.allow.isEmpty());
+}
+
+void Window::updateApprovalDetailToggle()
+{
+    const auto *scroll = approvalBody_->verticalScrollBar();
+    const bool visible = !renderedApprovalKey_.isEmpty() &&
+                         (approvalDetailExpanded_ || scroll->maximum() > scroll->minimum());
+    // Expanded text may fit completely, but the control must still allow collapse.
+    approvalDetailToggle_->setText(approvalDetailExpanded_ ? "收起详情" : "展开详情");
+    if (!visible && approvalDetailToggle_->hasFocus() && approvalBody_->isVisible())
+        approvalBody_->setFocus(Qt::OtherFocusReason);
+    approvalDetailToggle_->setVisible(visible);
 }
 
 void Window::showAttachmentNotice(const QString &message)
@@ -4440,6 +4470,8 @@ void Window::resizeEvent(QResizeEvent *event)
     QMainWindow::resizeEvent(event);
     if (review_ && !review_->isHidden())
         updateSidebarForReview(true, event->size().width());
+    if (approvalDetailExpanded_)
+        approvalBody_->setFixedHeight(qBound(90, event->size().height() / 3, 300));
 }
 
 bool Window::event(QEvent *event)

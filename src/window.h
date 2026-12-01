@@ -66,6 +66,7 @@ private:
     void renderTranscript(bool prepend = false, qsizetype reveal = -1, bool forceLatest = false);
     void paintApprovals(const Runtime &run);
     void syncApprovalDetail();
+    void updateApprovalDetailToggle();
     void appendFiles(const QStringList &paths, const QImage &image);
     void chooseAttachment(bool folder);
     void replaceAttachment(const QString &id, const QString &path, bool folder);
@@ -213,6 +214,8 @@ private:
     QString renderedApprovalSession_;
     QString renderedApprovalKey_;
     QPlainTextEdit *approvalBody_ = nullptr;
+    QPushButton *approvalDetailToggle_ = nullptr;
+    bool approvalDetailExpanded_ = false;
     QPushButton *allow_ = nullptr;
     QPushButton *reject_ = nullptr;
     ReviewPanel *review_ = nullptr;

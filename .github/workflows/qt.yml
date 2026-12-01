@@ -99,6 +99,9 @@ jobs:
               ORBITE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme.png" \
               build/orbite_desktop_tests projectToApprovalToDelivery
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_APPROVAL_DETAIL_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-approval-detail.png" \
+              build/orbite_desktop_tests approvalSelectorOnlyAppearsForMultiplePendingRequests
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_SWITCHER_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-switcher.png" \
               build/orbite_desktop_tests quickSessionSwitchFiltersProjectsAndPreservesDrafts
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
@@ -140,7 +143,7 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
               ORBITE_QUEUE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-queue.png" \
               build/orbite_desktop_tests 'takingBackQueueWithAnotherDraftPausesIt:while-running'
-            for suffix in '' -new-session -workbench -workbench-opening -workbench-pinned -project-workbench -approval -workbench-opening-narrow -workbench-triage -workbench-triage-before -attachment-drop -attachment-tray -attachment-tray-expanded -switcher -history -activity -transcript -search-hit -missing-cli -queue -queue-review; do
+            for suffix in '' -new-session -workbench -workbench-opening -workbench-pinned -project-workbench -approval -approval-detail -workbench-opening-narrow -workbench-triage -workbench-triage-before -attachment-drop -attachment-tray -attachment-tray-expanded -switcher -history -activity -transcript -search-hit -missing-cli -queue -queue-review; do
               test -s "workspace-previews/orbite-$theme$suffix.png"
             done
           done
