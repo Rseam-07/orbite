@@ -1420,7 +1420,27 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 10);
     splitter->setStretchFactor(2, 0);
-    splitter->setSizes({sidebarWidth_, 650, 372});
+    splitter->setSizes({sidebarWidth_, 650, reviewWidth_});
+    bool hasWidth = false;
+    try {
+        const int preferredWidth = controller_.setting("reviewPaneWidth").toInt(&hasWidth);
+        if (hasWidth)
+            reviewWidth_ = qBound(review_->minimumWidth(), preferredWidth, review_->maximumWidth());
+    } catch (const Failure &) {
+        // A layout preference is optional and must not keep the app from opening.
+    }
+    reviewWidthTimer_.setSingleShot(true);
+    reviewWidthTimer_.setInterval(300);
+    connect(&reviewWidthTimer_, &QTimer::timeout, this, &Window::saveReviewWidth);
+    connect(splitter, &QSplitter::splitterMoved, this, [this, splitter](int, int handle) {
+        if (handle != 2 || review_->isHidden())
+            return;
+        const int preferred = qBound(review_->minimumWidth(), splitter->sizes().at(2), review_->maximumWidth());
+        if (preferred == reviewWidth_)
+            return;
+        reviewWidth_ = preferred;
+        reviewWidthTimer_.start();
+    });
 
     auto *fileMenu = menuBar()->addMenu("项目");
     fileMenu->addAction("打开项目…", QKeySequence::Open, this, &Window::chooseProject);
@@ -3987,8 +4007,12 @@ void Window::displayReview(bool open)
     if (opening) {
         auto *split = qobject_cast<QSplitter *>(review_->parentWidget());
         auto sizes = split->sizes();
-        sizes[2] = 370;
-        sizes[1] = qMax(420, split->width() - sizes[0] - sizes[2]);
+        const int handles = (sizes[0] > 0 ? 2 : 1) * split->handleWidth();
+        const int remaining = split->contentsRect().width() - sizes[0] - handles;
+        const int chatMin = split->widget(1)->minimumWidth();
+        sizes[2] = qBound(review_->minimumWidth(), reviewWidth_,
+                          qMax(review_->minimumWidth(), remaining - chatMin));
+        sizes[1] = qMax(chatMin, remaining - sizes[2]);
         split->setSizes(sizes);
     }
     if (show) {
@@ -3998,6 +4022,17 @@ void Window::displayReview(bool open)
         } else {
             review_->refresh();
         }
+    }
+}
+
+void Window::saveReviewWidth()
+{
+    reviewWidthTimer_.stop();
+    try {
+        controller_.setSetting("reviewPaneWidth", QString::number(reviewWidth_));
+    } catch (const Failure &) {
+        // Keep the chosen width for this window without making a settings
+        // write failure block closing or interfere with conversation autosave.
     }
 }
 
@@ -4068,6 +4103,8 @@ void Window::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
+    if (reviewWidthTimer_.isActive())
+        saveReviewWidth();
     controller_.stopAll();
     event->accept();
 }

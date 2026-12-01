@@ -85,6 +85,7 @@ private:
     void applyAppearance(const QString &choice);
     void displayReview(bool open);
     void updateSidebarForReview(bool reviewing, int availableWidth);
+    void saveReviewWidth();
     void info(const QString &message);
     void action(const std::function<void()> &execute);
 
@@ -117,6 +118,8 @@ private:
     bool sidebarSuppressedForReview_ = false;
     QString reviewId_;
     QString reviewReturnId_;
+    int reviewWidth_ = 370;
+    QTimer reviewWidthTimer_;
     bool transcriptDeferred_ = false;
     Phase lastPhase_ = Phase::Offline;
     QTimer transcriptTimer_;

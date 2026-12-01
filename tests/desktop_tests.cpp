@@ -1986,6 +1986,57 @@ private slots:
         QVERIFY(!rail->isVisible());
     }
 
+    void reviewRemembersPreferredWidthAcrossNarrowLayoutsAndRestart()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        {
+            Profile profile(root + "/profile");
+            Controller controller(profile);
+            controller.setSetting("reduceMotion", "true");
+            Window window(controller);
+            window.resize(1300, 680);
+            window.show();
+            window.openPath(root);
+            auto *review = window.findChild<QPushButton *>("reviewToggle");
+            auto *split = qobject_cast<QSplitter *>(window.centralWidget());
+            QVERIFY(review && split);
+            review->click();
+            QTRY_VERIFY(split->sizes().at(2) > 340);
+            auto sizes = split->sizes();
+            sizes[1] -= 535 - sizes[2];
+            sizes[2] = 535;
+            split->setSizes(sizes);
+            // Use the actual width produced by the splitter; simulate its
+            // user-drag notification independently of the platform mouse plugin.
+            QVERIFY(QMetaObject::invokeMethod(split, "splitterMoved", Qt::DirectConnection,
+                                               Q_ARG(int, 0), Q_ARG(int, 2)));
+            const int preferred = split->sizes().at(2);
+            QVERIFY(preferred >= 520);
+            review->click();
+            review->click();
+            QTRY_VERIFY(qAbs(split->sizes().at(2) - preferred) <= 2);
+            review->click();
+            window.resize(850, 630);
+            review->click();
+            QTRY_VERIFY(split->sizes().at(2) >= 340 && split->sizes().at(2) < preferred);
+            QVERIFY(window.close());
+            QCOMPARE(controller.setting("reviewPaneWidth").toInt(), preferred);
+        }
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window reopened(controller);
+        reopened.resize(1300, 680);
+        reopened.show();
+        reopened.openPath(root);
+        auto *review = reopened.findChild<QPushButton *>("reviewToggle");
+        auto *split = qobject_cast<QSplitter *>(reopened.centralWidget());
+        QVERIFY(review && split);
+        review->click();
+        QTRY_VERIFY(qAbs(split->sizes().at(2) - controller.setting("reviewPaneWidth").toInt()) <= 2);
+    }
+
     void sidebarToggleFreesSpaceAndSearchRestoresIt()
     {
         QTemporaryDir temp;
