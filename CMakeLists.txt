@@ -29,7 +29,7 @@ endif()
 
 add_library(orbite_core STATIC
     src/common.cpp src/profile.cpp src/workspace.cpp src/attachments.cpp
-    src/rpc.cpp src/acp.cpp src/computer_use.cpp)
+    src/rpc.cpp src/acp.cpp src/computer_use.cpp src/elicitation.cpp)
 target_include_directories(orbite_core PUBLIC src)
 target_link_libraries(orbite_core PUBLIC Qt6::Core Qt6::Sql)
 target_compile_definitions(orbite_core PRIVATE ORBITE_VERSION="${ORBITE_VERSION}")

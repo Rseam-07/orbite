@@ -1,6 +1,7 @@
 #include "acp.h"
 #include "attachments.h"
 #include "computer_use.h"
+#include "elicitation.h"
 #include "workspace.h"
 
 #include <QDir>
@@ -9,6 +10,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 
 using namespace orbite;
 
@@ -49,6 +51,88 @@ class CoreTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void acpSessionElicitationValidatesChoicesAndNonSensitiveInput()
+    {
+        const auto params = QJsonDocument::fromJson(R"({
+            "sessionId":"remote-test", "mode":"form", "message":"How should the project be organized?",
+            "requestedSchema":{"type":"object","additionalProperties":false,
+                "properties":{
+                    "layout":{"type":"string","title":"Project layout","oneOf":[
+                        {"const":"flat","title":"Flat"}, {"const":"modules","title":"Modules"}],"default":"modules"},
+                    "notes":{"type":"string","minLength":1,"maxLength":1},
+                    "count":{"type":"integer","minimum":1,"maximum":3},
+                    "ratio":{"type":"number","minimum":0.01,"maximum":0.9},
+                    "docs":{"type":"boolean"}
+                }, "required":["layout","notes","count"]}
+        })").object();
+        QVERIFY(!parseElicitationForm(params, "another-session").has_value());
+        QVERIFY(!parseElicitationForm(params, {}).has_value());
+        const auto form = parseElicitationForm(params, "remote-test");
+        QVERIFY(form.has_value());
+        QCOMPARE(form->fields.size(), 5);
+        const auto layout = std::find_if(form->fields.cbegin(), form->fields.cend(), [](const auto &f) {
+            return f.key == "layout";
+        });
+        QVERIFY(layout != form->fields.cend());
+        QCOMPARE(layout->choices.at(1).title, QString("Modules"));
+        QCOMPARE(layout->defaultValue.toString(), QString("modules"));
+        const QJsonObject valid{{"layout", "flat"}, {"notes", QString::fromUtf8("😀")}, {"count", 2}};
+        QVERIFY(form->accepts(valid));
+        auto answers = valid;
+        answers.insert("docs", false);
+        answers.insert("ratio", 0.2);
+        QVERIFY(form->accepts(answers));
+        answers.insert("ratio", 1.2);
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("unexpected", "value");
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("count", 2.5);
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.remove("layout"); // A default does not implicitly answer a required field.
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("notes", QStringLiteral("two"));
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("notes", QJsonValue(QJsonValue::Null));
+        QVERIFY(!form->accepts(answers));
+
+        auto changed = params;
+        changed.insert("mode", "url");
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+        changed = params;
+        changed.insert("requestId", 7);
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+        changed = params;
+        changed.insert("message", "Enter your API key in the notes field");
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+        changed = params;
+        const auto originalSchema = params.value("requestedSchema").toObject();
+        auto schema = originalSchema;
+        schema.insert("required", QJsonArray{"not_a_field"});
+        changed.insert("requestedSchema", schema);
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+
+        const auto rejectField = [&](const QJsonObject &field) {
+            auto schema = originalSchema;
+            auto fields = schema.value("properties").toObject();
+            fields.insert("notes", field);
+            schema.insert("properties", fields);
+            auto request = params;
+            request.insert("requestedSchema", schema);
+            return !parseElicitationForm(request, "remote-test");
+        };
+        QVERIFY(rejectField({{"type", "object"}}));
+        QVERIFY(rejectField({{"type", "string"}, {"title", "Password"}}));
+        QVERIFY(rejectField({{"type", "string"}, {"enum", QJsonArray{"same", "same"}}}));
+        QVERIFY(rejectField({{"type", "string"}, {"enum", QJsonArray{"yes"}}, {"default", "no"}}));
+        QVERIFY(rejectField({{"type", "string"}, {"minLength", 2}, {"maxLength", 1}}));
+        QVERIFY(rejectField({{"type", "integer"}, {"minimum", 1.2}, {"maximum", 1.7}}));
+    }
+
     void profileMigrationAndDurability()
     {
         QTemporaryDir directory;
