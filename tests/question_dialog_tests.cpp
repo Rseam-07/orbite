@@ -1,5 +1,6 @@
 #include "question_dialog.h"
 #include "window.h"
+#include "theme.h"
 
 #include <QDir>
 #include <QTemporaryDir>
@@ -9,6 +10,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -112,7 +114,12 @@ private slots:
         Profile profile(temp.filePath("profile"));
         Controller controller(profile, fixture);
         controller.setSetting("reduceMotion", "true");
+        const auto preview = qEnvironmentVariable("ORBITE_QUESTION_PREVIEW_PREFIX");
+        if (!preview.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME"));
         Window window(controller);
+        if (!preview.isEmpty())
+            window.resize(850, 630);
         window.show();
         window.openPath(first);
         const auto firstId = window.currentId();
@@ -125,6 +132,10 @@ private slots:
         controller.send(firstId);
         QTRY_VERIFY_WITH_TIMEOUT(card->isVisible(), 5000);
         QVERIFY(!window.findChild<QDialog *>("agentQuestionDialog"));
+        if (!preview.isEmpty()) {
+            QTest::qWait(100); // Let the synthetic transcript finish its scheduled render.
+            QVERIFY(window.grab().save(preview + "-question-pending.png"));
+        }
         controller.setDraft(firstId, {"Leave this draft alone", {}});
         review->click();
         const QPointer<QDialog> old(window.findChild<QDialog *>("agentQuestionDialog"));
@@ -152,6 +163,8 @@ private slots:
         auto *count = dialog->findChild<QLineEdit *>("agentQuestionField0");
         auto *submit = dialog->findChild<QPushButton *>("agentQuestionSubmit");
         QVERIFY(count && submit && count->text().isEmpty());
+        if (!preview.isEmpty())
+            QVERIFY(dialog->grab().save(preview + "-question-review.png"));
         count->setText("2");
         submit->click();
 

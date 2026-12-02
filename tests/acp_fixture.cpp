@@ -298,12 +298,25 @@ int main(int argc, char **argv)
                 checkQuestionRejections = mode == "accept";
                 rejectedAdditionalQuestion = rejectedOtherSession = false;
                 const auto form = [&](const QString &remote, const QString &requestId) {
-                    const QJsonObject field{{"type", "integer"}, {"minimum", 1}, {"maximum", 3}};
+                    QJsonObject field{{"type", "integer"}, {"minimum", 1}, {"maximum", 3}};
+                    auto message = QString("Choose a fixture count");
+                    QJsonObject properties;
+                    if (mode == "review") {
+                        message = "我准备整理示例项目的文档。请确认要生成几份，以及希望采用的排版。";
+                        field.insert("title", "生成份数");
+                        field.insert("description", "输入 1 到 3 之间的整数。");
+                        properties.insert("layout", QJsonObject{{"type", "string"}, {"title", "文档排版"},
+                            {"oneOf", QJsonArray{QJsonObject{{"const", "compact"}, {"title", "紧凑"}},
+                                                 QJsonObject{{"const", "full"}, {"title", "完整"}}}}});
+                        properties.insert("retain", QJsonObject{{"type", "boolean"}, {"title", "保留现有示例"},
+                                                                 {"default", true}});
+                    }
+                    properties.insert("count", field);
                     const QJsonObject schema{{"type", "object"}, {"required", QJsonArray{"count"}},
-                                             {"properties", QJsonObject{{"count", field}}}};
+                                             {"properties", properties}};
                     write({{"id", requestId}, {"method", "elicitation/create"},
                            {"params", QJsonObject{{"mode", "form"}, {"sessionId", remote},
-                                                  {"message", "Choose a fixture count"}, {"requestedSchema", schema}}}});
+                                                  {"message", message}, {"requestedSchema", schema}}}});
                 };
                 if (mode == "accept")
                     form("other-session", "form-other");
