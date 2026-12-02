@@ -155,5 +155,16 @@ with closing(sqlite3.connect(Path(sys.argv[1]) / "orbite.sqlite3")) as profile:
     Test-Launch $future $startError
     Write-Output 'Windows ZIP showed the distinct fatal dialog for an unsupported profile.'
 } finally {
-    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    # Hosted Windows can briefly hold files after the packaged process exits.
+    # Keep cleanup mandatory and confined to this run's generated profile root.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        if (-not (Test-Path -LiteralPath $root)) { break }
+        try {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop
+            break
+        } catch [System.IO.IOException] {
+            if ($attempt -eq 5) { throw }
+            Start-Sleep -Milliseconds (200 * $attempt)
+        }
+    }
 }

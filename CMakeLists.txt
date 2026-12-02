@@ -88,7 +88,13 @@ if(BUILD_TESTING)
     qt_add_resources(orbite_desktop_tests "orbite_test_brand" PREFIX "/" FILES assets/orbite-mark.png)
     target_link_libraries(orbite_desktop_tests PRIVATE orbite_widgets Qt6::Test)
     add_dependencies(orbite_desktop_tests orbite_fixture)
-    add_test(NAME orbite_desktop COMMAND orbite_desktop_tests -o -,txt -o orbite-desktop-test.log,txt)
+    # Record entry into each Windows test so the current case is visible on a
+    # hosted-runner timeout, before QtTest has written a PASS/FAIL for the case.
+    set(orbite_desktop_log_options)
+    if(WIN32)
+        list(APPEND orbite_desktop_log_options -v1)
+    endif()
+    add_test(NAME orbite_desktop COMMAND orbite_desktop_tests ${orbite_desktop_log_options} -o -,txt -o orbite-desktop-test.log,txt)
     set_tests_properties(orbite_core PROPERTIES TIMEOUT 45)
     # This suite contains dozens of sequential subprocess, picker and save-retry
     # scenarios. The Windows runner can exceed 45s in aggregate; individual
