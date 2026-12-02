@@ -737,6 +737,25 @@ private slots:
         QCOMPARE(patch->textCursor().blockNumber(), 0);
         QCOMPARE(controller.thread(id)->draft.text, composer->toPlainText());
         QVERIFY(controller.thread(id)->messages.isEmpty());
+
+        // A removed or moved project must not leave stale paths that look reviewable.
+        filter->setText("LINES");
+        QVERIFY(matches->isVisible());
+        const auto beforeMove = composer->toPlainText();
+        QVERIFY(QDir(root).rename("Hunk QA", "Hunk QA moved"));
+        refreshReview->click();
+        QCOMPARE(files->count(), 0);
+        QVERIFY(patch->toPlainText().isEmpty() && !reference->isEnabled() && !matches->isVisible());
+        QCOMPARE(summary->text(), "项目目录不可用，请重新选择。");
+        QCOMPARE(composer->toPlainText(), beforeMove);
+        QCOMPARE(controller.thread(id)->draft.text, beforeMove);
+        QVERIFY(QDir(root).rename("Hunk QA moved", "Hunk QA"));
+        refreshReview->click();
+        QTRY_VERIFY_WITH_TIMEOUT(matches->isVisible() && reference->isEnabled() &&
+                                 patch->toPlainText().contains("+a new line after reviewing"), 6000);
+        QCOMPARE(filter->text(), "LINES");
+        QCOMPARE(composer->toPlainText(), beforeMove);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
     void queueAndDirectoryLockSurviveInterruption()

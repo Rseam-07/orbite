@@ -574,6 +574,13 @@ void ReviewPanel::refresh()
         refreshing_ = false;
         rememberPatchPosition();
         clearPatch();
+        review_ = {};
+        {
+            const QSignalBlocker block(files_);
+            files_->clear();
+        }
+        filterWorkspace();
+        patch_->setPlaceholderText("工作区不可用，无法读取差异。");
         setWorkspaceSummary(error.text);
     }
     updateActivity();
