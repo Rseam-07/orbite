@@ -3997,15 +3997,19 @@ private slots:
         };
         const QString queued = "Check the Windows, macOS and Linux test builds before preparing release notes.\n"
                                "\nThis is synthetic queue text with <literal markup> and  double spaces.";
-        const QString attachment = workspace + "/review.txt";
-        QFile file(attachment);
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        QCOMPARE(file.write("synthetic"), qint64(9));
-        file.close();
+        QVERIFY(QDir().mkpath(workspace + "/before"));
+        QVERIFY(QDir().mkpath(workspace + "/after"));
+        const QStringList attachments{workspace + "/before/review.txt", workspace + "/after/review.txt",
+                                      workspace + "/notes.txt"};
+        for (const auto &path : attachments) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("synthetic"), qint64(9));
+        }
         controller.setDraft(id, {"wait for queue release fixture", {}});
         controller.send(id);
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("fixture queue gate ready"), 6000);
-        controller.setDraft(id, {queued, {attachment}});
+        controller.setDraft(id, {queued, attachments});
         controller.queueDraft(id);
         QVERIFY(controller.runtime(id).autoRunQueued);
         controller.setDraft(id, {"different fixture draft", {}});
@@ -4021,11 +4025,14 @@ private slots:
         auto *files = dialog->findChild<QListWidget *>("queuedPreviewFiles");
         QVERIFY(body && body->isReadOnly() && files);
         QCOMPARE(body->toPlainText(), queued);
-        QCOMPARE(files->count(), 1);
-        QCOMPARE(files->item(0)->text(), "review.txt");
+        QCOMPARE(files->count(), 3);
+        QCOMPARE(files->item(0)->text(), QDir::toNativeSeparators("before/review.txt"));
+        QCOMPARE(files->item(1)->text(), QDir::toNativeSeparators("after/review.txt"));
+        QCOMPARE(files->item(2)->text(), "notes.txt");
+        QVERIFY(files->item(1)->toolTip().contains(QDir::toNativeSeparators(attachments[1]).toHtmlEscaped()));
         QCOMPARE(controller.thread(id)->messages.size(), 2);
         QCOMPARE(controller.thread(id)->draft.text, "different fixture draft");
-        QCOMPARE(controller.thread(id)->queued.files, QStringList{attachment});
+        QCOMPARE(controller.thread(id)->queued.files, attachments);
         QVERIFY(controller.runtime(id).autoRunQueued);
         if (!capture.isEmpty() && !atCompletion) {
             const QFileInfo info(capture);
@@ -4098,7 +4105,7 @@ private slots:
         controller.setDraft(id, {});
         restore->click();
         QCOMPARE(profile.threads().value(id).draft.text, queued);
-        QCOMPARE(profile.threads().value(id).draft.files, QStringList{attachment});
+        QCOMPARE(profile.threads().value(id).draft.files, attachments);
         QVERIFY(profile.threads().value(id).queued.empty());
     }
 

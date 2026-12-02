@@ -3445,9 +3445,21 @@ void Window::previewQueue()
         files->setAccessibleName("排队消息附件");
         files->setTextElideMode(Qt::ElideMiddle);
         files->setMaximumHeight(125);
+        QHash<QString, int> nameCounts;
+        for (const auto &path : snapshot.files)
+            ++nameCounts[QFileInfo(path).fileName().toCaseFolded()];
+        const auto projectRoot = controller_.projects().value(thread->project).root;
         for (const auto &path : snapshot.files) {
-            auto *item = new QListWidgetItem(QFileInfo(path).fileName(), files);
-            item->setToolTip("<p>" + path.toHtmlEscaped() + "</p>");
+            const auto name = QFileInfo(path).fileName();
+            const auto fullPath = QDir::toNativeSeparators(path);
+            auto display = name.isEmpty() ? fullPath : name;
+            if (nameCounts.value(name.toCaseFolded()) > 1) {
+                const auto relative = projectRoot.isEmpty() ? path : QDir(projectRoot).relativeFilePath(path);
+                const bool outside = QDir::isAbsolutePath(relative) || relative == ".." || relative.startsWith("../");
+                display = outside ? fullPath : QDir::toNativeSeparators(relative);
+            }
+            auto *item = new QListWidgetItem(display, files);
+            item->setToolTip("<p>" + fullPath.toHtmlEscaped() + "</p>");
         }
         layout->addWidget(files);
     }
