@@ -2556,8 +2556,33 @@ void Window::syncThread()
         input_->moveCursor(QTextCursor::End);
     }
     const bool editable = !thread->archived && run.phase != Phase::Preparing;
-    cuaMode_->setVisible(!thread->archived && thread->useCua);
-    disableCua_->setEnabled(!thread->archived && thread->useCua);
+    const bool selectedCua = !thread->archived && thread->useCua;
+    cuaMode_->setVisible(selectedCua);
+    disableCua_->setEnabled(selectedCua);
+    if (selectedCua) {
+        QString driverState;
+        QString driverDetail;
+        if (run.recovery == ConnectionRecovery::DriverUnavailable) {
+            driverState = "驱动未就绪";
+            driverDetail = "桌面控制未接入此会话。可打开诊断查看原因，再手动重连。";
+        } else if (run.phase == Phase::NeedAuth) {
+            driverState = "待登录";
+            driverDetail = "完成 Antigravity 登录后才能配置桌面控制。";
+        } else if (run.phase == Phase::Connecting) {
+            driverState = "连接中";
+            driverDetail = "正在检查驱动并连接此会话，尚未启用桌面控制。";
+        } else if (run.client && run.client->ready()) {
+            driverState = "已关联";
+            driverDetail = "驱动已随本会话配置。系统权限和实际桌面操作仍需单独验证。";
+        } else {
+            driverState = "待连接";
+            driverDetail = "仅在此会话选择了 Computer Use，尚未连接驱动。";
+        }
+        cuaMode_->setText("Computer Use · " + driverState);
+        cuaMode_->setToolTip(driverDetail);
+        cuaMode_->setAccessibleName("Computer Use：" + driverState + "。查看诊断或停用");
+        cuaMode_->setAccessibleDescription(driverDetail);
+    }
     disableCua_->setText(run.phase == Phase::Running ? "停止本轮并停用" :
                         run.phase == Phase::Connecting ? "取消连接并停用" :
                         run.phase == Phase::Preparing ? "取消准备并停用" : "在本会话停用");

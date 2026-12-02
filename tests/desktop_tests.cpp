@@ -3176,6 +3176,7 @@ private slots:
         controller.setDraft(id, {"Unsent desktop check", {}});
         controller.setCua(id, true);
         QVERIFY(indicator->isVisible() && disable->isEnabled());
+        QVERIFY(indicator->text().endsWith("待连接"));
 
         const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_STATUS"); });
         QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", "no-socket"));
@@ -3184,6 +3185,8 @@ private slots:
         QCOMPARE(controller.runtime(id).phase, Phase::Offline);
         QVERIFY(!controller.runtime(id).client);
         QVERIFY(indicator->isVisible() && disable->isEnabled());
+        QVERIFY(indicator->text().endsWith("驱动未就绪"));
+        QVERIFY(indicator->accessibleName().contains("驱动未就绪"));
         QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
 
@@ -3191,6 +3194,8 @@ private slots:
         controller.connectThread(id);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 6000);
         QCOMPARE(controller.thread(id)->draft.text, QString("Unsent desktop check"));
+        QVERIFY(indicator->text().endsWith("已关联"));
+        QVERIFY(indicator->toolTip().contains("系统权限和实际桌面操作仍需单独验证"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
         disable->trigger();
         QVERIFY(!controller.thread(id)->useCua && !indicator->isVisible());
