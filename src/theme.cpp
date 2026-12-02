@@ -294,8 +294,17 @@ void applyTheme(const QString &choice)
         QPushButton[pill="true"], QToolButton[pill="true"] { border-radius: 12px; min-height: 18px; padding: 3px 9px; }
         QPushButton[pill="true"]:checked { border-color: @line@; border-radius: 12px; }
         QPushButton[small="true"] { padding: 2px 7px; min-height: 18px; }
-        QPushButton#stagedAttachment { padding: 2px 4px; }
-        QPushButton#removeStagedAttachment { padding: 1px; }
+        /* Each staged item reads as one chip, with independent focus and hit targets. */
+        QPushButton#stagedAttachment {
+            border-top-right-radius: 0; border-bottom-right-radius: 0;
+            padding: 2px 5px; text-align: left;
+        }
+        QPushButton#removeStagedAttachment {
+            border-top-left-radius: 0; border-bottom-left-radius: 0;
+            border-left-color: transparent; padding: 2px 0; color: @muted@;
+        }
+        QPushButton#removeStagedAttachment:hover { color: @text@; }
+        QPushButton#removeStagedAttachment:focus { border-color: @accent@; }
         QPushButton[staleAttachment="true"] { color: @approval@; border-color: @approval@; }
         #sendPrompt { border-radius: 9px; padding: 4px 9px; min-height: 20px; }
         QPushButton#transcriptLatest { background: @raised@; border-color: @line@; border-radius: 11px; padding: 4px 10px; }

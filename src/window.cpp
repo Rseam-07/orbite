@@ -3713,7 +3713,7 @@ void Window::renderFiles(const Draft &draft)
         auto *cell = new QWidget(files_);
         auto *parts = new QHBoxLayout(cell);
         parts->setContentsMargins(0, 0, 0, 0);
-        parts->setSpacing(2);
+        parts->setSpacing(0);
         QString displayName = name;
         QString prefix = stale ? QStringLiteral("失效 · ") : QString();
         if (ambiguous) {
@@ -3754,7 +3754,6 @@ void Window::renderFiles(const Draft &draft)
         auto *remove = button("×", cell);
         remove->setObjectName("removeStagedAttachment");
         remove->setProperty("small", true);
-        remove->setProperty("ghost", true);
         remove->setFixedWidth(23);
         remove->setAccessibleName(QStringLiteral("移除%1：%2").arg(kind, accessibleSource));
         remove->setToolTip("从草稿移除，不删除原件");
