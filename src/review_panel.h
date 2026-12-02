@@ -39,6 +39,7 @@ private:
         QString text;
         QString selection;
     };
+    void setWorkspaceSummary(const QString &text);
     void filterWorkspace(bool reload = false);
     void filterSession();
     void loadFile(int row);

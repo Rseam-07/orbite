@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -21,6 +22,7 @@
 #include <QSignalBlocker>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStyle>
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTextBlock>
@@ -33,6 +35,27 @@
 
 namespace orbite {
 namespace {
+
+// Keep long Git branch names and diagnostics from shrinking the patch viewport.
+class ReviewSummaryLabel final : public QLabel {
+public:
+    explicit ReviewSummaryLabel(QWidget *parent) : QLabel(parent)
+    {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setFont(font());
+        const auto area = contentsRect();
+        const auto line = fontMetrics().elidedText(text().simplified(), Qt::ElideMiddle, area.width());
+        style()->drawItemText(&painter, area, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                              palette(), isEnabled(), line, QPalette::WindowText);
+    }
+};
 
 struct LoadedPatch {
     QString text;
@@ -328,10 +351,8 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     auto *workspace = new QWidget(tabs_);
     auto *workspaceLayout = new QVBoxLayout(workspace);
     workspaceLayout->setContentsMargins(0, 8, 0, 0);
-    summary_ = new QLabel(workspace);
+    summary_ = new ReviewSummaryLabel(workspace);
     summary_->setObjectName("reviewSummary");
-    summary_->setTextFormat(Qt::PlainText);
-    summary_->setWordWrap(true);
     workspaceLayout->addWidget(summary_);
     auto *split = new QSplitter(Qt::Vertical, workspace);
     files_ = new QListWidget(split);
@@ -487,12 +508,20 @@ void ReviewPanel::bind(const QString &id)
         workspaceSearch_->setText(workspaceFilters_.value(id).text);
         sessionSearch_->setText(sessionFilters_.value(id).text);
     }
-    summary_->setText(id_.isEmpty() ? "选择一个会话以查看变更。" : "点击刷新查看工作区。");
+    setWorkspaceSummary(id_.isEmpty() ? "选择一个会话以查看变更。" : "点击刷新查看工作区。");
     filterSession();
     updateActivity();
     updateActions();
     if (isVisible() && !id_.isEmpty())
         refresh();
+}
+
+void ReviewPanel::setWorkspaceSummary(const QString &text)
+{
+    summary_->setText(text);
+    // Tooltips recognize HTML automatically. Always show the branch or diagnostic literally.
+    summary_->setToolTip(Qt::mightBeRichText(text) ?
+                         "<qt>" + text.toHtmlEscaped() + "</qt>" : text);
 }
 
 void ReviewPanel::refresh()
@@ -511,7 +540,7 @@ void ReviewPanel::refresh()
         const auto scope = controller_.scopeFor(id);
         const auto path = controller_.profileDirectory();
         const auto isolated = controller_.thread(id)->isolated;
-        summary_->setText("正在读取 Git 状态…");
+        setWorkspaceSummary("正在读取 Git 状态…");
         runJob(this, [scope, path, id, isolated] {
             const auto active = openScope(scope.root, path, id, isolated, false);
             return readReview(active);
@@ -537,18 +566,15 @@ void ReviewPanel::refresh()
                     item->setToolTip(change.path);
                 }
             }
-            const auto branch = review_.branch.startsWith("orbite/") && review_.branch.size() > 20 ?
-                                review_.branch.left(15) : review_.branch;
-            summary_->setText(result.value ? QString("%1  ·  %2 个变更").arg(branch).arg(review_.files.size()) : result.error);
-            summary_->setToolTip(result.value ? review_.branch : result.error);
+            setWorkspaceSummary(result.value ? QString("%1  ·  %2 个变更").arg(review_.branch).arg(review_.files.size())
+                                             : result.error);
             filterWorkspace(true);
         });
     } catch (const Failure &error) {
         refreshing_ = false;
         rememberPatchPosition();
         clearPatch();
-        summary_->setText(error.text);
-        summary_->setToolTip(error.text);
+        setWorkspaceSummary(error.text);
     }
     updateActivity();
     updateActions();
@@ -852,10 +878,10 @@ void ReviewPanel::withScope(const std::function<void(const Scope &)> &ready)
             if (result.value)
                 ready(*result.value);
             else
-                summary_->setText(result.error);
+                setWorkspaceSummary(result.error);
         });
     } catch (const Failure &error) {
-        summary_->setText(error.text);
+        setWorkspaceSummary(error.text);
     }
 }
 
@@ -872,7 +898,7 @@ void ReviewPanel::buildDelivery(Delivery action)
         const auto profile = controller_.profileDirectory();
         exporting_ = true;
         updateActions();
-        summary_->setText("正在生成完整补丁…");
+        setWorkspaceSummary("正在生成完整补丁…");
         runJob(this, [raw, profile, id, action] {
             auto patch = buildPatch(openScope(raw.root, profile, id, true, false));
             if (action == Delivery::Apply && !patch.data.isEmpty())
@@ -884,12 +910,12 @@ void ReviewPanel::buildDelivery(Delivery action)
             if (id != id_)
                 return;
             if (!result.value) {
-                summary_->setText(result.error);
+                setWorkspaceSummary(result.error);
                 return;
             }
             const auto &patch = *result.value;
             if (patch.data.isEmpty()) {
-                summary_->setText("工作树没有可交付的改动。");
+                setWorkspaceSummary("工作树没有可交付的改动。");
                 return;
             }
             if (action == Delivery::Apply) {
@@ -903,9 +929,9 @@ void ReviewPanel::buildDelivery(Delivery action)
                 if (dialog.exec() == QMessageBox::Apply) {
                     try {
                         controller_.deliver(id, patch);
-                        summary_->setText("已提交应用请求。");
+                        setWorkspaceSummary("已提交应用请求。");
                     } catch (const Failure &error) {
-                        summary_->setText(error.text);
+                        setWorkspaceSummary(error.text);
                     }
                 } else {
                     refresh();
@@ -920,13 +946,13 @@ void ReviewPanel::buildDelivery(Delivery action)
             }
             QSaveFile out(path);
             if (!out.open(QIODevice::WriteOnly) || out.write(patch.data) != patch.data.size() || !out.commit()) {
-                summary_->setText("未能写入补丁文件。");
+                setWorkspaceSummary("未能写入补丁文件。");
                 return;
             }
-            summary_->setText(QString("已导出 %1 个文件的改动。").arg(patch.paths.size()));
+            setWorkspaceSummary(QString("已导出 %1 个文件的改动。").arg(patch.paths.size()));
         });
     } catch (const Failure &error) {
-        summary_->setText(error.text);
+        setWorkspaceSummary(error.text);
     }
 }
 

@@ -589,6 +589,8 @@ private slots:
         QVERIFY(change(true));
         QVERIFY(writeBytes("Z-DELETED.txt", "first\nlast\n"));
         QVERIFY(writeBytes("Z-OPAQUE.bin", QByteArray("two\0", 4)));
+        const auto longBranch = QString("review/") + QString("navigation-").repeated(12) + "final";
+        git({"checkout", "-qb", longBranch});
         Profile profile(root + "/profile");
         Controller controller(profile);
         controller.setSetting("reduceMotion", "true");
@@ -610,6 +612,12 @@ private slots:
         composer->setPlainText("keep this draft");
         review->click();
         QTRY_VERIFY_WITH_TIMEOUT(counter->isVisible() && counter->text() == "差异块 0 / 2", 6000);
+        const auto *summary = window.findChild<QLabel *>("reviewSummary");
+        QVERIFY(summary && summary->isVisible());
+        QCOMPARE(summary->text(), longBranch + "  ·  3 个变更");
+        QCOMPARE(summary->toolTip(), summary->text());
+        QVERIFY(summary->fontMetrics().horizontalAdvance(summary->text()) > summary->width());
+        QVERIFY(summary->height() < 2 * summary->fontMetrics().height());
         const auto originalPatch = patch->toPlainText();
         QVERIFY(!previous->isEnabled() && next->isEnabled());
         next->click();
