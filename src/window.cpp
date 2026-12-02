@@ -3946,17 +3946,22 @@ void Window::renderFiles(const Draft &draft)
             shortcut->setAutoRepeat(false);
             connect(shortcut, &QShortcut::activated, quickPreview, &QAction::trigger);
         }
-        auto *reveal = sourceMenu->addAction("打开来源目录", this, [this, id, path] {
+        const bool openFolder = !stale && info.isDir();
+        auto *reveal = sourceMenu->addAction(openFolder ? "打开此文件夹" : "打开来源目录", this,
+                                            [this, id, path, openFolder] {
             const auto *thread = controller_.thread(id);
             if (id != current_ || !thread || !thread->draft.files.contains(path))
                 return;
-            // Open the containing folder only. Never launch the attachment itself.
-            const auto parent = QFileInfo(path).absolutePath();
-            if (!QFileInfo(parent).isDir()) {
-                this->info("附件的来源目录已不存在。");
+            const auto destination = openFolder ? path : QFileInfo(path).absolutePath();
+            const QFileInfo target(destination);
+            // Never launch a file. Recheck the folder chip in case its source
+            // was moved or replaced while the attachment menu was open.
+            if (!target.isDir() || (openFolder && (target.isSymLink() || target.canonicalFilePath() != path))) {
+                this->info(openFolder ? "附件文件夹已移动或变化。请重新选择来源。"
+                                      : "附件的来源目录已不存在。");
                 return;
             }
-            if (!QDesktopServices::openUrl(QUrl::fromLocalFile(parent)))
+            if (!QDesktopServices::openUrl(QUrl::fromLocalFile(destination)))
                 this->info("无法打开附件的来源目录。");
         });
         reveal->setObjectName("openAttachmentSource");

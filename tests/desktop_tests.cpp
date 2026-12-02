@@ -5519,6 +5519,41 @@ private slots:
         QCOMPARE(remaining[0]->accessibleName(), "文件选项：README.txt");
     }
 
+    void folderAttachmentOpensItselfButNeverLaunchesAReplacementFile()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        QVERIFY(QDir(root).mkdir("Folder"));
+        const auto folder = QFileInfo(root + "/Folder").canonicalFilePath();
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        Window window(controller);
+        window.show();
+        window.openPath(root);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"keep the draft", {folder}});
+        auto *action = window.findChild<QAction *>("openAttachmentSource");
+        QVERIFY(action);
+        QCOMPARE(action->text(), "打开此文件夹");
+        AttachmentSourceProbe probe;
+        QDesktopServices::setUrlHandler("file", &probe, "record");
+        const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        action->trigger();
+        QCOMPARE(probe.opened, (QList<QUrl>{QUrl::fromLocalFile(folder)}));
+
+        QVERIFY(QDir().rmdir(folder));
+        QFile replacement(folder);
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        replacement.close();
+        action->trigger();
+        QCOMPARE(probe.opened.size(), 1);
+        QVERIFY(window.statusBar()->currentMessage().contains("文件夹已移动或变化"));
+        QCOMPARE(controller.thread(id)->draft.text, "keep the draft");
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{folder}));
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void attachmentTextPreviewIsLiteralReadOnlyAndBounded()
     {
         QTemporaryDir temp;
