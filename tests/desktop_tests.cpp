@@ -1146,8 +1146,9 @@ private slots:
         auto *primary = workbench->findChild<QPushButton *>("workbenchOpenProject");
         auto *home = window.findChild<QPushButton *>("workbenchButton");
         auto *empty = workbench->findChild<QLabel *>("workbenchEmptyProject");
-        QVERIFY(heading && path && primary && home && empty);
-        QVERIFY(!empty->isVisible());
+        auto *hint = workbench->findChild<QLabel *>("workbenchEmptyProjectHint");
+        QVERIFY(heading && path && primary && home && empty && hint);
+        QVERIFY(!empty->isVisible() && !hint->isVisible());
         QCOMPARE(primary->text(), "打开项目");
         QVERIFY(!path->isVisible());
         const auto projectButton = [&](const QString &id) -> QPushButton * {
@@ -1164,6 +1165,8 @@ private slots:
         QCOMPARE(empty->text(), "此项目还没有会话。");
         QCOMPARE(heading->text(), "Orbite");
         QCOMPARE(path->accessibleName(), two);
+        QVERIFY(path->toolTip().contains(QDir::toNativeSeparators(two).toHtmlEscaped()));
+        QVERIFY(hint->isVisible() && hint->wordWrap() && hint->text().contains("不会连接"));
         QCOMPARE(primary->text(), "新建会话");
         QVERIFY(window.currentId().isEmpty());
         QVERIFY(controller.threads().isEmpty());
@@ -1180,6 +1183,7 @@ private slots:
         QCOMPARE(controller.threads().size(), 1);
         home->click();
         QTRY_VERIFY(workbench->isVisible() && !path->isVisible());
+        QVERIFY(path->toolTip().isEmpty() && !hint->isVisible());
         QCOMPARE(primary->text(), "打开项目");
         QCOMPARE(heading->text(), "工作台");
     }

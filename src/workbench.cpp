@@ -214,6 +214,7 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     headingPath_ = label({}, "homePath", content, true);
     headingPath_->setObjectName("workbenchProjectPath");
     headingPath_->setProperty("projectPath", true);
+    headingPath_->setAttribute(Qt::WA_TransparentForMouseEvents, false);
     headingPath_->hide();
     headingDescription_ = label("一个本地目录，收纳这个项目的会话和文件。", "workbenchOpeningDescription", content);
     headingDescription_->setWordWrap(true);
@@ -290,7 +291,16 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
         recentLimit_ += recentPageSize_;
         rebuild(scopedProject_);
     });
-    emptyProject_ = label("此项目还没有会话。", "workbenchEmptyProject", content);
+    emptyProject_ = new QFrame(content);
+    emptyProject_->setObjectName("workbenchEmptyProjectPanel");
+    auto *emptyLayout = new QVBoxLayout(emptyProject_);
+    emptyLayout->setContentsMargins(15, 13, 15, 13);
+    emptyLayout->setSpacing(5);
+    emptyLayout->addWidget(label("此项目还没有会话。", "workbenchEmptyProject", emptyProject_));
+    auto *emptyHint = label("点击「新建会话」开始。创建会话不会连接 Antigravity，也不会发送文件。",
+                            "workbenchEmptyProjectHint", emptyProject_);
+    emptyHint->setWordWrap(true);
+    emptyLayout->addWidget(emptyHint);
     emptyProject_->hide();
     layout->addWidget(emptyProject_);
     layout->addStretch(1);
@@ -418,6 +428,8 @@ void Workbench::rebuild(const QString &project)
     headingTitle_->setText(scoped ? projectName(currentProject) : (firstRun_ ? "从项目开始" : "工作台"));
     headingPath_->setText(scoped ? displayPath(currentProject.root) : QString());
     headingPath_->setAccessibleName(scoped ? currentProject.root : QString());
+    headingPath_->setToolTip(scoped ? "<p>" + QDir::toNativeSeparators(currentProject.root).toHtmlEscaped() + "</p>"
+                                    : QString());
     headingPath_->setVisible(scoped);
     projectDropHint_->setVisible(!scoped || projectDropHint_->property("activeDrop").toBool());
     openProject_->setText(scoped ? "新建会话" : "打开项目");

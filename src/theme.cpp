@@ -209,7 +209,11 @@ void applyTheme(const QString &choice)
         #composerDropFeedback { color: @accent@; font-size: 11px; font-weight: 650; }
         #homePath { font-size: 11px; color: @muted@; }
         #workbenchProjectPath { font-size: 12px; color: @muted@; }
-        #workbenchEmptyProject { font-size: 13px; color: @muted@; }
+        QFrame#workbenchEmptyProjectPanel {
+            background: @panel@; border: 1px solid @line@; border-radius: 5px;
+        }
+        #workbenchEmptyProject { font-size: 14px; font-weight: 600; color: @text@; }
+        #workbenchEmptyProjectHint { font-size: 12px; color: @muted@; }
         #homeTable { background: transparent; border: 0; }
         #workbenchDropHint {
             color: @muted@;
