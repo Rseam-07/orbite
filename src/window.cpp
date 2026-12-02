@@ -1091,6 +1091,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     projectLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     projectLabel_->setMinimumWidth(52);
     status_ = new ElidedLabel("", header);
+    status_->setObjectName("workbenchSessionStatus");
     status_->setObjectName("engineStatus");
     status_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     auto *sidebarButton = button("", header);
@@ -2468,6 +2469,7 @@ void Window::syncThread()
     title_->setText(thread ? "›  " + thread->title : QString());
     title_->setToolTip(thread ? thread->title : QString());
     const bool approvals = run.client && !run.client->permissions().isEmpty();
+    const bool needsAnswer = run.waitingForQuestion();
     syncQuestion(run, thread && !thread->archived);
     const bool missingCli = run.recovery == ConnectionRecovery::MissingCli;
     const bool driverUnavailable = run.recovery == ConnectionRecovery::DriverUnavailable;
@@ -2497,6 +2499,7 @@ void Window::syncThread()
     }
     const auto status = thread ? thread->archived ? QString("已归档") :
                         approvals ? QString("待审批") :
+                        needsAnswer ? QString("待回答") :
                         run.busy() || run.phase == Phase::NeedAuth ? run.status :
                         missingCli ? QString("缺少 CLI") : driverUnavailable ? QString("驱动未就绪") :
                         failed ? QString("连接失败") :
@@ -2506,8 +2509,8 @@ void Window::syncThread()
                         run.phase == Phase::Ready ? run.status : QString("未连接") : QString();
     status_->setText(status.isEmpty() ? QString() : "•  " + status);
     status_->setVisible(!status.isEmpty());
-    status_->setToolTip(run.status);
-    const auto state = approvals || recoveryVisible || preparationVisible ? QString("approval") :
+    status_->setToolTip(needsAnswer && !approvals ? QString("Antigravity 等待你的回答") : run.status);
+    const auto state = approvals || needsAnswer || recoveryVisible || preparationVisible ? QString("approval") :
                        run.busy() || run.phase == Phase::Ready ? QString("active") : QString();
     if (status_->property("state").toString() != state) {
         status_->setProperty("state", state);
@@ -3124,7 +3127,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         const bool waiting = run.client && !run.client->permissions().isEmpty();
         QTextCharFormat hint;
         hint.setForeground(c.muted);
-        cursor.insertText(waiting ? "等待你的审批…" : "Antigravity 正在处理…", hint);
+        cursor.insertText(waiting ? "等待你的审批…" : run.waitingForQuestion()
+                          ? "Antigravity 等待你的回答…" : "Antigravity 正在处理…", hint);
     }
     cursor.endEditBlock();
     QList<QTextEdit::ExtraSelection> marks;
@@ -3164,8 +3168,7 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
 
 void Window::syncQuestion(const Runtime &run, bool eligible)
 {
-    const auto question = eligible && run.phase == Phase::Running && !run.cancelPending && run.client
-        ? run.client->question() : std::nullopt;
+    const auto question = eligible && run.waitingForQuestion() ? run.client->question() : std::nullopt;
     questionCard_->setVisible(question.has_value());
     if (questionDialog_ && (!question || run.client.data() != reviewedQuestionClient_.data() ||
                             reviewedQuestionSerial_ != question->serial ||

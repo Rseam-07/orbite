@@ -125,6 +125,8 @@ SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
 {
     if (run.client && !run.client->permissions().isEmpty())
         return {"待审批", "attention"};
+    if (run.waitingForQuestion())
+        return {"待回答", "attention"};
     if (run.phase == Phase::Running)
         return {"运行中", "active"};
     if (run.phase == Phase::NeedAuth)

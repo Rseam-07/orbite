@@ -35,6 +35,7 @@ struct Runtime {
     QString steering;
     int replyIndex = -1;
 
+    bool waitingForQuestion() const { return phase == Phase::Running && !cancelPending && client && client->hasQuestion(); }
     bool busy() const { return phase == Phase::Connecting || phase == Phase::Preparing || phase == Phase::Running; }
 };
 

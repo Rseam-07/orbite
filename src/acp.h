@@ -54,6 +54,7 @@ public:
     void cancel();
     void decide(const QString &key, bool allow);
     bool answerQuestion(quint64 serial, QuestionDecision decision, const QJsonObject &answers = {});
+    bool hasQuestion() const { return question_.has_value(); }
     std::optional<Question> question() const { return question_; }
     void configure(const QString &id, const QString &value);
     void close(const QString &reason = "连接已关闭。");

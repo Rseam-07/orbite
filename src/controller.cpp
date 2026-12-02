@@ -554,8 +554,11 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
         emit threadChanged(id);
     });
     connect(client, &AcpClient::questionChanged, this, [this, id, client] {
-        if (!shuttingDown_ && runtime_.value(id).client.data() == client)
-            emit threadChanged(id);
+        if (shuttingDown_ || runtime_.value(id).client.data() != client)
+            return;
+        emit navigationChanged();
+        emit threadChanged(id);
+        emit transcriptChanged(id);
     });
     connect(client, &AcpClient::delta, this, [this, id](const QString &text) {
         auto &thread = threads_[id];

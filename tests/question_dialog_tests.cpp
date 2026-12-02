@@ -14,6 +14,9 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTextBrowser>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QtTest>
 
 using namespace orbite;
@@ -126,11 +129,24 @@ private slots:
         QVERIFY(!firstId.isEmpty());
         auto *card = window.findChild<QWidget *>("agentQuestionCard");
         auto *review = window.findChild<QPushButton *>("reviewAgentQuestion");
-        QVERIFY(card && review && !card->isVisible());
+        auto *nav = window.findChild<QTreeWidget *>("navigation");
+        auto *status = window.findChild<QLabel *>("workbenchSessionStatus");
+        auto *transcript = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(card && review && nav && status && transcript && !card->isVisible());
+        const auto firstBadge = [nav, firstId] {
+            for (QTreeWidgetItemIterator it(nav); *it; ++it) {
+                if ((*it)->data(0, Qt::UserRole + 1).toString() == firstId)
+                    return (*it)->text(1);
+            }
+            return QString();
+        };
 
         controller.setDraft(firstId, {"fixture question:review", {}});
         controller.send(firstId);
         QTRY_VERIFY_WITH_TIMEOUT(card->isVisible(), 5000);
+        QCOMPARE(firstBadge(), "待回答");
+        QVERIFY(status->text().contains("待回答"));
+        QTRY_VERIFY(transcript->toPlainText().contains("Antigravity 等待你的回答"));
         QVERIFY(!window.findChild<QDialog *>("agentQuestionDialog"));
         if (!preview.isEmpty()) {
             QTest::qWait(100); // Let the synthetic transcript finish its scheduled render.
@@ -149,6 +165,8 @@ private slots:
         QVERIFY(!secondId.isEmpty() && secondId != firstId);
         controller.setDraft(secondId, {"Second session draft", {}});
         QVERIFY(!card->isVisible());
+        QCOMPARE(firstBadge(), "待回答");
+        QVERIFY(!status->text().contains("待回答"));
         QTRY_VERIFY(old.isNull());
         const auto firstRun = controller.runtime(firstId);
         QVERIFY(firstRun.client && firstRun.client->question());
@@ -170,6 +188,8 @@ private slots:
 
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(firstId).phase, Phase::Ready, 5000);
         QVERIFY(!card->isVisible());
+        QVERIFY(firstBadge() != "待回答");
+        QVERIFY(!status->text().contains("待回答"));
         const auto *resolved = controller.thread(firstId);
         QVERIFY(resolved && resolved->messages.size() == 2);
         QCOMPARE(resolved->messages.last().text, "accepted:2");
