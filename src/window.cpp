@@ -1,6 +1,7 @@
 #include "window.h"
 #include "computer_use.h"
 #include "jobs.h"
+#include "question_dialog.h"
 #include "review_panel.h"
 #include "theme.h"
 #include "workbench.h"
@@ -1254,6 +1255,23 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     });
     workLayout->addWidget(approvalCard_);
 
+    questionCard_ = new QFrame(work);
+    questionCard_->setObjectName("agentQuestionCard");
+    questionCard_->hide();
+    auto *questionRow = new QHBoxLayout(questionCard_);
+    questionRow->setContentsMargins(10, 5, 8, 5);
+    questionRow->setSpacing(8);
+    auto *questionLabel = label("Antigravity 等待你的回答", "agentQuestionLabel", questionCard_);
+    questionLabel->setWordWrap(true);
+    questionRow->addWidget(questionLabel, 1);
+    auto *reviewQuestion = button("查看提问…", questionCard_);
+    reviewQuestion->setObjectName("reviewAgentQuestion");
+    reviewQuestion->setProperty("small", true);
+    reviewQuestion->setAccessibleName("查看 Antigravity 的提问");
+    questionRow->addWidget(reviewQuestion);
+    connect(reviewQuestion, &QPushButton::clicked, this, &Window::showQuestion);
+    workLayout->addWidget(questionCard_);
+
     queuedCard_ = new QFrame(work);
     queuedCard_->setObjectName("queueCard");
     auto *queued = new QHBoxLayout(queuedCard_);
@@ -2450,6 +2468,7 @@ void Window::syncThread()
     title_->setText(thread ? "›  " + thread->title : QString());
     title_->setToolTip(thread ? thread->title : QString());
     const bool approvals = run.client && !run.client->permissions().isEmpty();
+    syncQuestion(run, thread && !thread->archived);
     const bool missingCli = run.recovery == ConnectionRecovery::MissingCli;
     const bool driverUnavailable = run.recovery == ConnectionRecovery::DriverUnavailable;
     const bool failed = missingCli || driverUnavailable || run.recovery == ConnectionRecovery::Failed;
@@ -3141,6 +3160,58 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     }
     if (review_->isVisible())
         review_->updateActivity();
+}
+
+void Window::syncQuestion(const Runtime &run, bool eligible)
+{
+    const auto question = eligible && run.phase == Phase::Running && !run.cancelPending && run.client
+        ? run.client->question() : std::nullopt;
+    questionCard_->setVisible(question.has_value());
+    if (questionDialog_ && (!question || run.client.data() != reviewedQuestionClient_.data() ||
+                            reviewedQuestionSerial_ != question->serial ||
+                            reviewedQuestionView_ != sessionViewSerial_)) {
+        auto *dialog = questionDialog_.data();
+        questionDialog_.clear(); // Invalidate before reject emits finished.
+        dialog->reject();
+    }
+}
+
+void Window::showQuestion()
+{
+    if (questionDialog_) {
+        questionDialog_->raise();
+        questionDialog_->activateWindow();
+        return;
+    }
+    const auto id = current_;
+    const auto view = sessionViewSerial_;
+    const auto *thread = controller_.thread(id);
+    const auto run = controller_.runtime(id);
+    const auto client = run.client;
+    if (!thread || thread->archived || run.phase != Phase::Running || run.cancelPending || !client)
+        return;
+    const auto question = client->question();
+    if (!question)
+        return;
+    const auto serial = question->serial;
+    auto *dialog = new QuestionDialog(question->form, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    questionDialog_ = dialog;
+    reviewedQuestionClient_ = client;
+    reviewedQuestionSerial_ = serial;
+    reviewedQuestionView_ = view;
+    connect(dialog, &QDialog::finished, this, [this, dialog, client, id, view, serial] {
+        if (questionDialog_.data() != dialog)
+            return;
+        questionDialog_.clear();
+        if (!client || current_ != id || sessionViewSerial_ != view)
+            return;
+        using Answer = AcpClient::QuestionDecision;
+        const auto decision = dialog->decision() == QuestionDialog::Decision::Submit ? Answer::Accept :
+            dialog->decision() == QuestionDialog::Decision::Decline ? Answer::Decline : Answer::Cancel;
+        controller_.answerQuestion(id, client.data(), serial, decision, dialog->answers());
+    });
+    dialog->show(); // Only after an explicit click; never interrupts a different session.
 }
 
 void Window::paintApprovals(const Runtime &run)

@@ -1,4 +1,8 @@
 #include "question_dialog.h"
+#include "window.h"
+
+#include <QDir>
+#include <QTemporaryDir>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -92,6 +96,74 @@ private slots:
         QVERIFY(dialog.decision() == QuestionDialog::Decision::Submit);
         const QJsonObject expected{{"count", 2}, {"draft", "edited"}, {"enabled", false}, {"layout", "full"}};
         QCOMPARE(dialog.answers(), expected);
+    }
+
+    void questionOnlySubmitsFromItsCurrentSession()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto first = temp.filePath("first");
+        const auto second = temp.filePath("second");
+        QVERIFY(QDir().mkpath(first) && QDir().mkpath(second));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(temp.filePath("profile"));
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(first);
+        const auto firstId = window.currentId();
+        QVERIFY(!firstId.isEmpty());
+        auto *card = window.findChild<QWidget *>("agentQuestionCard");
+        auto *review = window.findChild<QPushButton *>("reviewAgentQuestion");
+        QVERIFY(card && review && !card->isVisible());
+
+        controller.setDraft(firstId, {"fixture question:review", {}});
+        controller.send(firstId);
+        QTRY_VERIFY_WITH_TIMEOUT(card->isVisible(), 5000);
+        QVERIFY(!window.findChild<QDialog *>("agentQuestionDialog"));
+        controller.setDraft(firstId, {"Leave this draft alone", {}});
+        review->click();
+        const QPointer<QDialog> old(window.findChild<QDialog *>("agentQuestionDialog"));
+        QVERIFY(old && old->isVisible());
+        auto *oldCount = old->findChild<QLineEdit *>("agentQuestionField0");
+        QVERIFY(oldCount);
+        oldCount->setText("3");
+
+        window.openPath(second);
+        const auto secondId = window.currentId();
+        QVERIFY(!secondId.isEmpty() && secondId != firstId);
+        controller.setDraft(secondId, {"Second session draft", {}});
+        QVERIFY(!card->isVisible());
+        QTRY_VERIFY(old.isNull());
+        const auto firstRun = controller.runtime(firstId);
+        QVERIFY(firstRun.client && firstRun.client->question());
+        QCOMPARE(firstRun.phase, Phase::Running);
+
+        window.openPath(first);
+        QCOMPARE(window.currentId(), firstId);
+        QVERIFY(card->isVisible());
+        review->click();
+        auto *dialog = window.findChild<QDialog *>("agentQuestionDialog");
+        QVERIFY(dialog && dialog->isVisible());
+        auto *count = dialog->findChild<QLineEdit *>("agentQuestionField0");
+        auto *submit = dialog->findChild<QPushButton *>("agentQuestionSubmit");
+        QVERIFY(count && submit && count->text().isEmpty());
+        count->setText("2");
+        submit->click();
+
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(firstId).phase, Phase::Ready, 5000);
+        QVERIFY(!card->isVisible());
+        const auto *resolved = controller.thread(firstId);
+        QVERIFY(resolved && resolved->messages.size() == 2);
+        QCOMPARE(resolved->messages.last().text, "accepted:2");
+        QCOMPARE(resolved->draft.text, "Leave this draft alone");
+        const auto *untouched = controller.thread(secondId);
+        QVERIFY(untouched && untouched->messages.isEmpty());
+        QCOMPARE(untouched->draft.text, "Second session draft");
     }
 
     void declineCancelAndEscapeNeverReturnValues()

@@ -245,7 +245,8 @@ void applyTheme(const QString &choice)
         #approvalCard { background: @soft@; border: 1px solid @line@; border-radius: 10px; }
         #approvalLabel { color: @approval@; font-size: 11px; font-weight: 650; padding-right: 4px; }
         #singleApprovalTitle { color: @text@; font-weight: 600; }
-        #queueCard { background: @bg@; border: 0; border-bottom: 1px solid @line@; }
+        #queueCard, #agentQuestionCard { background: @bg@; border: 0; border-bottom: 1px solid @line@; }
+        #agentQuestionLabel { color: @muted@; font-size: 12px; }
         #queueState { color: @accent@; font-size: 11px; font-weight: 650; padding-right: 5px; }
         #queuePreview { color: @muted@; font-size: 12px; }
         #status, #engineStatus { color: @muted@; font-size: 11px; }

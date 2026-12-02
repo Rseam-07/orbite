@@ -27,6 +27,7 @@ class QTreeWidgetItem;
 
 namespace orbite {
 
+class QuestionDialog;
 class ReviewPanel;
 class Workbench;
 
@@ -65,6 +66,8 @@ private:
     void scheduleTranscript();
     void renderTranscript(bool prepend = false, qsizetype reveal = -1, bool forceLatest = false);
     void paintApprovals(const Runtime &run);
+    void syncQuestion(const Runtime &run, bool eligible);
+    void showQuestion();
     void syncApprovalDetail();
     void updateApprovalDetailToggle();
     void appendFiles(const QStringList &paths, const QImage &image);
@@ -209,6 +212,11 @@ private:
     QPushButton *runQueued_ = nullptr;
     QPushButton *restoreQueued_ = nullptr;
     QFrame *approvalCard_ = nullptr;
+    QFrame *questionCard_ = nullptr;
+    QPointer<QuestionDialog> questionDialog_;
+    QPointer<AcpClient> reviewedQuestionClient_;
+    quint64 reviewedQuestionSerial_ = 0;
+    quint64 reviewedQuestionView_ = 0;
     QComboBox *approvalChoice_ = nullptr;
     QLabel *approvalTitle_ = nullptr;
     QString renderedApprovalSession_;

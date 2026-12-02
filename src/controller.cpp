@@ -508,7 +508,7 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
     auto &run = runtime_[id];
     run.scope = scope;
     run.status = "正在连接 Antigravity…";
-    auto *client = new AcpClient(program, scope.cwd, this);
+    auto *client = new AcpClient(program, scope.cwd, this, AcpClient::QuestionSupport::Form);
     run.client = client;
     emit threadChanged(id);
 
@@ -552,6 +552,10 @@ void Controller::attachClient(const QString &id, const Scope &scope, const QStri
     connect(client, &AcpClient::permissionsChanged, this, [this, id] {
         emit navigationChanged();
         emit threadChanged(id);
+    });
+    connect(client, &AcpClient::questionChanged, this, [this, id, client] {
+        if (!shuttingDown_ && runtime_.value(id).client.data() == client)
+            emit threadChanged(id);
     });
     connect(client, &AcpClient::delta, this, [this, id](const QString &text) {
         auto &thread = threads_[id];
@@ -886,6 +890,15 @@ void Controller::decide(const QString &id, const QString &key, bool allow)
     auto client = runtime_.value(id).client;
     if (client)
         client->decide(key, allow);
+}
+
+bool Controller::answerQuestion(const QString &id, AcpClient *expected, quint64 serial,
+                                AcpClient::QuestionDecision decision, const QJsonObject &answers)
+{
+    const auto *target = thread(id);
+    const auto run = runtime_.value(id);
+    return target && !target->archived && run.phase == Phase::Running && !run.cancelPending &&
+        expected && run.client.data() == expected && run.client->answerQuestion(serial, decision, answers);
 }
 
 void Controller::configure(const QString &id, const QString &option, const QString &value)

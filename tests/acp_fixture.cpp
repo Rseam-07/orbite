@@ -140,6 +140,7 @@ int main(int argc, char **argv)
     bool questionForms = false;
     bool questionCapabilityAdvertised = false;
     bool questionStopsWithSession = false;
+    bool checkQuestionRejections = false;
     bool rejectedAdditionalQuestion = false;
     bool rejectedOtherSession = false;
     for (std::string line; std::getline(std::cin, line);) {
@@ -294,6 +295,7 @@ int main(int argc, char **argv)
                     return 24;
                 running = id;
                 questionStopsWithSession = mode == "stop";
+                checkQuestionRejections = mode == "accept";
                 rejectedAdditionalQuestion = rejectedOtherSession = false;
                 const auto form = [&](const QString &remote, const QString &requestId) {
                     const QJsonObject field{{"type", "integer"}, {"minimum", 1}, {"maximum", 3}};
@@ -458,7 +460,7 @@ int main(int argc, char **argv)
                 say(session, request.value("error").toObject().value("code").toInt() == -32602
                     ? "form unsupported" : "unexpected form response");
             } else if (action == "accept") {
-                if (!rejectedOtherSession || !rejectedAdditionalQuestion)
+                if (checkQuestionRejections && (!rejectedOtherSession || !rejectedAdditionalQuestion))
                     return 25;
                 say(session, QString("accepted:%1").arg(response.value("content").toObject().value("count").toInt()));
             } else {

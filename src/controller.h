@@ -78,6 +78,8 @@ public:
     void steer(const QString &id);
     void stop(const QString &id);
     void decide(const QString &id, const QString &key, bool allow);
+    bool answerQuestion(const QString &id, AcpClient *expected, quint64 serial,
+                        AcpClient::QuestionDecision decision, const QJsonObject &answers);
     void configure(const QString &id, const QString &option, const QString &value);
     void listRemote(const QString &projectId);
     void authenticateRemote();
