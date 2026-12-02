@@ -5484,7 +5484,7 @@ private slots:
         QVERIFY(temp.isValid());
         const auto root = QDir(temp.path()).canonicalPath();
         const auto leftDir = root + "/Left/Shared";
-        const auto rightDir = root + "/Right/Shared";
+        const auto rightDir = root + "/Right & Co/Shared";
         QVERIFY(QDir().mkpath(leftDir));
         QVERIFY(QDir().mkpath(rightDir));
         const auto left = leftDir + "/README.txt";
@@ -5511,6 +5511,10 @@ private slots:
         QVERIFY2(chips[1]->text().startsWith("2 · R"), qPrintable(chips[1]->text()));
         QCOMPARE(chips[0]->accessibleName(), "文件选项：" + QDir::toNativeSeparators(left));
         QCOMPARE(chips[1]->accessibleName(), "文件选项：" + QDir::toNativeSeparators(right));
+        const auto nativeRight = QDir::toNativeSeparators(right);
+        QVERIFY(chips[1]->toolTip().contains(nativeRight.toHtmlEscaped()));
+        QVERIFY(!chips[1]->toolTip().contains(nativeRight));
+        QVERIFY(chips[1]->toolTip().contains("点击文件名查看附件选项"));
         AttachmentSourceProbe probe;
         QDesktopServices::setUrlHandler("file", &probe, "record");
         const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });

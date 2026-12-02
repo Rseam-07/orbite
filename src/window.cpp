@@ -3748,8 +3748,11 @@ void Window::renderFiles(const Draft &draft)
         const auto source = QDir::toNativeSeparators(path);
         const auto accessibleSource = ambiguous || stale ? source : name;
         chip->setAccessibleName(QStringLiteral("%1选项：%2").arg(kind, accessibleSource));
-        chip->setToolTip(QStringLiteral("%1：%2\n点击文件名查看附件选项。").arg(kind, source) +
-                         (stale ? QStringLiteral("\n此来源已移动或不可用，可从菜单替换。") : QString()));
+        const auto sourceTip = QStringLiteral("<p>%1：%2<br>点击文件名查看附件选项。%3</p>")
+                                   .arg(kind, source.toHtmlEscaped(),
+                                        stale ? QStringLiteral("<br>此来源已移动或不可用，可从菜单替换。")
+                                              : QString());
+        chip->setToolTip(sourceTip);
         parts->addWidget(chip, 1);
         auto *remove = button("×", cell);
         remove->setObjectName("removeStagedAttachment");
@@ -3947,7 +3950,7 @@ void Window::renderFiles(const Draft &draft)
         if (quickPreview) {
             const auto help = QStringLiteral("回车预览，空格打开附件菜单。");
             chip->setAccessibleDescription(help);
-            chip->setToolTip(chip->toolTip() + "\n" + help);
+            chip->setToolTip(sourceTip + QStringLiteral("<p>%1</p>").arg(help.toHtmlEscaped()));
             auto *shortcut = new QShortcut(chip);
             shortcut->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
             shortcut->setContext(Qt::WidgetShortcut);
