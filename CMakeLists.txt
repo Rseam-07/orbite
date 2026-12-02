@@ -54,7 +54,7 @@ if("$ENV{GITHUB_ACTIONS}" STREQUAL "true")
         ORBITE_CI_RUN="$ENV{GITHUB_RUN_ID}.$ENV{GITHUB_RUN_ATTEMPT}")
 endif()
 
-add_library(orbite_widgets STATIC src/controller.cpp src/window.cpp src/review_panel.cpp src/theme.cpp src/workbench.cpp)
+add_library(orbite_widgets STATIC src/controller.cpp src/window.cpp src/review_panel.cpp src/theme.cpp src/workbench.cpp src/question_dialog.cpp)
 target_link_libraries(orbite_widgets PUBLIC orbite_core Qt6::Widgets Qt6::Concurrent)
 
 qt_add_executable(Orbite WIN32 MACOSX_BUNDLE src/main.cpp)
@@ -95,6 +95,11 @@ if(BUILD_TESTING)
         list(APPEND orbite_desktop_log_options -v1)
     endif()
     add_test(NAME orbite_desktop COMMAND orbite_desktop_tests ${orbite_desktop_log_options} -o -,txt -o orbite-desktop-test.log,txt)
+    add_executable(orbite_question_dialog_tests tests/question_dialog_tests.cpp)
+    target_link_libraries(orbite_question_dialog_tests PRIVATE orbite_widgets Qt6::Test)
+    add_test(NAME orbite_question_dialog COMMAND orbite_question_dialog_tests)
+    set_tests_properties(orbite_question_dialog PROPERTIES TIMEOUT 15
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1")
     set_tests_properties(orbite_core PROPERTIES TIMEOUT 45)
     # This suite contains dozens of sequential subprocess, picker and save-retry
     # scenarios. The Windows runner can exceed 45s in aggregate; individual
