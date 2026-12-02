@@ -130,9 +130,14 @@ private slots:
         auto *card = window.findChild<QWidget *>("agentQuestionCard");
         auto *review = window.findChild<QPushButton *>("reviewAgentQuestion");
         auto *nav = window.findChild<QTreeWidget *>("navigation");
-        auto *status = window.findChild<QLabel *>("workbenchSessionStatus");
+        auto *status = window.findChild<QLabel *>("engineStatus");
         auto *transcript = window.findChild<QTextBrowser *>("transcript");
-        QVERIFY(card && review && nav && status && transcript && !card->isVisible());
+        QVERIFY(card);
+        QVERIFY(review);
+        QVERIFY(nav);
+        QVERIFY(status);
+        QVERIFY(transcript);
+        QVERIFY(!card->isVisible());
         const auto firstBadge = [nav, firstId] {
             for (QTreeWidgetItemIterator it(nav); *it; ++it) {
                 if ((*it)->data(0, Qt::UserRole + 1).toString() == firstId)

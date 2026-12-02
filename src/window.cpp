@@ -1091,7 +1091,6 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     projectLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     projectLabel_->setMinimumWidth(52);
     status_ = new ElidedLabel("", header);
-    status_->setObjectName("workbenchSessionStatus");
     status_->setObjectName("engineStatus");
     status_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     auto *sidebarButton = button("", header);
