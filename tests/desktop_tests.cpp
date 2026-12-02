@@ -2194,7 +2194,7 @@ private slots:
         QCOMPARE(editor->toPlainText(), "stay on this session");
     }
 
-    void exportsOnlySelectedConversationTextToMarkdown()
+    void exportsOnlySelectedConversationText()
     {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -2254,6 +2254,22 @@ private slots:
         QCOMPARE(controller.thread(first.id)->draft.text, first.draft.text);
         QCOMPARE(controller.thread(first.id)->queued.text, first.queued.text);
         QCOMPARE(window.currentId(), other.id);
+        QTRY_VERIFY(!window.findChild<QFileDialog *>("exportConversationPicker"));
+        exportText->trigger();
+        picker = window.findChild<QFileDialog *>("exportConversationPicker");
+        QVERIFY(picker && picker->isVisible());
+        QVERIFY(picker->nameFilters().contains("文本文件 (*.txt)"));
+        picker->selectNameFilter("文本文件 (*.txt)");
+        QVERIFY(QMetaObject::invokeMethod(picker, "filterSelected", Qt::DirectConnection,
+                                          Q_ARG(QString, QStringLiteral("文本文件 (*.txt)"))));
+        QCOMPARE(picker->defaultSuffix(), "txt");
+        const auto plainPath = root + "/纯文本.txt";
+        picker->selectFile(plainPath);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QTRY_VERIFY(QFileInfo::exists(plainPath));
+        QFile plain(plainPath);
+        QVERIFY(plain.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(plain.readAll()), "Orbite 会话\n\n用户：\n\n（本轮附件未包含在正文导出中。）\n\n");
         QTRY_VERIFY(!window.findChild<QFileDialog *>("exportConversationPicker"));
         exportText->trigger();
         picker = window.findChild<QFileDialog *>("exportConversationPicker");

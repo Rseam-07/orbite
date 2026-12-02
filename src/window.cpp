@@ -4197,10 +4197,9 @@ void Window::exportConversation(const QString &id)
         return;
     }
 
-    QByteArray text = QStringLiteral("# Orbite 会话\n\n").toUtf8();
-    if (thread->interrupted)
-        text += QStringLiteral("> 最近一轮未确认，正文可能不完整。\n\n").toUtf8();
-    bool hasExportableTurn = false;
+    // Keep only the text and role labels, and freeze the snapshot before the
+    // save dialog opens. No attachments, drafts, engine IDs or tool output.
+    QList<QPair<QString, QString>> turns;
     for (const auto &message : thread->messages) {
         const bool hasText = !message.text.trimmed().isEmpty();
         const bool attachmentOnly = !hasText && message.role == "user" && !message.attachments.isEmpty();
@@ -4208,45 +4207,66 @@ void Window::exportConversation(const QString &id)
             continue;
         QString heading;
         if (message.role == "user")
-            heading = QStringLiteral("## 用户\n\n");
+            heading = QStringLiteral("用户");
         else if (message.role == "steer")
-            heading = QStringLiteral("## 用户 · 补充\n\n");
+            heading = QStringLiteral("用户 · 补充");
         else if (message.role == "assistant")
-            heading = QStringLiteral("## 助手\n\n");
+            heading = QStringLiteral("助手");
         else
             continue;
-        hasExportableTurn = true;
-        text += heading.toUtf8();
-        // Keep the sequence without exporting filenames, paths or file contents.
-        text += (attachmentOnly ? QStringLiteral("（本轮附件未包含在正文导出中。）") : message.text).toUtf8();
-        text += "\n\n";
+        turns.append({heading, attachmentOnly ? QStringLiteral("（本轮附件未包含在正文导出中。）") : message.text});
     }
-    if (!hasExportableTurn) {
+    if (turns.isEmpty()) {
         info("此会话没有可以导出的对话正文。");
         return;
     }
 
     auto *picker = new QFileDialog(this, "导出会话正文（不含草稿和附件）",
-                                  QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
-                                  "Markdown (*.md)");
+                                  QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
     picker->setObjectName("exportConversationPicker");
     picker->setAttribute(Qt::WA_DeleteOnClose);
     picker->setAcceptMode(QFileDialog::AcceptSave);
     picker->setFileMode(QFileDialog::AnyFile);
+    const auto markdownFilter = QStringLiteral("Markdown (*.md)");
+    const auto plainFilter = QStringLiteral("文本文件 (*.txt)");
+    picker->setNameFilters({markdownFilter, plainFilter});
+    picker->selectNameFilter(markdownFilter);
     picker->setDefaultSuffix("md");
-    picker->selectFile("Orbite-会话.md");
-    // Export exactly the snapshot the user chose, even if another
-    // session becomes active while the save dialog is open.
-    connect(picker, &QFileDialog::accepted, this, [this, picker, text = std::move(text)] {
+    picker->selectFile("Orbite-会话");
+    connect(picker, &QFileDialog::filterSelected, this, [picker, plainFilter](const QString &filter) {
+        picker->setDefaultSuffix(filter == plainFilter ? "txt" : "md");
+    });
+    connect(picker, &QFileDialog::accepted, this,
+            [this, picker, turns = std::move(turns), interrupted = thread->interrupted] {
         const auto path = picker->selectedFiles().value(0);
         const QFileInfo target(path);
-        if (!target.isAbsolute() || target.suffix().compare("md", Qt::CaseInsensitive) != 0 ||
-            target.isSymLink() || (target.exists() && !target.isFile())) {
-            info("未导出。请选择一个普通的 .md 文件。");
+        const bool markdown = target.suffix().compare("md", Qt::CaseInsensitive) == 0;
+        const bool plain = target.suffix().compare("txt", Qt::CaseInsensitive) == 0;
+        if (!target.isAbsolute() || (!markdown && !plain) || target.isSymLink() ||
+            (target.exists() && !target.isFile())) {
+            info("未导出。请选择一个普通的 .md 或 .txt 文件。");
             return;
         }
         QSaveFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit()) {
+        if (!file.open(QIODevice::WriteOnly)) {
+            info("未能保存会话正文，请检查目标目录后重试。");
+            return;
+        }
+        const auto write = [&file](const QString &text) {
+            const auto bytes = text.toUtf8();
+            return file.write(bytes) == bytes.size();
+        };
+        bool ok = write(markdown ? "# Orbite 会话\n\n" : "Orbite 会话\n\n");
+        if (ok && interrupted)
+            ok = write(markdown ? "> 最近一轮未确认，正文可能不完整。\n\n"
+                                : "最近一轮未确认，正文可能不完整。\n\n");
+        for (const auto &turn : turns) {
+            if (!ok)
+                break;
+            const auto heading = markdown ? "## " + turn.first : turn.first + "：";
+            ok = write(heading + "\n\n") && write(turn.second) && write("\n\n");
+        }
+        if (!ok || !file.commit()) {
             info("未能保存会话正文，请检查目标目录后重试。");
             return;
         }
