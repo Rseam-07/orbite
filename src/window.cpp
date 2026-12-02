@@ -3690,13 +3690,26 @@ void Window::renderFiles(const Draft &draft)
                     preview->setWindowTitle("附件预览 · " + source.name);
                     preview->resize(600, 410);
                     auto *layout = new QVBoxLayout(preview);
-                    layout->addWidget(label("只读预览 · 不修改原文件", "caption", preview));
+                    layout->setContentsMargins(16, 14, 16, 14);
+                    layout->setSpacing(10);
+                    auto *toolbar = new QHBoxLayout;
+                    toolbar->addWidget(label("只读预览", "caption", preview));
+                    toolbar->addStretch();
+                    auto *wrap = new QCheckBox("自动换行", preview);
+                    wrap->setObjectName("attachmentTextPreviewWrap");
+                    wrap->setToolTip("只改变显示方式，不修改原文件");
+                    toolbar->addWidget(wrap);
+                    layout->addLayout(toolbar);
                     auto *editor = new QPlainTextEdit(preview);
                     editor->setObjectName("attachmentTextPreview");
                     editor->setAccessibleName("附件文本，只读");
                     editor->setReadOnly(true);
+                    editor->setLineWrapMode(QPlainTextEdit::NoWrap);
                     editor->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
                     editor->setPlainText(contents);
+                    connect(wrap, &QCheckBox::toggled, editor, [editor](bool enabled) {
+                        editor->setLineWrapMode(enabled ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+                    });
                     layout->addWidget(editor, 1);
                     auto *close = new QDialogButtonBox(QDialogButtonBox::Close, preview);
                     layout->addWidget(close);

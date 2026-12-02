@@ -5452,7 +5452,11 @@ private slots:
         const auto root = QDir(temp.path()).canonicalPath();
         const auto workspace = root + "/preview";
         QVERIFY(QDir().mkdir(workspace));
-        const QByteArray sample = "+ message(STATUS \"fixture\")\n";
+        const QByteArray sample = "--- a/CMakeLists.txt\n"
+                                  "+++ b/CMakeLists.txt\n"
+                                  "@@ -10,2 +10,3 @@\n"
+                                  "+ message(STATUS \"Package the Qt workbench and check the desktop startup result\")\n"
+                                  "  add_subdirectory(src)\n";
         QStringList paths;
         for (const auto &name : {"changes.PATCH", "config.cmake", "Makefile", "Dockerfile", "data.bin"}) {
             QFile file(root + "/" + name);
@@ -5463,6 +5467,9 @@ private slots:
         Profile profile(root + "/profile");
         Controller controller(profile);
         controller.setSetting("reduceMotion", "true");
+        const auto capture = qEnvironmentVariable("ORBITE_ATTACHMENT_TEXT_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "light"));
         Window window(controller);
         window.show();
         window.openPath(workspace);
@@ -5487,6 +5494,18 @@ private slots:
         const auto *editor = dialog->findChild<QPlainTextEdit *>("attachmentTextPreview");
         QVERIFY(editor && editor->isReadOnly());
         QCOMPARE(editor->toPlainText(), QString::fromUtf8(sample));
+        auto *wrap = dialog->findChild<QCheckBox *>("attachmentTextPreviewWrap");
+        QVERIFY(wrap && wrap->isVisible() && !wrap->isChecked());
+        QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::NoWrap);
+        wrap->setChecked(true);
+        QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::WidgetWidth);
+        QCOMPARE(editor->toPlainText(), QString::fromUtf8(sample));
+        if (!capture.isEmpty()) {
+            QTRY_VERIFY(editor->isVisible() && editor->height() > 200);
+            QVERIFY(dialog->grab().save(capture));
+        }
+        wrap->setChecked(false);
+        QCOMPARE(editor->lineWrapMode(), QPlainTextEdit::NoWrap);
         dialog->reject();
         QCOMPARE(controller.thread(id)->draft.files, paths);
         QCOMPARE(controller.thread(id)->draft.text, "review these files");

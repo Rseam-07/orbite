@@ -257,6 +257,11 @@ void applyTheme(const QString &choice)
         #gitPatch, #sessionDiff, #activityText, #permissionBody {
             background: @raised@; border: 1px solid @line@; border-radius: 8px; padding: 6px;
         }
+        #attachmentTextPreview {
+            background: @raised@; border: 1px solid @line@; border-radius: 7px; padding: 8px;
+            selection-background-color: @selected@; selection-color: @text@;
+        }
+        #attachmentTextPreview:focus { border-color: @accent@; }
         QPushButton, QToolButton, QComboBox {
             background: @raised@; border: 1px solid @line@; border-radius: 7px;
             min-height: 18px; padding: 5px 10px; font-size: 12px;
