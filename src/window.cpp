@@ -3656,9 +3656,11 @@ void Window::renderFiles(const Draft &draft)
         };
         static const QSet<QString> textSuffixes{
             "txt", "md", "log", "csv", "json", "yaml", "yml", "xml",
-            "toml", "ini", "cpp", "h", "py", "js", "ts", "css", "html"
+            "toml", "ini", "cpp", "h", "py", "js", "ts", "css", "html", "diff", "patch", "cmake"
         };
-        if (!stale && info.isFile() && textSuffixes.contains(info.suffix().toLower())) {
+        static const QSet<QString> buildFileNames{"cmakelists.txt", "makefile", "gnumakefile", "dockerfile"};
+        if (!stale && info.isFile() && (textSuffixes.contains(info.suffix().toLower()) ||
+                                        buildFileNames.contains(name.toCaseFolded()))) {
             quickPreview = sourceMenu->addAction("预览文本", this, [this, id, path, openPreview] {
                 const auto *thread = controller_.thread(id);
                 if (id != current_ || !thread || !thread->draft.files.contains(path))

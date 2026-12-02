@@ -5445,6 +5445,54 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
     }
 
+    void commonBuildFilesAndPatchesHaveReadOnlyAttachmentPreview()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/preview";
+        QVERIFY(QDir().mkdir(workspace));
+        const QByteArray sample = "+ message(STATUS \"fixture\")\n";
+        QStringList paths;
+        for (const auto &name : {"changes.PATCH", "config.cmake", "Makefile", "Dockerfile", "data.bin"}) {
+            QFile file(root + "/" + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(sample), qint64(sample.size()));
+            paths << QFileInfo(file).canonicalFilePath();
+        }
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(workspace);
+        const auto id = window.currentId();
+        controller.setDraft(id, {"review these files", paths});
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        QVERIFY(frame);
+        const auto chips = frame->findChildren<QPushButton *>("stagedAttachment");
+        QCOMPARE(chips.size(), paths.size());
+        QAction *patchPreview = nullptr;
+        for (auto *chip : chips) {
+            const auto path = chip->property("attachmentSourcePath").toString();
+            auto *action = chip->findChild<QAction *>("previewAttachmentText");
+            QCOMPARE(bool(action), !path.endsWith("/data.bin"));
+            if (path == paths.first())
+                patchPreview = action;
+        }
+        QVERIFY(patchPreview);
+        patchPreview->trigger();
+        auto *dialog = window.findChild<QDialog *>("attachmentTextPreviewDialog");
+        QVERIFY(dialog && dialog->isVisible());
+        const auto *editor = dialog->findChild<QPlainTextEdit *>("attachmentTextPreview");
+        QVERIFY(editor && editor->isReadOnly());
+        QCOMPARE(editor->toPlainText(), QString::fromUtf8(sample));
+        dialog->reject();
+        QCOMPARE(controller.thread(id)->draft.files, paths);
+        QCOMPARE(controller.thread(id)->draft.text, "review these files");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+    }
+
     void attachmentPreviewReturnsFocusAfterTrayRebuild_data()
     {
         QTest::addColumn<bool>("originCollapsed");
