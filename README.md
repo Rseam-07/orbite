@@ -6,15 +6,16 @@ Orbite 是 Google Antigravity 的独立 Qt 桌面客户端。它用 C++ 和 Qt 6
 
 [参与开发](CONTRIBUTING.md) · [构建与打包](#构建与打包) · [Qt 0.8 开发进度](https://github.com/Rseam-07/orbite/pull/32)
 
-## 运行
+## 下载 Qt 0.8.0 Beta 2
 
-**[下载 Orbite 0.8.0 Beta 2](https://github.com/Rseam-07/orbite/releases/tag/v0.8.0-beta.2)** · [历史版本](https://github.com/Rseam-07/orbite/releases) · [校验和验收指引](docs/qt-test-build-checklist.md)
+| 平台 | 直接下载 | 怎么运行 |
+| --- | --- | --- |
+| Windows x64 | [便携 ZIP](https://github.com/Rseam-07/orbite/releases/download/v0.8.0-beta.2/Orbite-0.8.0-beta.2-windows-x64.zip) | 解压后运行 `Orbite.exe`。程序未签名，缺少 VC++ 运行库时见[安装说明](docs/windows-qa-readme.txt)。 |
+| macOS · Apple 芯片 | [arm64 DMG](https://github.com/Rseam-07/orbite/releases/download/v0.8.0-beta.2/Orbite-0.8.0-beta.2-macOS-arm64.dmg) | 将 **Orbite.app** 拖到「应用程序」。测试包未经 Apple 公证。 |
+| macOS · Intel 芯片 | [x86_64 DMG](https://github.com/Rseam-07/orbite/releases/download/v0.8.0-beta.2/Orbite-0.8.0-beta.2-macOS-x86_64.dmg) | 将 **Orbite.app** 拖到「应用程序」。测试包未经 Apple 公证。 |
+| Ubuntu 24.04 x64 | [tar.gz](https://github.com/Rseam-07/orbite/releases/download/v0.8.0-beta.2/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz) | 解压后运行顶层 `./Orbite`。支持 X11 或 XWayland，见[运行依赖](docs/ubuntu-qa-readme.txt)。 |
 
-| 平台 | 下载后怎么运行 |
-| --- | --- |
-| Windows x64 | 解压 ZIP 后运行 `Orbite.exe`。如果缺少 VC++ 运行库，按[安装说明](docs/windows-qa-readme.txt)安装随包附带的微软运行库。程序未签名。 |
-| macOS | Apple 芯片选 arm64 DMG，Intel 芯片选 x86_64 DMG。拖动 **Orbite.app** 到「应用程序」；测试包未经 Apple 公证。 |
-| Ubuntu 24.04 x64 | 解压 tar.gz 后运行顶层 `./Orbite`。参见[运行依赖](docs/ubuntu-qa-readme.txt)；支持 X11 或带 XWayland 的桌面，不含原生 Wayland 插件。 |
+[发布说明](https://github.com/Rseam-07/orbite/releases/tag/v0.8.0-beta.2) · [SHA256SUMS](https://github.com/Rseam-07/orbite/releases/download/v0.8.0-beta.2/SHA256SUMS) · [校验和验收指引](docs/qt-test-build-checklist.md) · [历史版本](https://github.com/Rseam-07/orbite/releases)
 
 这是公开预发布版，以上四份安装包来自同一次 Qt 构建。仅在需要测试尚未发布的改动时，才从 [Actions](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载对应运行的 Artifacts（需登录，会过期）。反馈时请附上「关于 Orbite」里的构建信息，不要只写「0.8」。
 
