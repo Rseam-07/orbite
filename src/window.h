@@ -57,7 +57,7 @@ private:
     bool revealSearchHit(const QString &id);
     void revealTranscriptMatch(const QString &query, qsizetype hit, qsizetype size);
     void showTranscriptFind();
-    void findInTranscript(int direction);
+    void findInTranscript(int direction, bool refreshOnly = false);
     void closeTranscriptFind(bool restoreLatest);
     void returnToLatest();
     void clearSearchHighlight();

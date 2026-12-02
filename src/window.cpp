@@ -2751,6 +2751,10 @@ void Window::syncThread()
     const bool refresh = !changed && (lastPhase_ == Phase::Running || lastPhase_ == Phase::Connecting) &&
                          (run.phase == Phase::Ready || run.phase == Phase::Offline);
     lastPhase_ = run.phase;
+    // A completed turn (or newly loaded history) can add matches. Avoid
+    // rescanning the whole transcript on each streamed token.
+    if (refresh && !transcriptFind_->isHidden() && !transcriptQuery_->text().trimmed().isEmpty())
+        findInTranscript(0, true);
     if (refresh && review_->isVisible())
         review_->refresh();
     if (changed)
@@ -2809,7 +2813,7 @@ void Window::showTranscriptFind()
     transcriptQuery_->selectAll();
 }
 
-void Window::findInTranscript(int direction)
+void Window::findInTranscript(int direction, bool refreshOnly)
 {
     const auto *thread = controller_.thread(current_);
     const auto query = transcriptQuery_->text().trimmed();
@@ -2819,6 +2823,20 @@ void Window::findInTranscript(int direction)
             if (thread->messages[i].text.contains(query, Qt::CaseInsensitive))
                 hits.append(i);
         }
+    }
+    if (refreshOnly) {
+        const auto selected = hits.indexOf(searchHighlightIndex_);
+        const bool canStep = hits.size() > 1 || (selected < 0 && !hits.isEmpty());
+        transcriptFindOlder_->setEnabled(canStep);
+        transcriptFindNewer_->setEnabled(canStep);
+        if (selected >= 0) {
+            transcriptFindCount_->setText(QString("%1 / %2 条").arg(selected + 1).arg(hits.size()));
+        } else {
+            clearSearchHighlight();
+            transcriptFindCount_->setText(hits.isEmpty() ? QString("无匹配") :
+                                            QString("%1 条匹配").arg(hits.size()));
+        }
+        return;
     }
     transcriptFindOlder_->setEnabled(hits.size() > 1);
     transcriptFindNewer_->setEnabled(hits.size() > 1);

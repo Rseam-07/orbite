@@ -3006,7 +3006,11 @@ private slots:
         const auto capture = qEnvironmentVariable("ORBITE_SESSION_FIND_SCREENSHOT");
         if (!capture.isEmpty())
             applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "dark"));
-        Controller controller(profile);
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Controller controller(profile, fixture);
         Window window(controller);
         window.resize(850, 630);
         window.show();
@@ -3053,6 +3057,25 @@ private slots:
         QVERIFY(view->extraSelections().isEmpty());
         QCOMPARE(input->toPlainText(), thread.draft.text);
         QVERIFY(!controller.busy());
+
+        QTest::keyClick(view, shortcut.key(), shortcut.keyboardModifiers());
+        QTRY_VERIFY(query->isVisible() && query->hasFocus());
+        query->setText("Matching topic 🐋");
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "2 / 3 条");
+        controller.setDraft(thread.id, {"Another Matching topic 🐋", {}});
+        controller.send(thread.id);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(thread.id).status, "本轮完成", 6000);
+        QCOMPARE(count->text(), "2 / 4 条");
+        QVERIFY(query->hasFocus());
+        QCOMPARE(global->text(), "Matching topic");
+        QCOMPARE(view->extraSelections().size(), 1);
+        QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 52"));
+        QVERIFY(!view->toPlainText().contains("Another Matching topic"));
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "4 / 4 条");
+        QVERIFY(view->toPlainText().contains("Another Matching topic"));
     }
 
     void transcriptRetainsHorizontalAccessForAnActuallyWideTable()
