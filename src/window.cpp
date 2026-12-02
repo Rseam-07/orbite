@@ -2685,7 +2685,16 @@ void Window::syncThread()
     editor->setWorkspace(current_, !editable ? QString() : thread->isolated ? run.scope.cwd : project.root);
     composer_->setVisible(!thread->archived);
     queuedCard_->setVisible(!thread->archived && !thread->queued.empty());
-    queueState_->setText(run.autoRunQueued ? "下一轮" : "已暂停");
+    QString queueStatus = run.autoRunQueued ? "下一轮" : "已暂停";
+    if (run.source == SendSource::Queue) {
+        switch (run.phase) {
+        case Phase::Connecting: queueStatus = "连接中"; break;
+        case Phase::NeedAuth: queueStatus = "待登录"; break;
+        case Phase::Preparing: queueStatus = "准备中"; break;
+        default: break;
+        }
+    }
+    queueState_->setText(queueStatus);
     const auto queuedLabel = thread->queued.text.simplified();
     const auto files = thread->queued.files.size();
     const auto summary = queuedLabel.isEmpty() ? QString("附件消息") : queuedLabel;

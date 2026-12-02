@@ -4075,6 +4075,49 @@ private slots:
         QVERIFY(profile.threads().value(id).queued.empty());
     }
 
+    void runningAPausedQueueShowsConnectionAndPreparation()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto workspace = root + "/queue-connect";
+        QVERIFY(QDir().mkdir(workspace));
+        auto fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
+#ifdef Q_OS_WIN
+        fixture += ".exe";
+#endif
+        Profile profile(root + "/profile");
+        const auto canonical = QDir(workspace).canonicalPath();
+        profile.save(Project{"queue-project", canonical});
+        Thread saved;
+        saved.id = "queue-status";
+        saved.project = "queue-project";
+        saved.title = "排队状态";
+        saved.queued = {"synthetic queued message", {}};
+        saved.draft = {"untouched editor contents", {}};
+        profile.save(saved);
+        Controller controller(profile, fixture);
+        controller.setSetting("reduceMotion", "true");
+        QStringList seen;
+        Window window(controller);
+        window.show();
+        window.openPath(canonical);
+        QCOMPARE(window.currentId(), saved.id);
+        auto *state = window.findChild<QLabel *>("queueState");
+        auto *run = window.findChild<QPushButton *>("runQueuedDraft");
+        QVERIFY(state && run && state->isVisible() && run->isEnabled());
+        QCOMPARE(state->text(), "已暂停");
+        connect(&controller, &Controller::threadChanged, &window, [&](const QString &id) {
+            if (id == saved.id && state->isVisible())
+                seen << state->text();
+        });
+        run->click();
+        QTRY_VERIFY_WITH_TIMEOUT(seen.contains("连接中") && seen.contains("准备中"), 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.thread(saved.id)->queued.empty(), 6000);
+        QCOMPARE(controller.thread(saved.id)->draft.text, saved.draft.text);
+        QCOMPARE(controller.thread(saved.id)->messages.first().text, saved.queued.text);
+    }
+
     void queueStaysPausedIfPreviousOutcomeCannotBeSaved()
     {
         QTemporaryDir temp;
