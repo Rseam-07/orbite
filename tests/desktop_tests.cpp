@@ -2996,7 +2996,7 @@ private slots:
         thread.draft.text = "unsent draft";
         for (int i = 0; i < 230; ++i) {
             auto message = QString("Message %1").arg(i);
-            if (i == 8 || i == 52)
+            if (i == 8 || i == 52 || i == 85)
                 message += " Matching topic 🐋";
             thread.messages.append({"user", message, {}, {}});
         }
@@ -3025,16 +3025,24 @@ private slots:
         QTest::keyClick(input, shortcut.key(), shortcut.keyboardModifiers());
         QTRY_VERIFY(query->isVisible() && query->hasFocus());
         query->setText("Matching topic 🐋");
-        QCOMPARE(count->text(), "2 / 2 条");
+        QCOMPARE(count->text(), "3 / 3 条");
         QCOMPARE(view->extraSelections().size(), 1);
-        QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 52"));
+        QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 85"));
         QVERIFY(!view->toPlainText().contains("Message 229"));
         QTest::keyClick(query, Qt::Key_Return);
-        QCOMPARE(count->text(), "1 / 2 条");
+        QCOMPARE(count->text(), "2 / 3 条");
+        QCOMPARE(view->extraSelections().size(), 1);
+        QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 52"));
+        QTest::keyClick(query, Qt::Key_Return);
+        QCOMPARE(count->text(), "1 / 3 条");
         QCOMPARE(view->extraSelections().size(), 1);
         QVERIFY(view->extraSelections().first().cursor.block().text().startsWith("Message 8"));
-        QTest::keyClick(query, Qt::Key_Return);
-        QCOMPARE(count->text(), "2 / 2 条");
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "2 / 3 条");
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "3 / 3 条");
+        QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(count->text(), "1 / 3 条");
         QCOMPARE(global->text(), "Matching topic");
         QTRY_VERIFY(count->contentsRect().width() >= count->fontMetrics().horizontalAdvance(count->text()));
         if (!capture.isEmpty())

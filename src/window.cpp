@@ -1178,6 +1178,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     transcriptQuery_->setObjectName("transcriptQuery");
     transcriptQuery_->setPlaceholderText("在此会话中查找");
     transcriptQuery_->setAccessibleName("在此会话中查找");
+    transcriptQuery_->setToolTip("回车跳到较早的结果，Shift + 回车跳到较晚的结果");
     transcriptQuery_->setClearButtonEnabled(true);
     findRow->addWidget(transcriptQuery_, 1);
     transcriptFindCount_ = label({}, "caption", transcriptFind_);
@@ -1188,7 +1189,11 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         transcriptFindCount_->fontMetrics().horizontalAdvance("999 / 999 条") + 8);
     findRow->addWidget(transcriptFindCount_);
     transcriptFindOlder_ = button("较早", transcriptFind_);
+    transcriptFindOlder_->setAccessibleName("较早的查找结果");
+    transcriptFindOlder_->setToolTip("较早的结果（回车）");
     transcriptFindNewer_ = button("较晚", transcriptFind_);
+    transcriptFindNewer_->setAccessibleName("较晚的查找结果");
+    transcriptFindNewer_->setToolTip("较晚的结果（Shift + 回车）");
     auto *closeFind = button("关闭", transcriptFind_);
     closeFind->setAccessibleName("关闭会话查找");
     for (auto *entry : {transcriptFindOlder_, transcriptFindNewer_, closeFind}) {
@@ -1749,6 +1754,10 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connect(openFind, &QShortcut::activated, this, &Window::showTranscriptFind);
     connect(transcriptQuery_, &QLineEdit::textChanged, this, [this] { findInTranscript(0); });
     connect(transcriptQuery_, &QLineEdit::returnPressed, this, [this] { findInTranscript(-1); });
+    auto *findNewer = new QShortcut(transcriptQuery_);
+    findNewer->setKeys({QKeySequence(Qt::SHIFT | Qt::Key_Return), QKeySequence(Qt::SHIFT | Qt::Key_Enter)});
+    findNewer->setContext(Qt::WidgetShortcut);
+    connect(findNewer, &QShortcut::activated, this, [this] { findInTranscript(1); });
     connect(transcriptFindOlder_, &QPushButton::clicked, this, [this] { findInTranscript(-1); });
     connect(transcriptFindNewer_, &QPushButton::clicked, this, [this] { findInTranscript(1); });
     const auto leaveFind = [this] {
