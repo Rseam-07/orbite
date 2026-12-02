@@ -1,5 +1,6 @@
 #pragma once
 
+#include "elicitation.h"
 #include "profile.h"
 #include "rpc.h"
 #include "computer_use.h"
@@ -35,7 +36,16 @@ struct RemoteThread {
 class AcpClient : public QObject {
     Q_OBJECT
 public:
-    explicit AcpClient(const QString &program, const QString &cwd, QObject *parent = nullptr);
+    enum class QuestionSupport { Disabled, Form };
+    enum class QuestionDecision { Accept, Decline, Cancel };
+
+    struct Question {
+        quint64 serial;
+        ElicitationForm form;
+    };
+
+    explicit AcpClient(const QString &program, const QString &cwd, QObject *parent = nullptr,
+                       QuestionSupport questions = QuestionSupport::Disabled);
     void open(const QString &remote, bool replay, const DriverTarget &driver = {});
     void listSessions();
     void authenticate();
@@ -43,6 +53,8 @@ public:
     void steer(const QString &text);
     void cancel();
     void decide(const QString &key, bool allow);
+    bool answerQuestion(quint64 serial, QuestionDecision decision, const QJsonObject &answers = {});
+    std::optional<Question> question() const { return question_; }
     void configure(const QString &id, const QString &value);
     void close(const QString &reason = "连接已关闭。");
 
@@ -67,6 +79,7 @@ signals:
     void tool(const QJsonObject &tool);
     void fileChange(const QString &path, const QString &before, const QString &after);
     void permissionsChanged();
+    void questionChanged();
     void turnEnded(const QString &reason, const QString &error);
     void steeringEnded(const QString &text, const QString &error);
     void notice(const QString &text);
@@ -78,6 +91,8 @@ private:
     void requestPage(const QString &cursor = {});
     void incoming(const QJsonObject &object);
     void permissionRequest(const QJsonValue &id, const QJsonObject &params);
+    void questionRequest(const QJsonValue &id, const QJsonObject &params);
+    void resolveQuestion(QuestionDecision decision, const QJsonObject &answers = {});
     void update(const QString &remote, const QJsonObject &change);
     void setOptions(const QJsonObject &document);
     void resolvePermission(const QString &key, bool allow, bool cancel = false);
@@ -98,6 +113,10 @@ private:
     QList<QPair<QString, QJsonObject>> earlyUpdates_;
     QMap<QString, Permission> permissions_;
     QMap<QString, QJsonValue> permissionIds_;
+    const QuestionSupport questionSupport_;
+    std::optional<Question> question_;
+    QJsonValue questionId_;
+    quint64 questionSequence_ = 0;
     QList<RemoteThread> remoteThreads_;
     QSet<QString> cursors_;
     qsizetype replayLength_ = 0;

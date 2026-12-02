@@ -51,6 +51,82 @@ class CoreTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void acpQuestionsAreOffWithoutAReviewUi()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        AcpClient client(fixture(), tmp.path());
+        QSignalSpy changed(&client, &AcpClient::questionChanged);
+        QSignalSpy delta(&client, &AcpClient::delta);
+        QSignalSpy done(&client, &AcpClient::turnEnded);
+        client.open({}, false);
+        QTRY_VERIFY_WITH_TIMEOUT(client.ready(), 3000);
+        client.prompt(textPrompt("fixture question:disabled"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 3000);
+        QCOMPARE(delta.size(), 1);
+        QCOMPARE(delta.at(0).at(0).toString(), "form unsupported");
+        QCOMPARE(changed.size(), 0);
+        QVERIFY(!client.question());
+    }
+
+    void acpQuestionAnswersAreExplicitAndBoundToThePendingTurn()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        using Decision = AcpClient::QuestionDecision;
+        AcpClient client(fixture(), tmp.path(), nullptr, AcpClient::QuestionSupport::Form);
+        QSignalSpy changed(&client, &AcpClient::questionChanged);
+        QSignalSpy delta(&client, &AcpClient::delta);
+        QSignalSpy done(&client, &AcpClient::turnEnded);
+        client.open({}, false);
+        QTRY_VERIFY_WITH_TIMEOUT(client.ready(), 3000);
+        client.prompt(textPrompt("fixture question:accept"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto first = client.question()->serial;
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(client.question()->form.message, "Choose a fixture count");
+        QVERIFY(!client.answerQuestion(first, Decision::Accept, {{"count", 5}}));
+        QVERIFY(!client.answerQuestion(first, Decision::Decline, {{"count", 2}}));
+        QTRY_COMPARE_WITH_TIMEOUT(delta.size(), 1, 3000);
+        QCOMPARE(delta.at(0).at(0).toString(), "other forms rejected");
+        QVERIFY(client.answerQuestion(first, Decision::Accept, {{"count", 2}}));
+        QVERIFY(!client.question());
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 3000);
+        QCOMPARE(delta.at(1).at(0).toString(), "accepted:2");
+
+        client.prompt(textPrompt("fixture question:decline"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto second = client.question()->serial;
+        QVERIFY(second > first);
+        QVERIFY(!client.answerQuestion(first, Decision::Accept, {{"count", 1}}));
+        QVERIFY(client.answerQuestion(second, Decision::Decline));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 3000);
+        QCOMPARE(delta.at(2).at(0).toString(), "decline");
+
+        client.prompt(textPrompt("fixture question:stop"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto stopped = client.question()->serial;
+        client.cancel();
+        QVERIFY(!client.question());
+        QVERIFY(!client.answerQuestion(stopped, Decision::Accept, {{"count", 1}}));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 3, 3000);
+        QCOMPARE(done.at(2).at(0).toString(), "cancelled");
+        QCOMPARE(delta.at(3).at(0).toString(), "cancel");
+
+        client.prompt(textPrompt("fixture question:finish"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 4, 3000);
+        QVERIFY(!client.question());
+        QCOMPARE(changed.size(), 8);
+
+        client.prompt(textPrompt("fixture question:decline"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto disconnected = client.question()->serial;
+        client.close();
+        QVERIFY(!client.question());
+        QVERIFY(!client.answerQuestion(disconnected, Decision::Accept, {{"count", 1}}));
+        QCOMPARE(changed.size(), 10);
+    }
+
     void acpSessionElicitationValidatesChoicesAndNonSensitiveInput()
     {
         const auto params = QJsonDocument::fromJson(R"({

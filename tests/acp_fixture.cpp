@@ -137,6 +137,11 @@ int main(int argc, char **argv)
     bool waitActivity = false;
     bool finishDuringCancel = false;
     QStringList syntheticDecisions;
+    bool questionForms = false;
+    bool questionCapabilityAdvertised = false;
+    bool questionStopsWithSession = false;
+    bool rejectedAdditionalQuestion = false;
+    bool rejectedOtherSession = false;
     for (std::string line; std::getline(std::cin, line);) {
         const auto request = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
         const auto method = request.value("method").toString();
@@ -159,6 +164,10 @@ int main(int argc, char **argv)
             continue;
         }
         if (method == "initialize") {
+            const auto capabilities = params.value("clientCapabilities").toObject();
+            questionCapabilityAdvertised = capabilities.contains("elicitation");
+            const auto elicitation = capabilities.value("elicitation").toObject();
+            questionForms = elicitation.value("form").isObject() && !elicitation.contains("url");
             if (mcp) {
                 result(id, {{"protocolVersion", "2025-11-25"}, {"capabilities", QJsonObject{{"tools", QJsonObject{}}}}});
             } else {
@@ -278,6 +287,31 @@ int main(int argc, char **argv)
                 if (waitActivity)
                     update(session, {{"sessionUpdate", "tool_call_update"}, {"toolCallId", "later"},
                                      {"status", "completed"}});
+            } else if (text.startsWith("fixture question:")) {
+                const auto mode = text.mid(QString("fixture question:").size());
+                if (questionCapabilityAdvertised != (mode != "disabled") ||
+                    questionForms != (mode != "disabled"))
+                    return 24;
+                running = id;
+                questionStopsWithSession = mode == "stop";
+                rejectedAdditionalQuestion = rejectedOtherSession = false;
+                const auto form = [&](const QString &remote, const QString &requestId) {
+                    const QJsonObject field{{"type", "integer"}, {"minimum", 1}, {"maximum", 3}};
+                    const QJsonObject schema{{"type", "object"}, {"required", QJsonArray{"count"}},
+                                             {"properties", QJsonObject{{"count", field}}}};
+                    write({{"id", requestId}, {"method", "elicitation/create"},
+                           {"params", QJsonObject{{"mode", "form"}, {"sessionId", remote},
+                                                  {"message", "Choose a fixture count"}, {"requestedSchema", schema}}}});
+                };
+                if (mode == "accept")
+                    form("other-session", "form-other");
+                form(session, "form-fixture"); // Deliberately reused only after the previous request ends.
+                if (mode == "accept")
+                    form(session, "form-additional");
+                if (mode == "finish") {
+                    result(running, {{"stopReason", "end_turn"}});
+                    running = {};
+                }
             } else if (text == "wait for queue release fixture") {
                 say(session, "fixture queue gate ready");
                 const auto release = cwd + "/fixture-release";
@@ -409,6 +443,33 @@ int main(int argc, char **argv)
             }
             finishDuringCancel = false;
             running = {};
+        } else if (id.toString() == "form-other" || id.toString() == "form-additional") {
+            const bool rejected = request.value("error").toObject().value("code").toInt() == -32602;
+            if (id.toString() == "form-other")
+                rejectedOtherSession = rejected;
+            else
+                rejectedAdditionalQuestion = rejected;
+            if (rejectedOtherSession && rejectedAdditionalQuestion)
+                say(session, "other forms rejected");
+        } else if (id.toString() == "form-fixture") {
+            const auto response = request.value("result").toObject();
+            const auto action = response.value("action").toString();
+            if (!questionForms) {
+                say(session, request.value("error").toObject().value("code").toInt() == -32602
+                    ? "form unsupported" : "unexpected form response");
+            } else if (action == "accept") {
+                if (!rejectedOtherSession || !rejectedAdditionalQuestion)
+                    return 25;
+                say(session, QString("accepted:%1").arg(response.value("content").toObject().value("count").toInt()));
+            } else {
+                if (response.contains("content"))
+                    return 26;
+                say(session, action);
+            }
+            if (!questionStopsWithSession && !running.isNull() && !running.isUndefined()) {
+                result(running, {{"stopReason", "end_turn"}});
+                running = {};
+            }
         } else if (id.toString().startsWith("two-")) {
             const auto selected = request.value("result").toObject().value("outcome").toObject().value("optionId").toString();
             if (!selected.isEmpty())
