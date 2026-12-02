@@ -1151,6 +1151,16 @@ private slots:
         QVERIFY(!empty->isVisible() && !hint->isVisible());
         QCOMPARE(primary->text(), "打开项目");
         QVERIFY(!path->isVisible());
+        auto *nav = window.findChild<QTreeWidget *>("navigation");
+        QVERIFY(nav);
+        QTRY_COMPARE(nav->topLevelItemCount(), 2);
+        for (int i = 0; i < nav->topLevelItemCount(); ++i) {
+            auto *row = nav->topLevelItem(i);
+            const auto id = row->data(0, Qt::UserRole).toString();
+            QVERIFY(id == "one" || id == "two");
+            QCOMPARE(row->text(0), id == "one" ? "测试甲 · Orbite" : "测试乙 · Orbite");
+            QVERIFY(row->toolTip(0).contains(QDir::toNativeSeparators(id == "one" ? one : two).toHtmlEscaped()));
+        }
         const auto projectButton = [&](const QString &id) -> QPushButton * {
             for (auto *button : workbench->findChildren<QPushButton *>()) {
                 if (button->isVisible() && button->property("workbenchProjectId").toString() == id)

@@ -2374,8 +2374,36 @@ void Window::rebuildNavigation()
     nav_->clear();
     auto ordered = controller_.projects().values();
     std::sort(ordered.begin(), ordered.end(), [](const Project &a, const Project &b) {
-        return projectName(a).localeAwareCompare(projectName(b)) < 0;
+        const auto nameOrder = projectName(a).localeAwareCompare(projectName(b));
+        if (nameOrder)
+            return nameOrder < 0;
+        return a.root == b.root ? a.id < b.id : a.root < b.root;
     });
+    QHash<QString, int> projectNames, nameOrdinals;
+    QHash<QString, QSet<QString>> parentNames;
+    QSet<QString> needsNumber;
+    QHash<QString, QString> displayNames;
+    const auto parentName = [](const Project &project) {
+        return QFileInfo(QFileInfo(project.root).absolutePath()).fileName();
+    };
+    for (const auto &project : ordered) {
+        const auto key = projectName(project).toCaseFolded();
+        ++projectNames[key];
+        const auto parent = parentName(project).toCaseFolded();
+        if (parent.isEmpty() || parentNames[key].contains(parent))
+            needsNumber.insert(key);
+        parentNames[key].insert(parent);
+    }
+    // Keep labels stable while searching or switching between active and archived.
+    for (const auto &project : ordered) {
+        const auto name = projectName(project);
+        const auto key = name.toCaseFolded();
+        if (projectNames.value(key) < 2)
+            continue;
+        const auto ordinal = ++nameOrdinals[key];
+        const auto qualifier = needsNumber.contains(key) ? QString("项目 %1").arg(ordinal) : parentName(project);
+        displayNames.insert(project.id, qualifier + " · " + name);
+    }
     QTreeWidgetItem *selection = nullptr;
     QTreeWidgetItem *anchor = nullptr;
     for (const auto &project : ordered) {
@@ -2400,9 +2428,9 @@ void Window::rebuildNavigation()
         std::sort(threads.begin(), threads.end(), [](const auto *a, const auto *b) {
             return a->pinned != b->pinned ? a->pinned : a->updated > b->updated;
         });
-        auto *root = new QTreeWidgetItem(nav_, {name});
+        auto *root = new QTreeWidgetItem(nav_, {displayNames.value(project.id, name)});
         root->setData(0, Qt::UserRole, project.id);
-        root->setToolTip(0, project.root);
+        root->setToolTip(0, "<p>" + QDir::toNativeSeparators(project.root).toHtmlEscaped() + "</p>");
         root->setIcon(0, lineIcon(Icon::Folder));
         auto font = root->font(0);
         font.setWeight(QFont::DemiBold);
