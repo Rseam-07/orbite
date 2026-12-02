@@ -6778,8 +6778,26 @@ private slots:
         QVERIFY(window.statusBar()->currentMessage().contains("截图未加入"));
         QVERIFY(!QFileInfo::exists(cache));
 
+        const auto almostFull = root + "/almost-full.bin";
+        {
+            QFile file(almostFull);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.resize(AttachmentByteLimit - 1));
+        }
+        const QStringList nearlyFull{QFileInfo(almostFull).canonicalFilePath()};
+        controller.setDraft(id, {text, nearlyFull});
+        input->paste();
+        QCOMPARE(controller.thread(id)->draft.files, nearlyFull);
+        QCOMPARE(controller.thread(id)->draft.text, text);
+        auto *notice = window.findChild<QLabel *>("attachmentIntakeNoticeText");
+        QVERIFY(notice && notice->isVisible());
+        QVERIFY(notice->text().contains("截图未加入"));
+        QVERIFY(notice->text().contains("64 MiB"));
+        QVERIFY(QDir(cache).entryList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot).isEmpty());
+
         controller.setDraft(id, {text, staged});
         input->paste();
+        QVERIFY(!notice->isVisible());
         const auto files = controller.thread(id)->draft.files;
         QCOMPARE(files.size(), 16);
         QCOMPARE(files.mid(0, 15), staged);

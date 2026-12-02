@@ -3459,8 +3459,11 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
         skippedAtLimit = screenshotAtLimit = true;
     } else if (!image.isNull()) {
         const auto dir = controller_.profileDirectory() + "/clipboard";
+        const auto overBudget = QStringLiteral("截图未加入：草稿附件总大小会超过 64 MiB。可移除附件后重新粘贴。");
         if (qint64(image.width()) * image.height() > 32 * 1024 * 1024) {
             rejected << "剪贴板截图过大。";
+        } else if (remainingBytes == 0) {
+            rejected << overBudget;
         } else if (!QDir().mkpath(dir) || QFileInfo(dir).isSymLink()) {
             rejected << "无法创建剪贴板截图缓存。";
         } else {
@@ -3468,7 +3471,13 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
             QSaveFile output(path);
             if (!output.open(QIODevice::WriteOnly) ||
                 !output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) ||
-                !image.save(&output, "PNG") || !output.commit()) {
+                !image.save(&output, "PNG")) {
+                rejected << "无法保存剪贴板截图。";
+            } else if (output.pos() > remainingBytes) {
+                // Check the actual PNG bytes before exposing the cache file.
+                output.cancelWriting();
+                rejected << overBudget;
+            } else if (!output.commit()) {
                 rejected << "无法保存剪贴板截图。";
             } else {
                 draft.files << path;
