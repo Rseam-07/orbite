@@ -381,6 +381,38 @@ private slots:
         QCOMPARE(delivery.linked, 2);
     }
 
+    void folderBudgetErrorNamesTheRelativeFileAndDiscardsOnlyTheNewBatch()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto root = QDir(tmp.path()).canonicalPath();
+        const auto first = root + "/notes.txt";
+        const auto folder = root + "/资料";
+        const auto oversized = folder + "/图片/原稿.bin";
+        createFile(first, "draft notes");
+        QVERIFY(QDir().mkpath(folder + "/图片"));
+        QFile file(oversized);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(AttachmentByteLimit + 1));
+        file.close();
+
+        const auto history = stageAttachments(root, {first});
+        history.retain();
+        QString error;
+        try {
+            stageAttachments(root, {first, folder});
+        } catch (const Failure &failure) {
+            error = failure.text;
+        }
+        QVERIFY(error.contains("「资料/图片/原稿.bin」"));
+        QVERIFY(error.contains("64 MiB"));
+        QVERIFY(!error.contains(root));
+        const QDir batches(root + "/.orbit-attachments");
+        QCOMPARE(batches.entryList({"turn-*"}, QDir::Dirs), QStringList{QFileInfo(history.directory).fileName()});
+        QVERIFY(QFileInfo::exists(history.files.constFirst().path));
+        QCOMPARE(QFileInfo(oversized).size(), AttachmentByteLimit + 1);
+    }
+
     void abandonedAttachmentBatchesCleanUpWithoutTouchingHistory()
     {
         QTemporaryDir directory;

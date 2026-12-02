@@ -31,6 +31,23 @@ bool excluded(const QString &name)
     return pattern.match(name).hasMatch();
 }
 
+QString displayAttachmentPath(const QDir &selectedParent, const QString &path)
+{
+    auto label = QDir::fromNativeSeparators(selectedParent.relativeFilePath(path));
+    // Keep the error on one line and prevent a filename from changing its layout.
+    static const QRegularExpression invisible(R"([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])");
+    label.replace(invisible, " ");
+    if (label.size() <= 180)
+        return label;
+    qsizetype head = 75;
+    qsizetype tail = label.size() - 100;
+    if (label.at(head - 1).isHighSurrogate())
+        --head;
+    if (label.at(tail).isLowSurrogate())
+        ++tail;
+    return label.left(head) + "…" + label.mid(tail);
+}
+
 void privateFolder(const QString &path)
 {
     if (!QDir().mkdir(path) || !QFile::setPermissions(path, privateDirectory))
@@ -66,7 +83,7 @@ public:
             throw Failure("附件准备已取消。");
     }
 
-    void copy(const QString &sourcePath, const QString &target, int depth = 0)
+    void copy(const QString &sourcePath, const QString &target, const QDir &selectedParent, int depth = 0)
     {
         checkCancelled();
         if (++entries > maxEntries || depth > 32)
@@ -84,7 +101,7 @@ public:
             while (items.hasNext()) {
                 checkCancelled();
                 const auto sourceFile = items.nextFileInfo();
-                copy(sourceFile.filePath(), target + "/" + sourceFile.fileName(), depth + 1);
+                copy(sourceFile.filePath(), target + "/" + sourceFile.fileName(), selectedParent, depth + 1);
             }
             return;
         }
@@ -92,8 +109,11 @@ public:
         QFile input(sourcePath);
         openSource(input, sourcePath);
         const auto length = input.size();
-        if (length < 0 || length > AttachmentByteLimit - bytes)
-            throw Failure("附件总大小超过 64 MiB。");
+        if (length < 0)
+            throw Failure("无法确定附件大小：" + displayAttachmentPath(selectedParent, sourcePath));
+        if (length > AttachmentByteLimit - bytes)
+            throw Failure(QString("加入「%1」后附件总大小会超过 64 MiB，请移除该文件、缩小它或分开发送。")
+                              .arg(displayAttachmentPath(selectedParent, sourcePath)));
         QFile output(target);
         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly) || !output.setPermissions(privateFile))
             throw Failure("无法保存附件副本。");
@@ -188,7 +208,7 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
         const auto parent = staging->filePath(QString::number(batch.files.size() + 1));
         privateFolder(parent);
         const auto destination = parent + "/" + file.name;
-        copier.copy(file.path, destination);
+        copier.copy(file.path, destination, QFileInfo(file.path).absoluteDir());
         if (!QFileInfo::exists(destination))
             throw Failure("附件在复制前发生变化。");
         file.path = destination;
