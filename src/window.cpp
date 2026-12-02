@@ -3567,16 +3567,22 @@ void Window::previewQueue()
     dialog->open();
 }
 
+static bool raiseAttachmentPicker(QFileDialog *picker)
+{
+    if (!picker || !picker->isVisible())
+        return false;
+    picker->raise();
+    picker->activateWindow();
+    return true;
+}
+
 void Window::chooseAttachment(bool folder)
 {
     const auto *thread = controller_.thread(current_);
     if (!thread || !add_->isVisible() || !input_->isEnabled())
         return;
-    if (attachmentPicker_ && attachmentPicker_->isVisible()) {
-        attachmentPicker_->raise();
-        attachmentPicker_->activateWindow();
+    if (raiseAttachmentPicker(attachmentPicker_.data()))
         return;
-    }
     const auto id = thread->id;
     const auto project = thread->project;
     const auto viewSerial = sessionViewSerial_;
@@ -3624,12 +3630,15 @@ void Window::replaceAttachment(const QString &id, const QString &path, bool fold
     const auto *thread = controller_.thread(id);
     if (id != current_ || !thread || !input_->isEnabled() || !thread->draft.files.contains(path))
         return;
+    if (raiseAttachmentPicker(attachmentPicker_.data()))
+        return;
     const auto viewSerial = sessionViewSerial_;
     const auto messageCount = thread->messages.size();
     const auto transfer = controller_.runtime(id).draftTransfer;
     const auto parent = QFileInfo(path).absolutePath();
     const auto start = QFileInfo(parent).isDir() ? parent : controller_.projects().value(project_).root;
     auto *picker = new QFileDialog(this, folder ? "替换为文件夹" : "替换为文件", start);
+    attachmentPicker_ = picker;
     picker->setObjectName("replaceAttachmentPicker");
     picker->setAttribute(Qt::WA_DeleteOnClose);
     picker->setFileMode(folder ? QFileDialog::Directory : QFileDialog::ExistingFile);

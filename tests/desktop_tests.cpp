@@ -5167,6 +5167,11 @@ private slots:
         picker = window.findChild<QFileDialog *>("addAttachmentPicker");
         QVERIFY(picker && picker->isVisible());
         QCOMPARE(picker->directory().canonicalPath(), sources);
+        auto *replaceWhileAdding = window.findChild<QAction *>("replaceAttachmentFile");
+        QVERIFY(replaceWhileAdding);
+        replaceWhileAdding->trigger();
+        QVERIFY(!window.findChild<QFileDialog *>("replaceAttachmentPicker"));
+        QCOMPARE(window.findChild<QFileDialog *>("addAttachmentPicker"), picker);
         window.openPath(other);
         window.openPath(workspace);
         QCOMPARE(window.currentId(), id);
@@ -5181,6 +5186,11 @@ private slots:
         replaceFile->trigger();
         picker = window.findChild<QFileDialog *>("replaceAttachmentPicker");
         QVERIFY(picker && picker->isVisible());
+        replaceFile->trigger();
+        choose->trigger();
+        QVERIFY(!window.findChild<QFileDialog *>("addAttachmentPicker"));
+        QCOMPARE(window.findChildren<QFileDialog *>("replaceAttachmentPicker").size(), 1);
+        QCOMPARE(window.findChild<QFileDialog *>("replaceAttachmentPicker"), picker);
         window.openPath(other);
         window.openPath(workspace);
         QCOMPARE(window.currentId(), id);
