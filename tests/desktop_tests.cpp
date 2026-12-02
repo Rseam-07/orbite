@@ -260,6 +260,29 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(suggestions->popup()->isVisible(), 3000);
         QTest::keyClick(suggestions->popup(), Qt::Key_Tab);
         QTRY_COMPARE_WITH_TIMEOUT(input->toPlainText(), "/plan ", 2000);
+        QToolButton *commandButton = nullptr;
+        for (auto *button : window.findChildren<QToolButton *>()) {
+            if (button->accessibleName() == "斜杠命令") {
+                commandButton = button;
+                break;
+            }
+        }
+        QVERIFY(commandButton && commandButton->menu());
+        auto *commands = commandButton->menu();
+        const auto draftWithLines = QStringLiteral("保留首行\n以及第二行");
+        input->setPlainText(draftWithLines);
+        QVERIFY(QMetaObject::invokeMethod(commands, "aboutToShow", Qt::DirectConnection));
+        QCOMPARE(commands->actions().size(), 1);
+        QCOMPARE(commands->actions().first()->text(), "/plan");
+        commands->actions().first()->trigger();
+        QCOMPARE(input->toPlainText(), "/plan " + draftWithLines);
+        input->undo();
+        QCOMPARE(input->toPlainText(), draftWithLines);
+        input->setPlainText("/pl");
+        QVERIFY(QMetaObject::invokeMethod(commands, "aboutToShow", Qt::DirectConnection));
+        QCOMPARE(commands->actions().size(), 1);
+        commands->actions().first()->trigger();
+        QCOMPARE(input->toPlainText(), "/plan ");
         input->clear();
 
         QVERIFY(!QFileInfo::exists(workspace + "/review-notes.txt"));

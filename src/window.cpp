@@ -4173,19 +4173,29 @@ void Window::buildCommandMenu()
     if (!run.client)
         return;
     const auto id = current_;
-    const auto text = input_->toPlainText().trimmed();
-    const auto filter = text.startsWith('/') && !text.contains(' ') ? text.mid(1) : QString();
+    const auto serial = sessionViewSerial_;
+    const auto draft = input_->toPlainText();
+    static const QRegularExpression barePrefix(R"(^/[A-Za-z0-9_-]*\z)");
+    const bool completing = barePrefix.match(draft).hasMatch();
+    const auto filter = completing ? draft.mid(1) : QString();
     for (const auto &[name, detail] : run.client->commands()) {
         if (!name.startsWith(filter, Qt::CaseInsensitive))
             continue;
         auto *item = commandMenu_->addAction("/" + name);
         item->setToolTip(detail);
-        connect(item, &QAction::triggered, this, [this, id, name] {
-            if (id == current_ && input_->isEnabled()) {
-                input_->setPlainText("/" + name + " ");
-                input_->moveCursor(QTextCursor::End);
-                input_->setFocus();
-            }
+        connect(item, &QAction::triggered, this, [this, id, serial, draft, completing, name] {
+            if (id != current_ || serial != sessionViewSerial_ || !input_->isEnabled() ||
+                input_->toPlainText() != draft)
+                return;
+            // Only replace an unfinished slash token. Ordinary text and
+            // multiline drafts become arguments without losing their contents.
+            auto cursor = input_->textCursor();
+            cursor.movePosition(QTextCursor::Start);
+            if (completing)
+                cursor.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+            cursor.insertText("/" + name + " ");
+            input_->setTextCursor(cursor);
+            input_->setFocus();
         });
     }
     commandMenu_->setToolTipsVisible(true);
