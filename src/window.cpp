@@ -4356,6 +4356,8 @@ void Window::showExtension()
                 return "仅空闲、未归档且已启用 Computer Use 的会话可以填入指令。";
             if (!thread->draft.empty())
                 return "目标会话已有草稿，不会覆盖。";
+            if (!controller_.driverCheckAllowed())
+                return "桌面驱动正忙。请等当前操作结束后，再填入指令。";
             return {};
         };
         const auto refreshCompose = [this, targetId, composeIssue, composeContext, readOnly] {
@@ -4367,10 +4369,9 @@ void Window::showExtension()
             readOnly->setEnabled(issue.isEmpty() && readOnly->property("driverCompatible").toBool());
         };
         connect(this, &Window::sessionViewChanged, dialog, refreshCompose);
-        connect(&controller_, &Controller::threadChanged, dialog, [targetId, refreshCompose](const QString &id) {
-            if (id == targetId)
-                refreshCompose();
-        });
+        connect(&controller_, &Controller::driverTestingChanged, dialog, refreshCompose);
+        // A different session can acquire the driver while this dialog is open.
+        connect(&controller_, &Controller::threadChanged, dialog, refreshCompose);
         refreshCompose();
         connect(&controller_, &Controller::driverConfigurationChanged, dialog, [text, readOnly, refreshCompose] {
             readOnly->setProperty("driverCompatible", false);

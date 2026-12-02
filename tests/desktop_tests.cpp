@@ -3180,6 +3180,14 @@ private slots:
         QCOMPARE(controller.thread(idA)->draft.text, QString("Existing Alpha draft"));
         controller.setDraft(idA, {});
         QTRY_VERIFY(compose->isEnabled());
+        controller.setDriverTesting(true); // Another diagnostic operation holds the shared driver.
+        QVERIFY(!compose->isEnabled());
+        const auto *freshContext = fresh->findChild<QLabel *>("computerUseComposeContext");
+        QVERIFY(freshContext && freshContext->text().contains("桌面驱动正忙"));
+        compose->click();
+        QVERIFY(controller.thread(idA)->draft.empty());
+        controller.setDriverTesting(false);
+        QTRY_VERIFY(compose->isEnabled());
         compose->click();
         QTRY_VERIFY(!window.findChild<QDialog *>("computerUseDiagnostics"));
         QVERIFY(controller.thread(idA)->draft.text.contains("check_permissions"));
