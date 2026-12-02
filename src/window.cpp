@@ -954,6 +954,48 @@ QString projectName(const Project &project)
     return name.isEmpty() ? project.root : name;
 }
 
+QList<Project> orderedProjects(const QMap<QString, Project> &projects)
+{
+    auto ordered = projects.values();
+    std::sort(ordered.begin(), ordered.end(), [](const Project &a, const Project &b) {
+        const auto nameOrder = projectName(a).localeAwareCompare(projectName(b));
+        if (nameOrder)
+            return nameOrder < 0;
+        return a.root == b.root ? a.id < b.id : a.root < b.root;
+    });
+    return ordered;
+}
+
+QHash<QString, QString> qualifiedProjectNames(const QList<Project> &ordered)
+{
+    QHash<QString, int> projectNames, nameOrdinals;
+    QHash<QString, QSet<QString>> parentNames;
+    QSet<QString> needsNumber;
+    QHash<QString, QString> displayNames;
+    const auto parentName = [](const Project &project) {
+        return QFileInfo(QFileInfo(project.root).absolutePath()).fileName();
+    };
+    for (const auto &project : ordered) {
+        const auto key = projectName(project).toCaseFolded();
+        ++projectNames[key];
+        const auto parent = parentName(project).toCaseFolded();
+        if (parent.isEmpty() || parentNames[key].contains(parent))
+            needsNumber.insert(key);
+        parentNames[key].insert(parent);
+    }
+    // Keep labels stable while searching or switching between active and archived.
+    for (const auto &project : ordered) {
+        const auto name = projectName(project);
+        const auto key = name.toCaseFolded();
+        if (projectNames.value(key) < 2)
+            continue;
+        const auto ordinal = ++nameOrdinals[key];
+        const auto qualifier = needsNumber.contains(key) ? QString("项目 %1").arg(ordinal) : parentName(project);
+        displayNames.insert(project.id, qualifier + " · " + name);
+    }
+    return displayNames;
+}
+
 QString readableToolState(const QString &status)
 {
     if (status == "completed")
@@ -2125,12 +2167,14 @@ void Window::switchSession()
         QDateTime updated;
     };
     QList<Entry> entries;
+    const auto workspaceLabels = qualifiedProjectNames(orderedProjects(controller_.projects()));
     for (const auto &thread : controller_.threads()) {
         if (thread.archived)
             continue;
         const auto project = controller_.projects().value(thread.project);
         if (!project.root.isEmpty())
-            entries.append({thread.id, thread.title, projectName(project), project.root, thread.updated});
+            entries.append({thread.id, thread.title, workspaceLabels.value(project.id, projectName(project)),
+                            project.root, thread.updated});
     }
     std::sort(entries.begin(), entries.end(), [this](const Entry &a, const Entry &b) {
         // Offer another recent session first; the current one is still searchable.
@@ -2244,8 +2288,8 @@ void Window::switchSession()
                     break;
                 auto *row = new QTreeWidgetItem(results, {entry->title, entry->workspace});
                 row->setData(0, Qt::UserRole, entry->id);
-                row->setToolTip(0, entry->title);
-                row->setToolTip(1, entry->path);
+                row->setToolTip(0, "<p>" + entry->title.toHtmlEscaped() + "</p>");
+                row->setToolTip(1, "<p>" + QDir::toNativeSeparators(entry->path).toHtmlEscaped() + "</p>");
                 updateStatus(row);
                 ++displayed;
             }
@@ -2392,38 +2436,8 @@ void Window::rebuildNavigation()
     }
 
     nav_->clear();
-    auto ordered = controller_.projects().values();
-    std::sort(ordered.begin(), ordered.end(), [](const Project &a, const Project &b) {
-        const auto nameOrder = projectName(a).localeAwareCompare(projectName(b));
-        if (nameOrder)
-            return nameOrder < 0;
-        return a.root == b.root ? a.id < b.id : a.root < b.root;
-    });
-    QHash<QString, int> projectNames, nameOrdinals;
-    QHash<QString, QSet<QString>> parentNames;
-    QSet<QString> needsNumber;
-    QHash<QString, QString> displayNames;
-    const auto parentName = [](const Project &project) {
-        return QFileInfo(QFileInfo(project.root).absolutePath()).fileName();
-    };
-    for (const auto &project : ordered) {
-        const auto key = projectName(project).toCaseFolded();
-        ++projectNames[key];
-        const auto parent = parentName(project).toCaseFolded();
-        if (parent.isEmpty() || parentNames[key].contains(parent))
-            needsNumber.insert(key);
-        parentNames[key].insert(parent);
-    }
-    // Keep labels stable while searching or switching between active and archived.
-    for (const auto &project : ordered) {
-        const auto name = projectName(project);
-        const auto key = name.toCaseFolded();
-        if (projectNames.value(key) < 2)
-            continue;
-        const auto ordinal = ++nameOrdinals[key];
-        const auto qualifier = needsNumber.contains(key) ? QString("项目 %1").arg(ordinal) : parentName(project);
-        displayNames.insert(project.id, qualifier + " · " + name);
-    }
+    const auto ordered = orderedProjects(controller_.projects());
+    const auto displayNames = qualifiedProjectNames(ordered);
     QTreeWidgetItem *selection = nullptr;
     QTreeWidgetItem *anchor = nullptr;
     for (const auto &project : ordered) {

@@ -2269,8 +2269,8 @@ private slots:
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         QDir root(temp.path());
-        QVERIFY(root.mkdir("alpha"));
-        QVERIFY(root.mkdir("beta"));
+        QVERIFY(root.mkpath("alpha/shared"));
+        QVERIFY(root.mkpath("beta/shared"));
         Profile profile(root.filePath("profile"));
         QString fixture = QCoreApplication::applicationDirPath() + "/orbite_fixture";
 #ifdef Q_OS_WIN
@@ -2288,11 +2288,11 @@ private slots:
         auto *headerSwitch = window.findChild<QPushButton *>("headerQuickSwitch");
         QVERIFY(action && sidebar && editor && headerSwitch);
         QVERIFY(!headerSwitch->accessibleName().isEmpty());
-        window.openPath(root.filePath("alpha"));
+        window.openPath(root.filePath("alpha/shared"));
         const auto alpha = window.currentId();
         controller.rename(alpha, "设计评审");
         editor->setPlainText("alpha draft");
-        window.openPath(root.filePath("beta"));
+        window.openPath(root.filePath("beta/shared"));
         const auto beta = window.currentId();
         controller.rename(beta, "设计评审");
         editor->setPlainText("beta draft");
@@ -2330,6 +2330,10 @@ private slots:
             QCOMPARE(results->topLevelItemCount(), 2);
             QCOMPARE(results->topLevelItem(0)->text(2), "有草稿");
             QCOMPARE(results->topLevelItem(1)->text(2), "当前 · 有草稿");
+            QCOMPARE(results->topLevelItem(0)->text(1), "alpha · shared");
+            QCOMPARE(results->topLevelItem(1)->text(1), "beta · shared");
+            const auto alphaPath = QDir::toNativeSeparators(QFileInfo(root.filePath("alpha/shared")).canonicalFilePath());
+            QCOMPARE(results->topLevelItem(0)->toolTip(1), "<p>" + alphaPath.toHtmlEscaped() + "</p>");
             if (!previewPath.isEmpty()) {
                 QTest::qWait(50);
                 QVERIFY(query->window()->grab().save(previewPath));
@@ -2375,7 +2379,7 @@ private slots:
         nextDialog([](QLineEdit *query, QTreeWidget *results) {
             query->setText("ALPHA 设计");
             QCOMPARE(results->topLevelItemCount(), 1);
-            QCOMPARE(results->currentItem()->text(1), "alpha");
+            QCOMPARE(results->currentItem()->text(1), "alpha · shared");
             QCOMPARE(results->currentItem()->text(2), "有草稿");
             QTest::keyClick(query, Qt::Key_Return);
         });
