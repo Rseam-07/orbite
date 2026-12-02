@@ -1958,6 +1958,16 @@ private slots:
             return;
         QTest::mouseClick(home, Qt::LeftButton);
         checkEdge();
+        if (QTest::currentTestFailed())
+            return;
+
+        window.openPath(root);
+        QVERIFY(flip->isVisible());
+        editor->setFocus();
+        editor->moveCursor(QTextCursor::End);
+        QTest::keyClick(editor, Qt::Key_X);
+        QVERIFY(!flip->isVisible());
+        QCOMPARE(controller.thread(id)->draft.text, "unsent draftx");
     }
 
     void workbenchFlipMeasuresHiDpiAndSidebarBudgetOnX11()

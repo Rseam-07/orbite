@@ -240,6 +240,7 @@ public:
         if (isVisible())
             qCDebug(pageMotionLog) << "overlay hide at progress" << progress_;
         timeline_.stop();
+        qApp->removeEventFilter(this);
         hide();
         from_ = {};
         to_ = {};
@@ -261,14 +262,24 @@ public:
         raise();
         show();
         qCDebug(pageMotionLog) << "overlay started" << isVisible() << forward;
+        qApp->installEventFilter(this);
         timeline_.start();
     }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (watched == parentWidget() && (event->type() == QEvent::Resize || event->type() == QEvent::Hide))
+        if (watched == parentWidget() && (event->type() == QEvent::Resize || event->type() == QEvent::Hide)) {
             cancel();
+        } else if (isVisible() && (event->type() == QEvent::KeyPress || event->type() == QEvent::MouseButtonPress ||
+                                   event->type() == QEvent::Wheel || event->type() == QEvent::DragEnter)) {
+            const auto *target = qobject_cast<QWidget *>(watched);
+            if (target && (target == parentWidget() || parentWidget()->isAncestorOf(target))) {
+                // Do not hide the first edit, click or scroll behind a stale
+                // snapshot. Always let the input reach the live widget.
+                cancel();
+            }
+        }
         return false;
     }
 
