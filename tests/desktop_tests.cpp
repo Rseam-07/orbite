@@ -5528,7 +5528,8 @@ private slots:
                                   "+ message(STATUS \"Package the Qt workbench and check the desktop startup result\")\n"
                                   "  add_subdirectory(src)\n";
         QStringList paths;
-        for (const auto &name : {"changes.PATCH", "config.cmake", "Makefile", "Dockerfile", "data.bin"}) {
+        for (const auto &name : {"changes.PATCH", "config.cmake", "Makefile", "Dockerfile", "Widget.QML",
+                                 "layout.hpp", "Notes.swift", "App.tsx", "lib.rs", "setup.ps1", "data.bin"}) {
             QFile file(root + "/" + name);
             QVERIFY(file.open(QIODevice::WriteOnly));
             QCOMPARE(file.write(sample), qint64(sample.size()));

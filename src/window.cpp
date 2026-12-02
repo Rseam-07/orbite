@@ -3665,7 +3665,9 @@ void Window::renderFiles(const Draft &draft)
         };
         static const QSet<QString> textSuffixes{
             "txt", "md", "log", "csv", "json", "yaml", "yml", "xml",
-            "toml", "ini", "cpp", "h", "py", "js", "ts", "css", "html", "diff", "patch", "cmake"
+            "toml", "ini", "cpp", "h", "py", "js", "ts", "css", "html", "diff", "patch", "cmake",
+            "c", "cc", "cxx", "hh", "hpp", "hxx", "qml", "swift", "m", "mm", "rs", "go",
+            "java", "kt", "kts", "cs", "jsx", "tsx", "vue", "svelte", "sh", "ps1", "sql"
         };
         static const QSet<QString> buildFileNames{"cmakelists.txt", "makefile", "gnumakefile", "dockerfile"};
         if (!stale && info.isFile() && (textSuffixes.contains(info.suffix().toLower()) ||
