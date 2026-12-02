@@ -5953,14 +5953,36 @@ private slots:
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
 
+        // This file is legal on its own, but cannot fit alongside the left one.
+        const auto tooLargeTogether = root + "/over-budget.bin";
+        {
+            QFile file(tooLargeTogether);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.resize(AttachmentByteLimit));
+        }
         chooseFile->trigger();
         picker = window.findChild<QFileDialog *>("replaceAttachmentPicker");
         QVERIFY(picker && picker->isVisible());
         QCOMPARE(picker->fileMode(), QFileDialog::ExistingFile);
+        picker->selectFile(tooLargeTogether);
+        QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
+        QCOMPARE(controller.thread(id)->draft.text, prompt);
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        auto *budgetNotice = window.findChild<QLabel *>("attachmentIntakeNoticeText");
+        QVERIFY(budgetNotice && budgetNotice->isVisible());
+        QVERIFY(budgetNotice->text().contains("64 MiB"));
+        QVERIFY(budgetNotice->text().contains("原附件已保留"));
+
+        chooseFile->trigger();
+        picker = window.findChild<QFileDialog *>("replaceAttachmentPicker");
+        QVERIFY(picker && picker->isVisible());
         picker->selectFile(moved);
         QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
         QTRY_COMPARE(controller.thread(id)->draft.files,
                      (QStringList{left, QFileInfo(moved).canonicalFilePath()}));
+        QVERIFY(!budgetNotice->isVisible());
         QCOMPARE(controller.thread(id)->draft.text, prompt);
         QVERIFY(controller.thread(id)->messages.isEmpty());
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

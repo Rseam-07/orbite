@@ -3381,6 +3381,24 @@ void Window::showAttachmentNotice(const QString &message)
     attachmentNotice_->setVisible(!message.isEmpty());
 }
 
+static qint64 remainingAttachmentBytes(const QStringList &paths, const QString &excluding = {})
+{
+    // Folder contents are checked by staging, not by walking directories on
+    // the UI thread. Only count the known regular-file portion of the budget.
+    qint64 remainingBytes = AttachmentByteLimit;
+    for (const auto &path : paths) {
+        if (path == excluding)
+            continue;
+        try {
+            const auto file = describeAttachment(path);
+            remainingBytes -= qMin(remainingBytes, file.size);
+        } catch (const Failure &) {
+            // An unavailable or changed source stays in the draft for repair.
+        }
+    }
+    return remainingBytes;
+}
+
 void Window::appendFiles(const QStringList &paths, const QImage &image)
 {
     const auto *thread = controller_.thread(current_);
@@ -3390,17 +3408,7 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     Draft draft = thread->draft;
     const auto before = draft.files.size();
     const auto existing = draft.files;
-    // Folder contents are checked by staging, not by walking directories on
-    // the UI thread. Only count the known regular-file portion of the budget.
-    qint64 remainingBytes = AttachmentByteLimit;
-    for (const auto &path : existing) {
-        try {
-            const auto file = describeAttachment(path);
-            remainingBytes -= qMin(remainingBytes, file.size);
-        } catch (const Failure &) {
-            // An unavailable or changed source stays in the draft for repair.
-        }
-    }
+    qint64 remainingBytes = remainingAttachmentBytes(existing);
     QSet<QString> alreadyAttached;
     QStringList rejected;
     bool skippedAtLimit = false;
@@ -3625,8 +3633,16 @@ void Window::replaceAttachment(const QString &id, const QString &path, bool fold
             if (replacement.path == path) {
                 renderFiles(draft);
             } else {
+                if (replacement.size > remainingAttachmentBytes(draft.files, path)) {
+                    const auto message = QString("未替换附件：选中的文件会让草稿附件总大小超过 64 MiB。原附件已保留。");
+                    showAttachmentNotice(message);
+                    info(message);
+                    input_->setFocus(Qt::OtherFocusReason);
+                    return;
+                }
                 draft.files[index] = replacement.path;
                 controller_.setDraft(id, draft);
+                showAttachmentNotice();
             }
             input_->setFocus(Qt::OtherFocusReason);
         });
