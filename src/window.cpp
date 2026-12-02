@@ -4287,7 +4287,19 @@ void Window::showSettings()
 void Window::showExtension()
 {
     action([this] {
+        if (driverDiagnostics_ && driverDiagnostics_->isVisible()) {
+            if (driverDiagnosticsView_ == sessionViewSerial_) {
+                driverDiagnostics_->raise();
+                driverDiagnostics_->activateWindow();
+                return;
+            }
+            // The older dialog is scoped to another view and may still be
+            // waiting for a probe. Its weak result targets expire with it.
+            driverDiagnostics_->close();
+        }
         auto *dialog = new QDialog(this);
+        driverDiagnostics_ = dialog;
+        driverDiagnosticsView_ = sessionViewSerial_;
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setObjectName("computerUseDiagnostics");
         dialog->setWindowTitle("Computer Use");

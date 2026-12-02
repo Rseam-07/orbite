@@ -10,6 +10,7 @@
 class QAction;
 class QCheckBox;
 class QComboBox;
+class QDialog;
 class QFileDialog;
 class QFrame;
 class QHBoxLayout;
@@ -183,6 +184,8 @@ private:
     QWidget *attachmentNotice_ = nullptr;
     QLabel *attachmentNoticeText_ = nullptr;
     QPointer<QFileDialog> attachmentPicker_;
+    QPointer<QDialog> driverDiagnostics_;
+    quint64 driverDiagnosticsView_ = 0;
     QHash<QString, QString> attachmentPickerLocations_;
     QPushButton *attachmentTrayToggle_ = nullptr;
     QPushButton *undoAttachment_ = nullptr;

@@ -3126,6 +3126,9 @@ private slots:
         QVERIFY(probe->isEnabled() && !busy->isVisible());
         QVERIFY(context->text().contains("Alpha diagnostic target"));
         QVERIFY(!compose->isEnabled());
+        action->trigger();
+        QCOMPARE(window.findChildren<QDialog *>("computerUseDiagnostics").size(), 1);
+        QCOMPARE(window.findChild<QDialog *>("computerUseDiagnostics"), old);
 
         probe->click();
         QVERIFY(!controller.driverCheckAllowed());
@@ -3148,12 +3151,13 @@ private slots:
         QCOMPARE(window.currentId(), idA);
         QVERIFY(!compose->isEnabled());
         QVERIFY(controller.thread(idA)->draft.empty());
-        old->close();
-        QTRY_VERIFY(!window.findChild<QDialog *>("computerUseDiagnostics"));
-
+        QPointer<QDialog> older(old);
         action->trigger();
+        QVERIFY(!older || !older->isVisible());
+        QTRY_VERIFY(older.isNull());
+        QCOMPARE(window.findChildren<QDialog *>("computerUseDiagnostics").size(), 1);
         auto *fresh = window.findChild<QDialog *>("computerUseDiagnostics");
-        QVERIFY(fresh);
+        QVERIFY(fresh && fresh->isVisible());
         probe = fresh->findChild<QPushButton *>("computerUseProbe");
         compose = fresh->findChild<QPushButton *>("computerUseComposeReadOnly");
         output = fresh->findChild<QPlainTextEdit *>("computerUseDiagnosticText");
