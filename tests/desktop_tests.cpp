@@ -68,11 +68,18 @@ class FlipPaintProbe : public QObject {
 public:
     QElapsedTimer clock;
     QList<qint64> paints;
+    qint64 dispatchReturnMs = -1;
 
     void reset()
     {
         paints.clear();
+        dispatchReturnMs = -1;
         clock.start();
+    }
+
+    void markDispatchReturned()
+    {
+        dispatchReturnMs = clock.elapsed();
     }
 
     bool eventFilter(QObject *, QEvent *event) override
@@ -91,9 +98,19 @@ public:
         if (!gaps.isEmpty()) {
             qInfo().nospace() << "Qt X11 flip " << direction << ": "
                               << paints.size() << " paint events, first at "
-                              << paints.first() << " ms, median gap "
+                              << paints.first() << " ms from dispatch start, median gap "
                               << gaps.at(gaps.size() / 2) << " ms, max gap "
                               << gaps.last() << " ms";
+        }
+        // A synchronous paint can occur during dispatch. Do not report a
+        // negative queue delay or assume this timestamp is display scan-out.
+        if (dispatchReturnMs >= 0 && !paints.isEmpty()) {
+            const bool beforeReturn = paints.first() < dispatchReturnMs;
+            qInfo().nospace() << "Qt X11 flip dispatch " << direction << ": call "
+                              << dispatchReturnMs << " ms, first paint "
+                              << (beforeReturn ? "during call" : "at/after call return")
+                              << ", post-return wait " << qMax(qint64(0), paints.first() - dispatchReturnMs)
+                              << " ms";
         }
     }
 };
@@ -2002,6 +2019,7 @@ private slots:
 
         probe.reset();
         window.openPath(root);
+        probe.markDispatchReturned();
         const auto id = window.currentId();
         QVERIFY(!id.isEmpty() && editor->isVisible());
         QVERIFY2(flip->isVisible(), "The forward flip did not start on the X11 test surface.");
@@ -2012,6 +2030,7 @@ private slots:
         editor->setPlainText("unsent draft");
         probe.reset();
         QTest::mouseClick(home, Qt::LeftButton);
+        probe.markDispatchReturned();
         QVERIFY(window.currentId().isEmpty());
         QVERIFY2(flip->isVisible(), "The reverse flip did not start on the X11 test surface.");
         QTRY_VERIFY_WITH_TIMEOUT(!flip->isVisible(), 1200);
@@ -2122,6 +2141,7 @@ private slots:
             measure(label);
             probe.reset();
             window.openPath(root);
+            probe.markDispatchReturned();
             QVERIFY(!window.currentId().isEmpty());
             const bool first = id.isEmpty();
             if (first)
@@ -2146,6 +2166,7 @@ private slots:
 
             probe.reset();
             QTest::mouseClick(home, Qt::LeftButton);
+            probe.markDispatchReturned();
             QVERIFY(window.currentId().isEmpty());
             QVERIFY(!editor->isVisible());
             const bool reverse = flip->isVisible();
