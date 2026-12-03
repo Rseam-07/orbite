@@ -519,7 +519,9 @@ private slots:
         QCOMPARE(messages.size(), 2);
         QCOMPARE(messages.first().text, "旧问题");
         QCOMPARE(client.options().first().choices.size(), 2);
+        QCOMPARE(client.commands().size(), 1);
         QCOMPARE(client.commands().first().first, "plan");
+        QCOMPARE(client.commands().first().second, "Make a plan");
         client.configure("model", "reasoning");
         QTRY_COMPARE_WITH_TIMEOUT(client.options().first().value, "reasoning", 2000);
     }

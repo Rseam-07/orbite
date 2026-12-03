@@ -496,12 +496,18 @@ void AcpClient::update(const QString &sender, const QJsonObject &change)
     }
     if (commands) {
         static const QRegularExpression commandName("^[A-Za-z0-9_-]{1,60}$");
+        const auto announced = change.value("availableCommands");
+        if (!announced.isArray())
+            return;
         commands_.clear();
-        for (const auto &entry : change.value("availableCommands").toArray()) {
+        QSet<QString> seen;
+        for (const auto &entry : announced.toArray()) {
             const auto cmd = entry.toObject();
             const auto name = cmd.value("name").toString();
-            if (commandName.match(name).hasMatch())
-                commands_.append({name, cmd.value("description").toString().left(160)});
+            if (!commandName.match(name).hasMatch() || seen.contains(name))
+                continue;
+            seen.insert(name);
+            commands_.append({name, cmd.value("description").toString().left(160)});
             if (commands_.size() == 100)
                 break;
         }

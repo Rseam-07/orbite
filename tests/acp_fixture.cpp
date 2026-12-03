@@ -251,7 +251,11 @@ int main(int argc, char **argv)
                 }
             }
             update(session, {{"sessionUpdate", "available_commands_update"},
-                             {"availableCommands", QJsonArray{QJsonObject{{"name", "plan"}, {"description", "Make a plan"}}}}});
+                             {"availableCommands", QJsonArray{
+                                  QJsonObject{{"name", "plan"}, {"description", "Make a plan"}},
+                                  QJsonObject{{"name", "plan"}, {"description", "Duplicate plan"}}}}});
+            update(session, {{"sessionUpdate", "available_commands_update"},
+                             {"availableCommands", QJsonObject{}}});
             auto value = options(model, effort);
             value.insert("sessionId", session);
             result(id, value);
