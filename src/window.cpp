@@ -2418,8 +2418,14 @@ void Window::selectThread(const QString &id)
     }
     const bool changedSession = current_ != id;
     current_ = id;
-    if (changedSession)
+    if (changedSession) {
+        // The next transcript can be deferred until the event loop, but the
+        // old conversation must never be shown under the new session header.
+        transcriptId_.clear();
+        transcriptDeferred_ = false;
+        transcript_->clear();
         emit sessionViewChanged();
+    }
     if (const auto *thread = controller_.thread(id)) {
         project_ = thread->project;
         if (changedSession && foldedProjects_.remove(project_)) {
