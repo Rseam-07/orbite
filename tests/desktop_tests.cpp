@@ -5714,6 +5714,9 @@ private slots:
         Profile profile(root + "/profile");
         Controller controller(profile);
         QStringList copiedPaths;
+        const auto capture = qEnvironmentVariable("ORBITE_ATTACHMENT_MENU_SCREENSHOT");
+        if (!capture.isEmpty())
+            applyTheme(qEnvironmentVariable("ORBITE_PREVIEW_THEME", "light"));
         Window window(controller, [&](const QString &path) { copiedPaths.append(path); });
         window.show();
         window.openPath(root);
@@ -5744,11 +5747,24 @@ private slots:
             auto *reveal = menu->findChild<QAction *>("openAttachmentSource");
             auto *copyPath = menu->findChild<QAction *>("copyAttachmentSourcePath");
             QVERIFY(reveal && copyPath && !menu->isVisible());
+            const auto actions = menu->actions();
+            QCOMPARE(actions.size(), 8);
+            QCOMPARE(actions.at(1), reveal);
+            QCOMPARE(actions.at(2), copyPath);
+            QVERIFY(actions.at(3)->isSeparator());
+            QCOMPARE(actions.at(4)->objectName(), "replaceAttachmentFile");
+            QCOMPARE(actions.at(5)->objectName(), "replaceAttachmentFolder");
+            QVERIFY(actions.at(6)->isSeparator());
             if (chip == chips[1])
                 removedCopyAction = copyPath;
             QVERIFY(QMetaObject::invokeMethod(chip, "customContextMenuRequested",
                                               Qt::DirectConnection, Q_ARG(QPoint, chip->rect().center())));
             QTRY_VERIFY(menu->isVisible());
+            if (!capture.isEmpty() && chip == chips[0]) {
+                menu->setActiveAction(copyPath);
+                QCOMPARE(menu->activeAction(), copyPath);
+                QVERIFY(menu->grab().save(capture));
+            }
             reveal->trigger();
             copyPath->trigger();
             menu->hide();

@@ -341,6 +341,12 @@ void applyTheme(const QString &choice)
         QMenu { background: @raised@; border: 1px solid @line@; padding: 4px; }
         QMenu::item { padding: 6px 19px 6px 10px; }
         QMenu::item:selected { background: @selected@; color: @text@; }
+        QMenu#attachmentSourceMenu { padding: 5px; }
+        QMenu#attachmentSourceMenu::item { padding: 6px 19px 6px 12px; }
+        QMenu#attachmentSourceMenu::item:selected { background: @selected@; border-radius: 4px; }
+        QMenu#attachmentSourceMenu::separator {
+            height: 1px; background: @line@; margin: 4px 7px;
+        }
         QScrollBar:vertical { background: transparent; width: 7px; margin: 2px 0; }
         QScrollBar::handle:vertical { background: @scroll@; min-height: 26px; border-radius: 3px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }

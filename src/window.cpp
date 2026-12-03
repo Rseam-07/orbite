@@ -4102,6 +4102,7 @@ void Window::renderFiles(const Draft &draft)
             this->info("已复制附件的原始路径。");
         });
         copyPath->setObjectName("copyAttachmentSourcePath");
+        sourceMenu->addSeparator();
         auto *replaceFile = sourceMenu->addAction("替换为文件…", this,
                                                   [this, id, path, isCurrentAttachment] {
             if (isCurrentAttachment())
