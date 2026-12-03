@@ -24,8 +24,8 @@ def sha256(path):
 def verify(root, version):
     prefix = f"Orbite-{version}"
     groups = {
-        f"{prefix}-macOS-arm64": (f"{prefix}-macOS-arm64.dmg", ()),
-        f"{prefix}-macOS-x86_64": (f"{prefix}-macOS-x86_64.dmg", ()),
+        f"{prefix}-macOS-arm64-CI-test": (f"{prefix}-macOS-arm64.dmg", ()),
+        f"{prefix}-macOS-x86_64-CI-test": (f"{prefix}-macOS-x86_64.dmg", ()),
         f"{prefix}-Ubuntu-24.04-x64-CI-test": (
             f"{prefix}-ubuntu-24.04-x64.tar.gz", (QT_SOURCE, ICU_SOURCE)
         ),

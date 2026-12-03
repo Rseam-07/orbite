@@ -46,7 +46,7 @@ jobs:
           python3 -B tests/macos-package-smoke.py dist "${{ matrix.arch }}" --minimum-macos "$minimum_macos"
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbite-0.8.0-beta.2-macOS-${{ matrix.arch }}
+          name: Orbite-0.8.0-beta.2-macOS-${{ matrix.arch }}-CI-test
           path: dist/Orbite-*.dmg*
 
   linux:

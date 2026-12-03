@@ -5,7 +5,7 @@
 ## 先确认是同一份构建
 
 1. **公开预发布**：从同一个 [GitHub Release](https://github.com/Rseam-07/orbite/releases/tag/v0.8.0-beta.2) 下载所需的 ZIP、tar.gz 或 DMG，以及 `SHA256SUMS`。版本号相同的 Actions 测试包也可能来自别的提交，不要混用。
-2. **开发测试**：登录 GitHub，从同一个 [Qt Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载 Artifacts。解开外层 ZIP 后，按同目录的 `.sha256` 校验真正的 ZIP、tar.gz 或 DMG。
+2. **开发测试**：登录 GitHub，从同一个 [Qt Actions 运行](https://github.com/Rseam-07/orbite/actions/workflows/qt.yml) 下载名称以 `-CI-test` 结尾的对应平台 Artifacts。解开外层 ZIP 后，按同目录的 `.sha256` 校验真正的 ZIP、tar.gz 或 DMG。
 3. 运行程序的 `--build-info`，或在「关于 Orbite」复制构建信息。核对运行 ID、尝试次数和源码 SHA。公开预发布的出处在随附的 `release-rehearsal.json`；开发测试从同次运行的 `Qt-release-rehearsal-manifest` 读取。两者的 `checked_out_source` 都可能是 CI 的合并提交，而不是 PR 分支头。`--build-info` 不创建资料库。若从终端验证，请在图形桌面中运行。
 
 ## 启动时隔离测试资料
