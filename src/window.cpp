@@ -2721,6 +2721,13 @@ void Window::syncThread()
                       terminal ? "重新连接" : failed ? "重试连接" :
                       thread->remote.isEmpty() ? "连接" : "恢复会话");
     connect_->setMinimumWidth(connect_->sizeHint().width() + 4);
+    const bool awaitingGoogleLogin = run.phase == Phase::NeedAuth;
+    const bool loginResumesSend = awaitingGoogleLogin && run.source != SendSource::None;
+    const auto loginExplanation = !awaitingGoogleLogin ? QString() : loginResumesSend
+        ? QString("登录后继续发送已确认且未改动的消息。有改动就需要重新发送。")
+        : QString("只登录并连接，不发送草稿。");
+    connect_->setToolTip(loginExplanation);
+    connect_->setAccessibleDescription(loginExplanation);
     stop_->setVisible(!thread->archived && (run.busy() || run.phase == Phase::NeedAuth));
     stop_->setEnabled(!run.cancelPending && run.status != "正在停止…");
     const bool steeringPending = running && !run.steering.isEmpty();
@@ -2747,8 +2754,8 @@ void Window::syncThread()
             hint = "正在确认补充，可继续编辑草稿";
         else if (canQueue)
             hint = "用「排队」发到下一轮";
-        else if (run.phase == Phase::NeedAuth)
-            hint = "等待 Google 登录";
+        else if (awaitingGoogleLogin)
+            hint = loginResumesSend ? "登录后继续发送未改动的消息" : "等待 Google 登录";
         else if (run.phase == Phase::Connecting)
             hint = "正在连接…";
         else if (run.phase == Phase::Preparing)

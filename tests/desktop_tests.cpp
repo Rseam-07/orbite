@@ -3822,9 +3822,11 @@ private slots:
         QTest::mouseClick(connectButton, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::NeedAuth, 5000);
         QCOMPARE(connectButton->text(), QString("Google 登录"));
+        QCOMPARE(connectButton->accessibleDescription(), "只登录并连接，不发送草稿。");
         QVERIFY(!help->isVisible());
         QTest::mouseClick(connectButton, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::Ready, 5000);
+        QVERIFY(connectButton->accessibleDescription().isEmpty());
         QCOMPARE(controller.thread(id)->draft.text, QString("Keep the browser sign-in draft"));
         QVERIFY(controller.thread(id)->messages.isEmpty());
 
@@ -4769,7 +4771,9 @@ private slots:
         QTest::mouseClick(send, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(controller.runtime(id).phase, Phase::NeedAuth, 5000);
         QCOMPARE(controller.runtime(id).source, SendSource::Composer);
-        QCOMPARE(hint->text(), "等待 Google 登录");
+        QCOMPARE(hint->text(), "登录后继续发送未改动的消息");
+        QVERIFY(connectButton->toolTip().contains("有改动就需要重新发送"));
+        QCOMPARE(connectButton->accessibleDescription(), connectButton->toolTip());
         QVERIFY(!send->isEnabled() && send->toolTip().isEmpty());
         QVERIFY(editor->isEnabled());
         if (editText)
