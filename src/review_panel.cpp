@@ -580,7 +580,6 @@ void ReviewPanel::refresh()
             files_->clear();
         }
         filterWorkspace();
-        patch_->setPlaceholderText("工作区不可用，无法读取差异。");
         setWorkspaceSummary(error.text);
     }
     updateActivity();
@@ -600,7 +599,12 @@ void ReviewPanel::filterWorkspace(bool reload)
         patchReady_ = false;
         rememberPatchPosition();
         clearPatch();
-        patch_->setPlaceholderText(filter.text.trimmed().isEmpty() ? "没有可审阅的改动。" : "没有匹配的文件。");
+        if (refreshing_)
+            patch_->setPlaceholderText("正在读取 Git 状态…");
+        else if (!workspaceLoaded_ && !id_.isEmpty())
+            patch_->setPlaceholderText("未读取到工作区状态，无法查看差异。请尝试刷新。");
+        else
+            patch_->setPlaceholderText(query.isEmpty() ? "没有可审阅的改动。" : "没有匹配的文件。");
     } else if (reload || patchPath_ != files_->item(row)->data(Qt::UserRole).toString()) {
         loadFile(row);
     }

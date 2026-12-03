@@ -770,6 +770,13 @@ private slots:
         QCOMPARE(files->count(), 0);
         QVERIFY(patch->toPlainText().isEmpty() && !reference->isEnabled() && !matches->isVisible());
         QCOMPARE(summary->text(), "项目目录不可用，请重新选择。");
+        const auto unavailableHint = patch->placeholderText();
+        QVERIFY(unavailableHint.contains("无法查看差异"));
+        filter->setText("DELETED");
+        QCOMPARE(patch->placeholderText(), unavailableHint);
+        QVERIFY(!matches->isVisible());
+        filter->setText("LINES");
+        QCOMPARE(patch->placeholderText(), unavailableHint);
         QCOMPARE(composer->toPlainText(), beforeMove);
         QCOMPARE(controller.thread(id)->draft.text, beforeMove);
         QVERIFY(QDir(root).rename("Hunk QA moved", "Hunk QA"));
