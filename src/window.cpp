@@ -4083,7 +4083,7 @@ void Window::renderFiles(const Draft &draft)
                 copyText_(source);
             else
                 QGuiApplication::clipboard()->setText(source);
-            info("已复制附件的原始路径。");
+            this->info("已复制附件的原始路径。");
         });
         copyPath->setObjectName("copyAttachmentSourcePath");
         auto *replaceFile = sourceMenu->addAction("替换为文件…", this,
