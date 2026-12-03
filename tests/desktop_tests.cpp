@@ -5692,7 +5692,8 @@ private slots:
         }
         Profile profile(root + "/profile");
         Controller controller(profile);
-        Window window(controller);
+        QStringList copiedPaths;
+        Window window(controller, [&](const QString &path) { copiedPaths.append(path); });
         window.show();
         window.openPath(root);
         const auto id = window.currentId();
@@ -5715,25 +5716,35 @@ private slots:
         AttachmentSourceProbe probe;
         QDesktopServices::setUrlHandler("file", &probe, "record");
         const auto resetUrlHandler = qScopeGuard([] { QDesktopServices::unsetUrlHandler("file"); });
+        QPointer<QAction> removedCopyAction;
         for (auto *chip : chips) {
             auto *menu = chip->findChild<QMenu *>("attachmentSourceMenu");
             QVERIFY(menu);
             auto *reveal = menu->findChild<QAction *>("openAttachmentSource");
-            QVERIFY(reveal && !menu->isVisible());
+            auto *copyPath = menu->findChild<QAction *>("copyAttachmentSourcePath");
+            QVERIFY(reveal && copyPath && !menu->isVisible());
+            if (chip == chips[1])
+                removedCopyAction = copyPath;
             QVERIFY(QMetaObject::invokeMethod(chip, "customContextMenuRequested",
                                               Qt::DirectConnection, Q_ARG(QPoint, chip->rect().center())));
             QTRY_VERIFY(menu->isVisible());
             reveal->trigger();
+            copyPath->trigger();
             menu->hide();
         }
         QCOMPARE(probe.opened, (QList<QUrl>{QUrl::fromLocalFile(leftDir), QUrl::fromLocalFile(rightDir)}));
+        const QStringList expectedCopied{QDir::toNativeSeparators(left), nativeRight};
+        QCOMPARE(copiedPaths, expectedCopied);
         QCOMPARE(controller.thread(id)->draft.files, (QStringList{left, right}));
         QCOMPARE(controller.thread(id)->draft.text, "keep the text");
         QVERIFY(controller.thread(id)->messages.isEmpty());
         QVERIFY(!QFileInfo::exists(root + "/.orbit-attachments"));
         auto *remove = chips[1]->parentWidget()->findChild<QPushButton *>("removeStagedAttachment");
         QVERIFY(remove);
-        QTest::mouseClick(remove, Qt::LeftButton);
+        remove->click();
+        QVERIFY(removedCopyAction);
+        removedCopyAction->trigger();
+        QCOMPARE(copiedPaths, expectedCopied);
         QCOMPARE(controller.thread(id)->draft.files, QStringList{left});
         QCOMPARE(controller.thread(id)->draft.text, "keep the text");
         QVERIFY(controller.thread(id)->messages.isEmpty());

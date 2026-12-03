@@ -4072,6 +4072,20 @@ void Window::renderFiles(const Draft &draft)
                 this->info("无法打开附件的来源目录。");
         });
         reveal->setObjectName("openAttachmentSource");
+        const auto attachmentView = sessionViewSerial_;
+        auto *copyPath = sourceMenu->addAction("复制原始路径", this, [this, id, attachmentView, chip, path] {
+            const auto *thread = controller_.thread(id);
+            if (id != current_ || attachmentView != sessionViewSerial_ || !chip->isVisible() ||
+                !thread || !thread->draft.files.contains(path))
+                return;
+            const auto source = QDir::toNativeSeparators(path);
+            if (copyText_)
+                copyText_(source);
+            else
+                QGuiApplication::clipboard()->setText(source);
+            info("已复制附件的原始路径。");
+        });
+        copyPath->setObjectName("copyAttachmentSourcePath");
         auto *replaceFile = sourceMenu->addAction("替换为文件…", this,
                                                   [this, id, path] { replaceAttachment(id, path, false); });
         replaceFile->setObjectName("replaceAttachmentFile");
