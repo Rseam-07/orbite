@@ -2387,10 +2387,32 @@ void Window::switchSession()
         input_->setFocus(Qt::ShortcutFocusReason);
 }
 
+static bool transcriptFitsFlipPreparation(const Thread *destination)
+{
+    if (!destination)
+        return true;
+    // A flip paints the destination before the normal deferred transcript
+    // render. Avoid pulling large Markdown layouts or attachment lookups
+    // into the navigation click just to make a snapshot.
+    if (destination->messages.size() > 80)
+        return false;
+    qsizetype textBudget = 24 * 1024;
+    qsizetype toolBudget = 64;
+    for (const auto &message : destination->messages) {
+        if (!message.attachmentBatch.isEmpty() || message.text.size() > textBudget ||
+            message.tools.size() > toolBudget)
+            return false;
+        textBudget -= message.text.size();
+        toolBudget -= message.tools.size();
+    }
+    return true;
+}
+
 void Window::selectThread(const QString &id)
 {
     auto *stack = static_cast<PageStack *>(pages_);
-    const int nextPage = controller_.thread(id) ? 1 : 0;
+    const auto *destination = controller_.thread(id);
+    const int nextPage = destination ? 1 : 0;
     constexpr qint64 extraPaintBudgetMs = 24;
     QElapsedTimer capture;
     QPixmap previous;
@@ -2400,6 +2422,8 @@ void Window::selectThread(const QString &id)
     if (stack->wantsFlip(nextPage)) {
         if (controller_.setting("reduceMotion") == "true") {
             qCDebug(pageMotionLog) << "reduced motion";
+        } else if (!transcriptFitsFlipPreparation(destination)) {
+            qCDebug(pageMotionLog) << "destination transcript deferred without flip";
         } else {
             capture.start();
             previous = stack->captureSurface();

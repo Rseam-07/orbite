@@ -1975,7 +1975,17 @@ private slots:
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
         const auto root = QDir(temp.path()).canonicalPath();
+        const auto historyProject = root + "/history";
+        QVERIFY(QDir().mkdir(historyProject));
         Profile profile(root + "/profile");
+        profile.save(Project{"history-project", historyProject});
+        Thread history;
+        history.id = "long-history";
+        history.project = "history-project";
+        history.draft.text = "draft in long session";
+        const auto longReply = QString("Paragraph with **Markdown** and some illustrative text.\n\n").repeated(530);
+        history.messages.append({"assistant", longReply + "History tail marker", {}, {}});
+        profile.save(history);
         Controller controller(profile);
         applyTheme("light");
         Window window(controller);
@@ -2048,6 +2058,21 @@ private slots:
         editor->moveCursor(QTextCursor::End);
         QTest::keyClick(editor, Qt::Key_X);
         QVERIFY(!flip->isVisible());
+        QCOMPARE(controller.thread(id)->draft.text, "unsent draftx");
+
+        QTest::mouseClick(home, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!flip->isVisible(), 1200);
+        probe.reset();
+        window.openPath(historyProject);
+        QCOMPARE(window.currentId(), history.id);
+        QVERIFY(editor->isVisible());
+        QVERIFY(!flip->isVisible());
+        auto *view = window.findChild<QTextBrowser *>("transcript");
+        QVERIFY(view && view->isVisible());
+        QVERIFY(!view->toPlainText().contains("History tail marker"));
+        QTRY_VERIFY(view->toPlainText().contains("History tail marker"));
+        QVERIFY(probe.paints.isEmpty());
+        QCOMPARE(editor->toPlainText(), history.draft.text);
         QCOMPARE(controller.thread(id)->draft.text, "unsent draftx");
     }
 
