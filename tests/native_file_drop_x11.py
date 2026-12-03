@@ -138,15 +138,15 @@ def main(package, root):
         processes.append(subprocess.Popen([package, "--profile", profile], env=app_env))
         app = wait_for("Orbite window", lambda: window_id("^Orbite$"))
         set_geometry(app, 440, 30, 1100, 870)
-        wait_for("empty Orbite Workbench", lambda: point("拖入文件夹以打开项目"))
+        wait_for("empty Orbite Workbench", lambda: point("从项目开始"))
         wait_for("empty synthetic profile", lambda: read_project_threads(db) == ([], []))
         processes.append(subprocess.Popen(["thunar", project_source]))
         browser = wait_for("Thunar file-manager window", lambda: window_id(project_source.name))
         set_geometry(browser, 0, 0, 410, 670)
 
         origin = wait_for("visible Thunar project folder", lambda: point(project.name))
-        # Drop well inside the Workbench scroll body, not on its heading/hint.
-        destination = (1120, 590)
+        destination = wait_for("visible first-run folder drop target",
+                               lambda: point("或将本地文件夹拖到这里"))
         print(f"Native project drop {project.name}: {origin} -> {destination}", flush=True)
         drag(origin, destination)
 
