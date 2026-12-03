@@ -92,6 +92,9 @@ namespace {
 
 Q_LOGGING_CATEGORY(pageMotionLog, "orbite.motion", QtWarningMsg)
 
+constexpr QTextDocument::MarkdownFeatures replyMarkdown{
+    QTextDocument::MarkdownDialectGitHub, QTextDocument::MarkdownNoHTML};
+
 // The queue preview can shrink, but its state and actions stay readable.
 class QueuePreviewLabel final : public QLabel {
 public:
@@ -3015,18 +3018,23 @@ void Window::showTranscriptMenu(const QPoint &position)
             const auto text = copyableReply(id, index);
             if (text.trimmed().isEmpty())
                 break;
-            auto *action = menu->addAction("复制回复 Markdown");
-            action->setObjectName("copyReplyMarkdown");
-            const auto serial = sessionViewSerial_;
-            connect(action, &QAction::triggered, this, [this, id, index, text, serial] {
-                // Reject a stale native menu even if the user returns to the same session.
-                if (serial != sessionViewSerial_ || copyableReply(id, index) != text)
-                    return;
-                if (copyText_)
-                    copyText_(text);
-                else
-                    QGuiApplication::clipboard()->setText(text);
-            });
+            for (const bool plain : {false, true}) {
+                auto *action = menu->addAction(plain ? "复制回复纯文本" : "复制回复 Markdown");
+                action->setObjectName(plain ? "copyReplyPlainText" : "copyReplyMarkdown");
+                connect(action, &QAction::triggered, this, [this, id, index, text, viewSerial, plain] {
+                    // Reject a stale native menu even if the user returns to the same session.
+                    if (viewSerial != sessionViewSerial_ || copyableReply(id, index) != text)
+                        return;
+                    const auto output = plain
+                        ? QTextDocumentFragment::fromMarkdown(text, replyMarkdown).toPlainText() : text;
+                    if (output.trimmed().isEmpty())
+                        return;
+                    if (copyText_)
+                        copyText_(output);
+                    else
+                        QGuiApplication::clipboard()->setText(output);
+                });
+            }
             break;
         }
     }
@@ -3254,9 +3262,8 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
         paragraph.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
         cursor.insertBlock(paragraph, base);
         if (message.role == "assistant") {
-            const QTextDocument::MarkdownFeatures features{QTextDocument::MarkdownDialectGitHub, QTextDocument::MarkdownNoHTML};
             const auto firstReplyBlock = cursor.block();
-            cursor.insertFragment(QTextDocumentFragment::fromMarkdown(message.text, features));
+            cursor.insertFragment(QTextDocumentFragment::fromMarkdown(message.text, replyMarkdown));
             const auto endPosition = cursor.position();
             for (auto block = firstReplyBlock; block.isValid() && block.position() <= endPosition;
                  block = block.next()) {
