@@ -1815,6 +1815,11 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connect(home_, &Workbench::threadSelected, this, [this](const QString &id) {
         selectThread(id);
         rebuildNavigation();
+        // The activated row leaves the focus chain when the workbench hides.
+        if (input_->isVisible() && input_->isEnabled() && !input_->isReadOnly())
+            input_->setFocus(Qt::OtherFocusReason);
+        else if (transcript_->isVisible())
+            transcript_->setFocus(Qt::OtherFocusReason);
     });
     connect(home_, &Workbench::projectSelected, this, [this](const QString &id) {
         project_ = id;

@@ -1895,8 +1895,14 @@ private slots:
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows[1]));
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
         QTRY_COMPARE(window.currentId(), target.id);
+        auto *editor = window.findChild<QPlainTextEdit *>("composerEdit");
+        QVERIFY(editor);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(editor));
         QCOMPARE(controller.thread(target.id)->draft.text, target.draft.text);
+        QTest::keyClicks(QApplication::focusWidget(), " + edit");
+        QCOMPARE(controller.thread(target.id)->draft.text, target.draft.text + " + edit");
         QVERIFY(controller.thread(target.id)->messages.isEmpty());
+        QVERIFY(!controller.runtime(target.id).client);
 
         home->click();
         QTRY_COMPARE(visibleRows().size(), 2);
