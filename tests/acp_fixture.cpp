@@ -180,13 +180,20 @@ int main(int argc, char **argv)
                                 {"sessionCapabilities", QJsonObject{{"list", QJsonObject{}}, {"resume", QJsonObject{}}}}}}});
             }
         } else if (method == "tools/list") {
-            if (!params.contains("cursor")) {
+            const auto toolListMode = qgetenv("ORBITE_TEST_DRIVER_TOOL_LIST");
+            const QJsonObject check{
+                {"name", "check_permissions"},
+                {"inputSchema", QJsonObject{{"properties", QJsonObject{{"prompt", QJsonObject{{"type", "boolean"}}}}}}}};
+            if (toolListMode == "incomplete" || toolListMode == "invalid-cursor") {
+                if (params.contains("cursor"))
+                    result(id, {{"tools", QJsonObject{}}});
+                else
+                    result(id, {{"tools", QJsonArray{check}},
+                                {"nextCursor", toolListMode == "incomplete" ? QJsonValue("tool-page-2") : QJsonValue(42)}});
+            } else if (!params.contains("cursor")) {
                 result(id, {{"tools", QJsonArray{QJsonObject{{"name", "list_windows"}}, QJsonObject{{"name", "get_window_state"}}}},
                             {"nextCursor", "tool-page-2"}});
             } else {
-                const QJsonObject check{
-                    {"name", "check_permissions"},
-                    {"inputSchema", QJsonObject{{"properties", QJsonObject{{"prompt", QJsonObject{{"type", "boolean"}}}}}}}};
                 result(id, {{"tools", QJsonArray{QJsonObject{{"name", "click"}}, QJsonObject{{"name", "type_text"}}, check}}});
             }
         } else if (method == "malformed") {

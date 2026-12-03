@@ -18,6 +18,7 @@ void listTools(const DriverTarget &target, DriverReport &report)
     QEventLoop loop;
     QString error;
     QSet<QString> tools, cursors;
+    bool readOnlyPermissionCheck = false;
     const QSet<QString> supported{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
     const auto quit = [&](const QString &message) {
         error = message;
@@ -46,10 +47,15 @@ void listTools(const DriverTarget &target, DriverReport &report)
                     tools.insert(name);
                 if (name == "check_permissions") {
                     const auto schema = tool.value("inputSchema").toObject().value("properties").toObject();
-                    report.readOnlyPermissionCheck = schema.value("prompt").toObject().value("type") == "boolean";
+                    readOnlyPermissionCheck = schema.value("prompt").toObject().value("type") == "boolean";
                 }
             }
-            const auto next = response.value("nextCursor").toString();
+            const auto cursorValue = response.value("nextCursor");
+            if (!cursorValue.isUndefined() && !cursorValue.isString()) {
+                quit("MCP 工具列表分页格式无效。");
+                return;
+            }
+            const auto next = cursorValue.toString();
             if (!next.isEmpty())
                 self(self, next);
             else
@@ -86,6 +92,9 @@ void listTools(const DriverTarget &target, DriverReport &report)
     loop.exec();
     if (!error.isEmpty())
         throw Failure(error);
+    // A tool on an earlier page is not evidence of a completed probe.
+    report.toolListComplete = true;
+    report.readOnlyPermissionCheck = readOnlyPermissionCheck;
     report.toolCount = tools.size();
     for (const auto &name : QStringList{"get_window_state", "list_windows", "click", "type_text"}) {
         if (!tools.contains(name))

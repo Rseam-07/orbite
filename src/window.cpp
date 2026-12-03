@@ -4635,6 +4635,7 @@ void Window::showExtension()
                 QStringList lines{QString("驱动版本  %1").arg(report.version), "桌面服务  " + daemon};
                 lines << (!reachable ? QString("MCP  未探测，未启动驱动") :
                           report.protocol.isEmpty() ? QString("MCP  握手未完成") :
+                          !report.toolListComplete ? QString("MCP  握手成功，未完整读取工具列表") :
                           QString("MCP  %1 · %2 项工具").arg(report.protocol).arg(report.toolCount));
 #ifdef Q_OS_MACOS
                 if (reachable) {
@@ -4646,9 +4647,12 @@ void Window::showExtension()
                 }
 #endif
                 if (reachable)
-                    lines << (report.readOnlyPermissionCheck ? "只读联调  可从会话发起，连接效果待验证" : "只读联调  驱动未报告兼容的接口");
+                    lines << (!report.toolListComplete ? "只读联调  尚未验证工具列表，请重新检测" :
+                              report.readOnlyPermissionCheck ? "只读联调  可从会话发起，连接效果待验证" :
+                              "只读联调  驱动未报告兼容的接口");
                 if (compose) {
-                    compose->setProperty("driverCompatible", reachable && report.readOnlyPermissionCheck);
+                    compose->setProperty("driverCompatible", reachable && report.toolListComplete &&
+                                                              report.readOnlyPermissionCheck);
                     refreshCompose();
                 }
                 if (!report.permissionSource.isEmpty())

@@ -696,6 +696,7 @@ private slots:
                           << "tools;" << report.issues.join(" ");
         QVERIFY(!report.version.isEmpty());
         QVERIFY(!report.protocol.isEmpty());
+        QVERIFY(report.toolListComplete);
         QVERIFY(report.missingTools.isEmpty());
     }
 
@@ -720,11 +721,27 @@ private slots:
         }
     }
 
+    void driverDoesNotTrustAnIncompleteToolList()
+    {
+        const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_TOOL_LIST"); });
+        for (const auto &mode : {QByteArray("incomplete"), QByteArray("invalid-cursor")}) {
+            QVERIFY(qputenv("ORBITE_TEST_DRIVER_TOOL_LIST", mode));
+            const auto report = inspectDriver(fixture());
+            QCOMPARE(report.daemon, DriverDaemon::Reachable);
+            QVERIFY(!report.protocol.isEmpty());
+            QVERIFY(!report.toolListComplete);
+            QVERIFY(!report.readOnlyPermissionCheck);
+            QCOMPARE(report.toolCount, 0);
+            QVERIFY(report.issues.join(" ").contains("工具列表"));
+        }
+    }
+
     void driverChecksToolPagination()
     {
         const auto report = inspectDriver(fixture());
         QCOMPARE(report.version, "0.62.1");
         QCOMPARE(report.daemon, DriverDaemon::Reachable);
+        QVERIFY(report.toolListComplete);
         QCOMPARE(report.toolCount, 5);
         QVERIFY(report.missingTools.isEmpty());
         QVERIFY(report.readOnlyPermissionCheck);

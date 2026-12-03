@@ -18,6 +18,7 @@ struct DriverReport {
     DriverDaemon daemon = DriverDaemon::Unconfirmed;
     QString version;
     QString protocol;
+    bool toolListComplete = false;
     int toolCount = 0;
     bool readOnlyPermissionCheck = false;
     QStringList missingTools;

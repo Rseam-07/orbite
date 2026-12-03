@@ -3335,6 +3335,16 @@ private slots:
         QVERIFY(!compose->isEnabled());
         QVERIFY(output->toPlainText().contains("请重新检测本机"));
         QVERIFY(controller.thread(idA)->draft.empty());
+        {
+            const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_TOOL_LIST"); });
+            QVERIFY(qputenv("ORBITE_TEST_DRIVER_TOOL_LIST", "incomplete"));
+            probe->click();
+            QTRY_VERIFY_WITH_TIMEOUT(output->toPlainText().contains("握手成功，未完整读取工具列表"), 6000);
+            QVERIFY(!compose->isEnabled());
+            compose->click();
+            QVERIFY(controller.thread(idA)->draft.empty());
+            QVERIFY(controller.thread(idA)->messages.isEmpty());
+        }
         probe->click();
         QTRY_VERIFY_WITH_TIMEOUT(compose->isEnabled(), 6000);
         controller.setSetting("driver", fixture + "-unused");
