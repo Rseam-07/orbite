@@ -4923,10 +4923,33 @@ private slots:
         remote.setUrls({QUrl("https://example.test/remote")});
         verifyDrop(frame, remote, Qt::CopyAction, false);
 
-        window.openPath(other);
-        QVERIFY(window.currentId() != id);
-        QVERIFY(controller.thread(window.currentId())->draft.empty());
-        window.openPath(workspace);
+        const auto verifyStaleDrop = [&](QWidget *target, bool returnToOriginal) {
+            const QPoint point(2, 2);
+            QDragEnterEvent enter(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &enter);
+            QVERIFY(enter.isAccepted());
+            QVERIFY(dropHint->isVisible());
+
+            window.openPath(other);
+            const auto otherId = window.currentId();
+            QVERIFY(otherId != id);
+            if (returnToOriginal)
+                window.openPath(workspace);
+            QVERIFY(!dropHint->isVisible());
+            QDragMoveEvent move(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &move);
+            QVERIFY(!move.isAccepted());
+            QDropEvent drop(point, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &drop);
+            QVERIFY(!drop.isAccepted());
+            QVERIFY(!dropHint->isVisible());
+            QVERIFY(controller.thread(otherId)->draft.empty());
+            QCOMPARE(controller.thread(id)->draft.files, expected);
+            if (!returnToOriginal)
+                window.openPath(workspace);
+        };
+        verifyStaleDrop(frame, false);
+        verifyStaleDrop(editor->viewport(), true);
         QCOMPARE(window.currentId(), id);
         QCOMPARE(editor->toPlainText(), "Keep the unsent draft");
         QCOMPARE(controller.thread(id)->draft.files, expected);

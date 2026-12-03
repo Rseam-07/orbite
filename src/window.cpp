@@ -405,11 +405,28 @@ bool acceptAttachmentCopy(QDropEvent *event)
     return true;
 }
 
+// A rejected or stale hover must never attach to a different draft at drop time.
+struct AttachmentDragView {
+    std::function<quint64()> currentView;
+
+    void begin()
+    {
+        entered = currentView ? std::optional<quint64>(currentView()) : std::nullopt;
+    }
+
+    bool matches() const { return currentView && entered && *entered == currentView(); }
+    void clear() { entered.reset(); }
+
+private:
+    std::optional<quint64> entered;
+};
+
 class ComposerFrame : public QFrame {
 public:
     using QFrame::QFrame;
     std::function<void(const QStringList &)> dropFiles;
     std::function<void(qsizetype)> dropFeedback;
+    AttachmentDragView attachmentDrag;
 
     void showDropTarget(qsizetype count)
     {
@@ -429,12 +446,18 @@ public:
     }
 
 protected:
-    void dragEnterEvent(QDragEnterEvent *event) override { dragMoveEvent(event); }
+    void dragEnterEvent(QDragEnterEvent *event) override
+    {
+        attachmentDrag.begin();
+        dragMoveEvent(event);
+        if (!event->isAccepted())
+            attachmentDrag.clear();
+    }
 
     void dragMoveEvent(QDragMoveEvent *event) override
     {
         const auto paths = localAttachmentPaths(event->mimeData());
-        if (!dropFiles || paths.isEmpty()) {
+        if (!attachmentDrag.matches() || !dropFiles || paths.isEmpty()) {
             event->ignore();
             showDropTarget(0);
             return;
@@ -444,21 +467,25 @@ protected:
 
     void dragLeaveEvent(QDragLeaveEvent *event) override
     {
+        attachmentDrag.clear();
         showDropTarget(0);
         event->accept();
     }
 
     void hideEvent(QHideEvent *event) override
     {
+        attachmentDrag.clear();
         showDropTarget(0);
         QFrame::hideEvent(event);
     }
 
     void dropEvent(QDropEvent *event) override
     {
+        const bool sameView = attachmentDrag.matches();
+        attachmentDrag.clear();
         showDropTarget(0);
         const auto paths = localAttachmentPaths(event->mimeData());
-        if (!dropFiles || paths.isEmpty()) {
+        if (!sameView || !dropFiles || paths.isEmpty()) {
             event->ignore();
             return;
         }
@@ -581,6 +608,7 @@ public:
     std::function<void(const QStringList &, const QImage &)> attachments;
     std::function<void(bool)> focusChanged;
     std::function<void(qsizetype)> attachmentHover;
+    AttachmentDragView attachmentDrag;
 
 protected:
     void resizeEvent(QResizeEvent *event) override
@@ -664,9 +692,12 @@ protected:
 
     void dragEnterEvent(QDragEnterEvent *event) override
     {
+        attachmentDrag.clear();
         const auto paths = localAttachmentPaths(event->mimeData());
         if (attachments && !paths.isEmpty()) {
             const bool accepted = acceptAttachmentCopy(event);
+            if (accepted)
+                attachmentDrag.begin();
             if (attachmentHover)
                 attachmentHover(accepted ? paths.size() : 0);
         } else {
@@ -680,7 +711,10 @@ protected:
     {
         const auto paths = localAttachmentPaths(event->mimeData());
         if (attachments && !paths.isEmpty()) {
-            const bool accepted = acceptAttachmentCopy(event);
+            const bool sameView = attachmentDrag.matches();
+            if (!sameView)
+                event->ignore();
+            const bool accepted = sameView && acceptAttachmentCopy(event);
             if (attachmentHover)
                 attachmentHover(accepted ? paths.size() : 0);
         } else {
@@ -692,6 +726,7 @@ protected:
 
     void dragLeaveEvent(QDragLeaveEvent *event) override
     {
+        attachmentDrag.clear();
         if (attachmentHover)
             attachmentHover(0);
         QPlainTextEdit::dragLeaveEvent(event);
@@ -699,11 +734,15 @@ protected:
 
     void dropEvent(QDropEvent *event) override
     {
+        const bool sameView = attachmentDrag.matches();
+        attachmentDrag.clear();
         if (attachmentHover)
             attachmentHover(0);
         const auto paths = localAttachmentPaths(event->mimeData());
         if (attachments && !paths.isEmpty()) {
-            if (acceptAttachmentCopy(event))
+            if (!sameView)
+                event->ignore();
+            else if (acceptAttachmentCopy(event))
                 attachments(paths, {});
         } else {
             QPlainTextEdit::dropEvent(event);
@@ -1362,6 +1401,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     workLayout->addWidget(queuedCard_);
 
     auto *composerFrame = new ComposerFrame(work);
+    composerFrame->attachmentDrag.currentView = [this] { return sessionViewSerial_; };
     composerFrame->dropFiles = [this](const auto &paths) { appendFiles(paths, {}); };
     composer_ = composerFrame;
     composer_->setObjectName("composerCard");
@@ -1424,6 +1464,7 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         composer_->style()->polish(composer_);
         composer_->update();
     };
+    edit->attachmentDrag.currentView = composerFrame->attachmentDrag.currentView;
     edit->attachmentHover = [composerFrame](qsizetype count) { composerFrame->showDropTarget(count); };
     edit->attachments = [this](const auto &paths, const auto &image) { appendFiles(paths, image); };
     input_ = edit;
