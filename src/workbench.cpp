@@ -143,6 +143,8 @@ SessionRowStatus sessionRowStatus(const Thread &thread, const Runtime &run)
         return {"需终端登录", "attention"};
     if (run.recovery == ConnectionRecovery::ImportedProject)
         return {"待确认目录", "attention"};
+    if (!run.preparationError.isEmpty())
+        return {"附件准备失败", "warning"};
     if (thread.interrupted)
         return {"已中断", "attention"};
     return {};

@@ -5005,7 +5005,15 @@ private slots:
         QVERIFY(!id.isEmpty());
         auto *notice = window.findChild<QLabel *>("connectionNotice");
         auto *send = window.findChild<QPushButton *>("sendPrompt");
-        QVERIFY(notice && send);
+        auto *home = window.findChild<QPushButton *>("workbenchButton");
+        QVERIFY(notice && send && home);
+        const auto failureRow = [&]() -> QPushButton * {
+            for (auto *row : window.findChildren<QPushButton *>("workbenchAttentionRow")) {
+                if (row->isVisible() && row->property("workbenchThreadId").toString() == id)
+                    return row;
+            }
+            return nullptr;
+        };
         const Draft draft{"Keep this draft", {folder}};
         controller.setDraft(id, draft);
         controller.connectThread(id);
@@ -5021,7 +5029,13 @@ private slots:
         QCOMPARE(controller.thread(id)->draft.files, draft.files);
         QVERIFY(controller.thread(id)->messages.isEmpty());
 
-        window.openPath(workspace);
+        home->click();
+        QTRY_VERIFY(failureRow());
+        auto *row = failureRow();
+        QVERIFY(row->accessibleName().contains("附件准备失败"));
+        QVERIFY(!row->toolTip().contains("too-large.bin"));
+        QVERIFY(!row->toolTip().contains(draft.text));
+        row->click();
         QCOMPARE(window.currentId(), id);
         QTRY_VERIFY(notice->isVisible());
         QCOMPARE(notice->textFormat(), Qt::PlainText);
@@ -5040,6 +5054,8 @@ private slots:
         QVERIFY(!notice->isVisible() && controller.runtime(id).preparationError.isEmpty());
         QVERIFY(controller.thread(id)->draft.empty());
         QCOMPARE(controller.thread(id)->messages.first().text, draft.text);
+        home->click();
+        QVERIFY(!failureRow());
     }
 
     void droppingFilesChecksTheDraftByteBudgetBeforeSend()
