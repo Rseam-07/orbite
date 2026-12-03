@@ -634,7 +634,10 @@ private slots:
         QVERIFY(composer && review && patch && counter && previous && next && reference && files);
         composer->setPlainText("keep this draft");
         review->click();
-        QTRY_VERIFY_WITH_TIMEOUT(counter->isVisible() && counter->text() == "差异块 0 / 2", 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(counter->isVisible() && counter->text() == "共 2 个差异块", 6000);
+        QCOMPARE(counter->accessibleName(), "共 2 个差异块");
+        QCOMPARE(patch->accessibleName(), "Git 工作区差异");
+        QCOMPARE(files->accessibleName(), "Git 工作区变更文件");
         const auto *summary = window.findChild<QLabel *>("reviewSummary");
         QVERIFY(summary && summary->isVisible());
         QCOMPARE(summary->text(), longBranch + "  ·  3 个变更");
@@ -645,6 +648,7 @@ private slots:
         QVERIFY(!previous->isEnabled() && next->isEnabled());
         next->click();
         QCOMPARE(counter->text(), "差异块 1 / 2");
+        QCOMPARE(counter->accessibleName(), "第 1 个差异块，共 2 个");
         QVERIFY(patch->textCursor().block().text().startsWith("@@ -"));
         const int first = patch->textCursor().blockNumber();
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(patch));

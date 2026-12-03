@@ -195,7 +195,11 @@ private:
         const auto first = starts_.cbegin();
         const auto last = starts_.cend();
         const auto after = std::upper_bound(first, last, current);
-        counter_->setText(QString("差异块 %1 / %2").arg(after - first).arg(starts_.size()));
+        const auto active = after - first;
+        counter_->setText(active ? QString("差异块 %1 / %2").arg(active).arg(starts_.size())
+                                 : QString("共 %1 个差异块").arg(starts_.size()));
+        counter_->setAccessibleName(active ? QString("第 %1 个差异块，共 %2 个").arg(active).arg(starts_.size())
+                                           : counter_->text());
         previous_->setEnabled(first != std::lower_bound(first, last, current));
         next_->setEnabled(after != last);
     }
@@ -357,10 +361,12 @@ ReviewPanel::ReviewPanel(Controller &controller, QWidget *parent)
     auto *split = new QSplitter(Qt::Vertical, workspace);
     files_ = new QListWidget(split);
     files_->setObjectName("changedFiles");
+    files_->setAccessibleName("Git 工作区变更文件");
     files_->setTextElideMode(Qt::ElideMiddle);
     files_->setMinimumHeight(40);
     files_->setMaximumHeight(175);
     patch_ = reader("gitPatch", split);
+    patch_->setAccessibleName("Git 工作区差异");
     patch_->setLineWrapMode(QPlainTextEdit::NoWrap);
     auto monospace = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     monospace.setPointSize(11);
