@@ -3224,6 +3224,21 @@ private slots:
         action->trigger();
         QCOMPARE(window.findChildren<QDialog *>("computerUseDiagnostics").size(), 1);
         QCOMPARE(window.findChild<QDialog *>("computerUseDiagnostics"), old);
+        auto *settings = old->findChild<QPushButton *>("computerUseDriverSettings");
+        QVERIFY(settings && settings->isVisible());
+        bool settingsOpened = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>("orbiteSettings");
+            if (!dialog)
+                return;
+            auto *path = dialog->findChild<QLineEdit *>("cuaDriverPath");
+            settingsOpened = path && path->text() == fixture && path->accessibleName() == "Cua Driver 路径";
+            dialog->reject();
+        });
+        settings->click();
+        QVERIFY(settingsOpened && old->isVisible());
+        QCOMPARE(controller.setting("driver"), fixture);
+        QVERIFY(controller.thread(idA)->draft.empty());
 
         probe->click();
         QVERIFY(!controller.driverCheckAllowed());

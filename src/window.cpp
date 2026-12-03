@@ -4363,6 +4363,8 @@ void Window::showSettings()
         cli->setObjectName("antigravityCliPath");
         cli->setAccessibleName("Antigravity CLI 路径");
         auto *driver = new QLineEdit(controller_.setting("driver"), &dialog);
+        driver->setObjectName("cuaDriverPath");
+        driver->setAccessibleName("Cua Driver 路径");
         auto addPath = [&](const QString &title, QLineEdit *input, const QString &detected) {
             layout->addWidget(label(title, "caption", &dialog));
             auto *row = new QHBoxLayout;
@@ -4480,7 +4482,16 @@ void Window::showExtension()
         layout->addWidget(composeContext);
         auto *readOnly = button("填入只读联调指令", dialog);
         readOnly->setObjectName("computerUseComposeReadOnly");
-        layout->addWidget(readOnly, 0, Qt::AlignLeft);
+        auto *bottom = new QHBoxLayout;
+        bottom->addWidget(readOnly);
+        bottom->addStretch();
+        auto *settings = button("驱动路径设置…", dialog);
+        settings->setObjectName("computerUseDriverSettings");
+        settings->setToolTip("打开设置。保存驱动路径后，回到这里重新检测。");
+        settings->setAutoDefault(false);
+        bottom->addWidget(settings);
+        layout->addLayout(bottom);
+        connect(settings, &QPushButton::clicked, this, &Window::showSettings);
         const auto composeIssue = [this, targetId, targetView]() -> QString {
             if (targetId.isEmpty())
                 return "如需填入指令，请在目标会话中重新打开诊断。";
@@ -4527,7 +4538,7 @@ void Window::showExtension()
                 return QString();
             const auto driver = controller_.driver();
             if (driver.isEmpty()) {
-                text->setPlainText("找不到 cua-driver。请安装驱动或在设置中指定路径。");
+                text->setPlainText("找不到 cua-driver。请查看安装说明，或点「驱动路径设置」选择已安装的驱动。");
                 return QString();
             }
             controller_.setDriverTesting(true);
