@@ -3780,6 +3780,8 @@ void Window::replaceAttachment(const QString &id, const QString &path, bool fold
 
 void Window::renderFiles(const Draft &draft)
 {
+    const auto traySerial = ++attachmentTraySerial_;
+    const auto viewSerial = sessionViewSerial_;
     displayedFiles_ = draft.files;
     unavailableFiles_.clear();
     auto *layout = qobject_cast<QGridLayout *>(files_->layout());
@@ -3862,6 +3864,14 @@ void Window::renderFiles(const Draft &draft)
         chip->setContextMenuPolicy(Qt::CustomContextMenu);
         auto *sourceMenu = new QMenu(chip);
         sourceMenu->setObjectName("attachmentSourceMenu");
+        // A rebuild retires the old controls immediately, even though Qt
+        // can deliver queued actions before their deferred destruction.
+        const auto isCurrentAttachment = [this, id, path, traySerial, viewSerial] {
+            if (traySerial != attachmentTraySerial_ || viewSerial != sessionViewSerial_ || id != current_)
+                return false;
+            const auto *thread = controller_.thread(id);
+            return thread && thread->draft.files.contains(path);
+        };
         QAction *quickPreview = nullptr;
         const auto openPreview = [this, id, path](QDialog *dialog) {
             const auto serial = sessionViewSerial_;
@@ -3896,9 +3906,8 @@ void Window::renderFiles(const Draft &draft)
         static const QSet<QString> buildFileNames{"cmakelists.txt", "makefile", "gnumakefile", "dockerfile"};
         if (!stale && info.isFile() && (textSuffixes.contains(info.suffix().toLower()) ||
                                         buildFileNames.contains(name.toCaseFolded()))) {
-            quickPreview = sourceMenu->addAction("预览文本", this, [this, id, path, openPreview] {
-                const auto *thread = controller_.thread(id);
-                if (id != current_ || !thread || !thread->draft.files.contains(path))
+            quickPreview = sourceMenu->addAction("预览文本", this, [this, path, openPreview, isCurrentAttachment] {
+                if (!isCurrentAttachment())
                     return;
                 action([&] {
                     const auto source = describeAttachment(path);
@@ -3957,9 +3966,8 @@ void Window::renderFiles(const Draft &draft)
         const auto suffix = info.suffix().toLower();
         if (!stale && info.isFile() && (suffix == "png" || suffix == "jpg" || suffix == "jpeg")) {
             const QByteArray format = suffix == "png" ? "png" : "jpeg";
-            quickPreview = sourceMenu->addAction("预览图片", this, [this, id, path, format, openPreview] {
-                const auto *thread = controller_.thread(id);
-                if (id != current_ || !thread || !thread->draft.files.contains(path))
+            quickPreview = sourceMenu->addAction("预览图片", this, [this, path, format, openPreview, isCurrentAttachment] {
+                if (!isCurrentAttachment())
                     return;
                 action([&] {
                     const auto source = describeAttachment(path);
@@ -4055,9 +4063,8 @@ void Window::renderFiles(const Draft &draft)
         }
         const bool openFolder = !stale && info.isDir();
         auto *reveal = sourceMenu->addAction(openFolder ? "打开此文件夹" : "打开来源目录", this,
-                                            [this, id, path, openFolder] {
-            const auto *thread = controller_.thread(id);
-            if (id != current_ || !thread || !thread->draft.files.contains(path))
+                                            [this, path, openFolder, isCurrentAttachment] {
+            if (!isCurrentAttachment())
                 return;
             const auto destination = openFolder ? path : QFileInfo(path).absolutePath();
             const QFileInfo target(destination);
@@ -4072,11 +4079,8 @@ void Window::renderFiles(const Draft &draft)
                 this->info("无法打开附件的来源目录。");
         });
         reveal->setObjectName("openAttachmentSource");
-        const auto attachmentView = sessionViewSerial_;
-        auto *copyPath = sourceMenu->addAction("复制原始路径", this, [this, id, attachmentView, chip, path] {
-            const auto *thread = controller_.thread(id);
-            if (id != current_ || attachmentView != sessionViewSerial_ || !chip->isVisible() ||
-                !thread || !thread->draft.files.contains(path))
+        auto *copyPath = sourceMenu->addAction("复制原始路径", this, [this, chip, path, isCurrentAttachment] {
+            if (!isCurrentAttachment() || !chip->isVisible())
                 return;
             const auto source = QDir::toNativeSeparators(path);
             if (copyText_)
@@ -4087,21 +4091,32 @@ void Window::renderFiles(const Draft &draft)
         });
         copyPath->setObjectName("copyAttachmentSourcePath");
         auto *replaceFile = sourceMenu->addAction("替换为文件…", this,
-                                                  [this, id, path] { replaceAttachment(id, path, false); });
+                                                  [this, id, path, isCurrentAttachment] {
+            if (isCurrentAttachment())
+                replaceAttachment(id, path, false);
+        });
         replaceFile->setObjectName("replaceAttachmentFile");
-        sourceMenu->addAction("替换为文件夹…", this, [this, id, path] { replaceAttachment(id, path, true); })
+        sourceMenu->addAction("替换为文件夹…", this, [this, id, path, isCurrentAttachment] {
+            if (isCurrentAttachment())
+                replaceAttachment(id, path, true);
+        })
             ->setObjectName("replaceAttachmentFolder");
         sourceMenu->addSeparator();
         sourceMenu->addAction("从草稿移除", remove, &QPushButton::click);
         connect(chip, &QWidget::customContextMenuRequested, this,
-                [chip, sourceMenu](const QPoint &point) { sourceMenu->popup(chip->mapToGlobal(point)); });
-        connect(chip, &QPushButton::clicked, sourceMenu, [chip, sourceMenu] {
-            sourceMenu->popup(chip->mapToGlobal(QPoint(0, chip->height())));
+                [chip, sourceMenu, isCurrentAttachment](const QPoint &point) {
+            if (isCurrentAttachment())
+                sourceMenu->popup(chip->mapToGlobal(point));
+        });
+        connect(chip, &QPushButton::clicked, sourceMenu, [chip, sourceMenu, isCurrentAttachment] {
+            if (isCurrentAttachment())
+                sourceMenu->popup(chip->mapToGlobal(QPoint(0, chip->height())));
         });
         layout->addWidget(cell, index / 4, index % 4);
         ++index;
-        connect(remove, &QPushButton::clicked, this, [this, id, path] {
-            removeDraftAttachments(id, path);
+        connect(remove, &QPushButton::clicked, this, [this, id, path, isCurrentAttachment] {
+            if (isCurrentAttachment())
+                removeDraftAttachments(id, path);
         });
     }
     layout->addWidget(attachmentTrayToggle_, 0, 4, Qt::AlignRight);

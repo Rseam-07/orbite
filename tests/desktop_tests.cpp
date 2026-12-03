@@ -5740,11 +5740,26 @@ private slots:
         QVERIFY(controller.thread(id)->messages.isEmpty());
         QVERIFY(!QFileInfo::exists(root + "/.orbit-attachments"));
         auto *remove = chips[1]->parentWidget()->findChild<QPushButton *>("removeStagedAttachment");
+        const QPointer<QPushButton> retiredRemove(
+            chips[0]->parentWidget()->findChild<QPushButton *>("removeStagedAttachment"));
+        const QPointer<QAction> retiredReveal(chips[0]->findChild<QAction *>("openAttachmentSource"));
+        const QPointer<QAction> retiredPreview(chips[0]->findChild<QAction *>("previewAttachmentText"));
+        const QPointer<QAction> retiredReplace(chips[0]->findChild<QAction *>("replaceAttachmentFile"));
         QVERIFY(remove);
         remove->click();
         QVERIFY(removedCopyAction);
         removedCopyAction->trigger();
         QCOMPARE(copiedPaths, expectedCopied);
+        // Left is still staged, but its old controls no longer represent
+        // the current tray. Trigger them before Qt runs deferred deletion.
+        QVERIFY(retiredReveal && retiredPreview && retiredReplace && retiredRemove);
+        retiredReveal->trigger();
+        QCOMPARE(probe.opened.size(), 2);
+        retiredPreview->trigger();
+        QVERIFY(!window.findChild<QDialog *>("attachmentTextPreviewDialog"));
+        retiredReplace->trigger();
+        QVERIFY(!window.findChild<QFileDialog *>("replaceAttachmentPicker"));
+        retiredRemove->click();
         QCOMPARE(controller.thread(id)->draft.files, QStringList{left});
         QCOMPARE(controller.thread(id)->draft.text, "keep the text");
         QVERIFY(controller.thread(id)->messages.isEmpty());
@@ -5755,6 +5770,11 @@ private slots:
         QCOMPARE(remaining.size(), 1);
         QVERIFY(!remaining[0]->text().contains(" · "));
         QCOMPARE(remaining[0]->accessibleName(), "文件选项：README.txt");
+        auto *currentReveal = remaining[0]->findChild<QAction *>("openAttachmentSource");
+        QVERIFY(currentReveal);
+        currentReveal->trigger();
+        QCOMPARE(probe.opened.size(), 3);
+        QCOMPARE(probe.opened.last(), QUrl::fromLocalFile(leftDir));
     }
 
     void folderAttachmentOpensItselfButNeverLaunchesAReplacementFile()

@@ -131,6 +131,7 @@ private:
     bool transcriptDeferred_ = false;
     Phase lastPhase_ = Phase::Offline;
     QTimer transcriptTimer_;
+    quint64 attachmentTraySerial_ = 0;
     QStringList displayedFiles_;
     QSet<QString> foldedProjects_;
     QString navigationQuery_;
