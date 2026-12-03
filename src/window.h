@@ -158,6 +158,7 @@ private:
     QStackedWidget *pages_ = nullptr;
     QTextBrowser *transcript_ = nullptr;
     QWidget *transcriptFind_ = nullptr;
+    bool transcriptFindFromComposer_ = false;
     QLineEdit *transcriptQuery_ = nullptr;
     QLabel *transcriptFindCount_ = nullptr;
     QPushButton *transcriptFindOlder_ = nullptr;

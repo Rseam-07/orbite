@@ -3089,6 +3089,9 @@ private slots:
         QTRY_VERIFY(view->toPlainText().contains("Message 229"));
         QVERIFY(!query->isVisible());
         input->setFocus();
+        auto insertionPoint = input->textCursor();
+        insertionPoint.setPosition(6);
+        input->setTextCursor(insertionPoint);
         const auto shortcut = QKeySequence(QKeySequence::Find)[0];
         QTest::keyClick(input, shortcut.key(), shortcut.keyboardModifiers());
         QTRY_VERIFY(query->isVisible() && query->hasFocus());
@@ -3116,12 +3119,14 @@ private slots:
         if (!capture.isEmpty())
             QVERIFY(window.grab().save(capture));
         QTest::keyClick(query, Qt::Key_Escape);
-        QTRY_VERIFY(!query->isVisible() && view->hasFocus());
+        QTRY_VERIFY(!query->isVisible() && input->hasFocus());
         QVERIFY(view->toPlainText().contains("Message 229"));
         QVERIFY(view->extraSelections().isEmpty());
         QCOMPARE(input->toPlainText(), thread.draft.text);
+        QCOMPARE(input->textCursor().position(), 6);
         QVERIFY(!controller.busy());
 
+        view->setFocus();
         QTest::keyClick(view, shortcut.key(), shortcut.keyboardModifiers());
         QTRY_VERIFY(query->isVisible() && query->hasFocus());
         query->setText("Matching topic 🐋");
@@ -3140,6 +3145,8 @@ private slots:
         QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
         QCOMPARE(count->text(), "4 / 4 条");
         QVERIFY(view->toPlainText().contains("Another Matching topic"));
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTRY_VERIFY(!query->isVisible() && view->hasFocus());
     }
 
     void transcriptRetainsHorizontalAccessForAnActuallyWideTable()

@@ -1814,8 +1814,12 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
     connect(transcriptFindOlder_, &QPushButton::clicked, this, [this] { findInTranscript(-1); });
     connect(transcriptFindNewer_, &QPushButton::clicked, this, [this] { findInTranscript(1); });
     const auto leaveFind = [this] {
+        const bool resumeDraft = transcriptFindFromComposer_;
         closeTranscriptFind(true);
-        transcript_->setFocus(Qt::ShortcutFocusReason);
+        if (resumeDraft && input_->isVisible() && input_->isEnabled() && !input_->isReadOnly())
+            input_->setFocus(Qt::ShortcutFocusReason);
+        else
+            transcript_->setFocus(Qt::ShortcutFocusReason);
     };
     connect(closeFind, &QPushButton::clicked, this, leaveFind);
     auto *escapeFind = new QShortcut(QKeySequence(Qt::Key_Escape), transcriptFind_);
@@ -2830,6 +2834,7 @@ void Window::showTranscriptFind()
     if (!transcript_->isVisible() || !controller_.thread(current_))
         return;
     if (transcriptFind_->isHidden()) {
+        transcriptFindFromComposer_ = input_->hasFocus();
         transcriptFind_->show();
         clearSearchHighlight();
         findInTranscript(0);
@@ -2885,6 +2890,7 @@ void Window::closeTranscriptFind(bool restoreLatest)
 {
     if (transcriptFind_->isHidden())
         return;
+    transcriptFindFromComposer_ = false;
     transcriptFind_->hide();
     const QSignalBlocker guard(transcriptQuery_);
     transcriptQuery_->clear();
