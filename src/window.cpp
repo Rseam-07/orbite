@@ -3469,12 +3469,12 @@ static qint64 remainingAttachmentBytes(const QStringList &paths, const QString &
     for (const auto &path : paths) {
         if (path == excluding)
             continue;
-        try {
-            const auto file = describeAttachment(path);
-            remainingBytes -= qMin(remainingBytes, file.size);
-        } catch (const Failure &) {
-            // An unavailable or changed source stays in the draft for repair.
-        }
+        // A regular file that grew past the limit still uses the whole
+        // budget. The normal intake validator rejects oversized new files,
+        // so using it here would mistakenly count such a file as zero bytes.
+        const QFileInfo file(path);
+        if (file.isFile() && !file.isSymLink() && file.canonicalFilePath() == path)
+            remainingBytes -= qBound(qint64(0), file.size(), remainingBytes);
     }
     return remainingBytes;
 }

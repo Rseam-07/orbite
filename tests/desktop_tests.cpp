@@ -5159,6 +5159,22 @@ private slots:
         QVERIFY(notice->text().contains("已添加 2 项"));
         QVERIFY(notice->text().contains("over.bin"));
         QVERIFY(notice->text().contains("总大小会超过 64 MiB"));
+
+        const Draft original{"Keep this draft", {expected.first()}};
+        controller.setDraft(id, original);
+        QVERIFY(makeFile(existing, AttachmentByteLimit + 1));
+        QVERIFY(dropPaths({QUrl::fromLocalFile(fits)}));
+        QCOMPARE(controller.thread(id)->draft.files, original.files);
+        QVERIFY(notice->isVisible() && notice->text().contains("exact.bin"));
+
+        QVERIFY(makeFile(existing, AttachmentByteLimit - 8));
+        QVERIFY(dropPaths({QUrl::fromLocalFile(fits)}));
+        const QStringList repaired{expected.first(), expected.at(1)};
+        QCOMPARE(controller.thread(id)->draft.files, repaired);
+        QCOMPARE(controller.thread(id)->draft.text, original.text);
+        QVERIFY(!notice->isVisible());
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QCOMPARE(controller.runtime(id).phase, Phase::Offline);
     }
 
     void oversizedDropKeepsTheValidFileAndTheUnsentDraft()
