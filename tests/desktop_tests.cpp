@@ -1765,7 +1765,11 @@ private slots:
             };
             QVERIFY(center(heading).y() < center(opening).y());
             QVERIFY(center(opening).y() < center(open).y());
-            QVERIFY(center(open).x() < center(hint).x());
+            QVERIFY(hint->property("openingDrop").toBool());
+            QVERIFY(center(open).y() < center(hint).y());
+            QCOMPARE(open->mapTo(workbench, QPoint()).x(), hint->mapTo(workbench, QPoint()).x());
+            QVERIFY(hint->width() > open->width());
+            QVERIFY(scroll->viewport()->rect().contains(hint->mapTo(scroll->viewport(), hint->rect().bottomRight())));
             if (!capture.isEmpty()) {
                 const QFileInfo info(capture);
                 const auto path = size.width() == 780
@@ -1850,6 +1854,7 @@ private slots:
         QVERIFY(workbench->isVisible());
         QCOMPARE(heading->text(), QString("工作台"));
         QVERIFY(open->isVisible() && !opening->isVisible());
+        QVERIFY(!hint->property("openingDrop").toBool());
         QCOMPARE(workbench->findChildren<QPushButton *>("workbenchOpenProject").size(), 1);
         drop();
         QCOMPARE(accepted.size(), 2);

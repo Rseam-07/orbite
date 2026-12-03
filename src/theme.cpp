@@ -222,6 +222,12 @@ void applyTheme(const QString &choice)
             border: 1px solid transparent;
             border-radius: 4px;
         }
+        #workbenchDropHint[openingDrop="true"] {
+            background: @panel@;
+            padding: 13px 12px;
+            border: 1px dashed @line@;
+            border-radius: 6px;
+        }
         #workbenchDropHint[activeDrop="true"] {
             color: @accent@;
             background: @selected@;

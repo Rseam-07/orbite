@@ -372,6 +372,11 @@ void Workbench::setFirstRun(bool firstRun)
         heading_->removeWidget(item);
 
     headingDescription_->setVisible(firstRun);
+    projectDropHint_->setProperty("openingDrop", firstRun);
+    projectDropHint_->setText(firstRun ? "或将本地文件夹拖到这里" : "拖入文件夹以打开项目");
+    projectDropHint_->setAlignment(firstRun ? Qt::AlignCenter : Qt::AlignLeft | Qt::AlignVCenter);
+    projectDropHint_->style()->unpolish(projectDropHint_);
+    projectDropHint_->style()->polish(projectDropHint_);
     heading_->setContentsMargins(0, firstRun ? 36 : 0, 0, 0);
     heading_->setColumnStretch(0, firstRun ? 0 : 1);
     heading_->setColumnStretch(2, firstRun ? 1 : 0);
@@ -380,7 +385,7 @@ void Workbench::setFirstRun(bool firstRun)
         heading_->addWidget(headingDescription_, 1, 0, 1, 3);
         heading_->setRowMinimumHeight(2, 7);
         heading_->addWidget(openProject_, 3, 0, Qt::AlignLeft);
-        heading_->addWidget(projectDropHint_, 3, 1, Qt::AlignLeft | Qt::AlignVCenter);
+        heading_->addWidget(projectDropHint_, 4, 0, 1, 3);
     } else {
         heading_->setRowMinimumHeight(2, 0);
         heading_->addWidget(headingTitle_, 0, 0);
