@@ -388,8 +388,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ORBITE_RECORD_DESKTOP_TIMING = '1'
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
           $testExit = $LASTEXITCODE
+          $timing = 'build/orbite-desktop-timing.tsv'
+          if (Test-Path -LiteralPath $timing -PathType Leaf) {
+            Write-Output '::group::Desktop case timing (phase, suite ms, case ms, function, data row)'
+            Get-Content -Encoding utf8 -LiteralPath $timing
+            Write-Output '::endgroup::'
+          }
           if ($testExit -ne 0) {
             foreach ($testLog in @('build/orbite-core-test.log', 'build/orbite-desktop-test.log', 'build/Testing/Temporary/LastTest.log')) {
               if (Test-Path -LiteralPath $testLog) {

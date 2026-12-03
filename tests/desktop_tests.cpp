@@ -110,10 +110,46 @@ public slots:
 class DesktopTests : public QObject {
     Q_OBJECT
 
+    QFile timing_;
+    QElapsedTimer suiteClock_;
+    QElapsedTimer caseClock_;
+
+    bool recordTiming(const QByteArray &phase, qint64 caseMs)
+    {
+        // Only QtTest case identifiers and elapsed times. Flush before the
+        // fixture runs so a killed process still leaves its last start marker.
+        const QByteArray row = phase + '\t' + QByteArray::number(suiteClock_.elapsed()) + '\t' +
+            QByteArray::number(caseMs) + '\t' + QTest::currentTestFunction() + '\t' +
+            QByteArray(QTest::currentDataTag()) + '\n';
+        return timing_.write(row) == row.size() && timing_.flush();
+    }
+
 private slots:
     void initTestCase()
     {
         qApp->setStyle("Fusion");
+        if (qEnvironmentVariableIntValue("ORBITE_RECORD_DESKTOP_TIMING") == 1) {
+            timing_.setFileName("orbite-desktop-timing.tsv");
+            QVERIFY2(timing_.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(timing_.errorString()));
+            suiteClock_.start();
+        }
+    }
+
+    void init()
+    {
+        if (!timing_.isOpen())
+            return;
+        QVERIFY2(recordTiming("start", 0), qPrintable(timing_.errorString()));
+        caseClock_.start();
+    }
+
+    void cleanup()
+    {
+        if (!timing_.isOpen() || !caseClock_.isValid())
+            return;
+        const auto elapsed = caseClock_.elapsed();
+        caseClock_.invalidate();
+        QVERIFY2(recordTiming("end", elapsed), qPrintable(timing_.errorString()));
     }
 
     void aboutShowsSelectableBuildIdentity()
