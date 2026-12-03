@@ -62,7 +62,7 @@ private:
     void returnToLatest();
     void clearSearchHighlight();
     void showTranscriptMenu(const QPoint &position);
-    QString copyableReply(const QString &id, qsizetype index) const;
+    QString copyableTranscriptText(const QString &id, qsizetype index, bool reply) const;
     void syncThread();
     void scheduleTranscript();
     void renderTranscript(bool prepend = false, qsizetype reveal = -1, bool forceLatest = false);
@@ -99,12 +99,13 @@ private:
 
     Controller &controller_;
     std::function<void(const QString &)> copyText_;
-    struct ReplyRange {
+    struct TranscriptCopyRange {
         int begin;
         int end;
         qsizetype index;
+        bool reply;
     };
-    QList<ReplyRange> transcriptReplies_;
+    QList<TranscriptCopyRange> transcriptCopyRanges_;
     quint64 sessionViewSerial_ = 0;
     QString current_;
     QString project_;

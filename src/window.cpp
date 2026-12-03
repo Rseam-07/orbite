@@ -3010,13 +3010,15 @@ void Window::returnToLatest()
     }
 }
 
-QString Window::copyableReply(const QString &id, qsizetype index) const
+QString Window::copyableTranscriptText(const QString &id, qsizetype index, bool reply) const
 {
     const auto *thread = controller_.thread(id);
     if (current_ != id || !thread || index < 0 || index >= thread->messages.size())
         return {};
-    const auto run = controller_.runtime(id);
     const auto &message = thread->messages[index];
+    if (!reply)
+        return message.role == "user" || message.role == "steer" ? message.text : QString();
+    const auto run = controller_.runtime(id);
     if ((run.phase == Phase::Running && index == run.replyIndex) || message.role != "assistant")
         return {};
     return message.text;
@@ -3040,20 +3042,21 @@ void Window::showTranscriptMenu(const QPoint &position)
     const auto at = transcript_->cursorForPosition(position);
     const auto line = transcript_->cursorRect(at);
     if (transcriptId_ == current_ && qAbs(line.center().y() - position.y()) <= line.height()) {
-        for (const auto &range : std::as_const(transcriptReplies_)) {
+        for (const auto &range : std::as_const(transcriptCopyRanges_)) {
             if (at.position() < range.begin || at.position() >= range.end)
                 continue;
             const auto id = current_;
             const auto index = range.index;
-            const auto text = copyableReply(id, index);
+            const bool reply = range.reply;
+            const auto text = copyableTranscriptText(id, index, reply);
             if (text.trimmed().isEmpty())
                 break;
-            for (const bool plain : {false, true}) {
-                auto *action = menu->addAction(plain ? "复制回复纯文本" : "复制回复 Markdown");
-                action->setObjectName(plain ? "copyReplyPlainText" : "copyReplyMarkdown");
-                connect(action, &QAction::triggered, this, [this, id, index, text, viewSerial, plain] {
+            const auto addCopy = [&](const QString &label, const QString &name, bool plain) {
+                auto *action = menu->addAction(label);
+                action->setObjectName(name);
+                connect(action, &QAction::triggered, this, [this, id, index, text, viewSerial, plain, reply] {
                     // Reject a stale native menu even if the user returns to the same session.
-                    if (viewSerial != sessionViewSerial_ || copyableReply(id, index) != text)
+                    if (viewSerial != sessionViewSerial_ || copyableTranscriptText(id, index, reply) != text)
                         return;
                     const auto output = plain
                         ? QTextDocumentFragment::fromMarkdown(text, replyMarkdown).toPlainText() : text;
@@ -3064,6 +3067,12 @@ void Window::showTranscriptMenu(const QPoint &position)
                     else
                         QGuiApplication::clipboard()->setText(output);
                 });
+            };
+            if (reply) {
+                addCopy("复制回复 Markdown", "copyReplyMarkdown", false);
+                addCopy("复制回复纯文本", "copyReplyPlainText", true);
+            } else {
+                addCopy("复制我的消息", "copyOwnTranscriptMessage", false);
             }
             break;
         }
@@ -3109,7 +3118,7 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
     if (!same)
         transcriptAttachmentAvailability_.clear();
     transcriptActivityLinks_.clear();
-    transcriptReplies_.clear();
+    transcriptCopyRanges_.clear();
     if (!thread) {
         transcript_->clear();
         return;
@@ -3200,7 +3209,10 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             body.setRightMargin(readingInset);
             body.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
             cursor.insertBlock(body, base);
+            const auto promptStart = cursor.position();
             cursor.insertText(message.text, base);
+            if (!message.text.isEmpty())
+                transcriptCopyRanges_.append({promptStart, cursor.position(), index, false});
             const int skipped = message.role == "user" ? message.skippedAttachmentEntries : 0;
             const int embedded = message.role == "user" ? message.embeddedAttachmentImages : 0;
             const int linked = message.role == "user" ? message.linkedAttachmentImages : 0;
@@ -3321,7 +3333,7 @@ void Window::renderTranscript(bool prepend, qsizetype reveal, bool forceLatest)
             cursor.insertText(message.text, base);
         }
         if (message.role == "assistant" && !message.text.isEmpty())
-            transcriptReplies_.append({replyStart, cursor.position(), index});
+            transcriptCopyRanges_.append({replyStart, cursor.position(), index, true});
     }
     const auto run = controller_.runtime(current_);
     if (matchStart >= 0 && matchEnd < 0)
