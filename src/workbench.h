@@ -61,6 +61,7 @@ private:
     Controller &controller_;
     QScrollArea *scroll_ = nullptr;
     QPushButton *moreRecent_ = nullptr;
+    QPushButton *lessRecent_ = nullptr;
     qsizetype recentLimit_ = initialRecentLimit_;
     qsizetype focusRecentIndex_ = -1;
     bool firstRun_ = false;

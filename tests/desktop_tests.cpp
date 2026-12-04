@@ -1167,7 +1167,9 @@ private slots:
         };
         const auto id = [](const QPushButton *row) { return row->property("workbenchThreadId").toString(); };
         auto *more = view.findChild<QPushButton *>("workbenchMoreRecent");
+        auto *less = view.findChild<QPushButton *>("workbenchLessRecent");
         QVERIFY(more && more->isVisible());
+        QVERIFY(less && !less->isVisible());
         QCOMPARE(more->text(), "显示更早的会话（还剩 16 个）");
         QCOMPARE(rows().size(), 7);
         auto *lastVisible = rows().last();
@@ -1191,16 +1193,32 @@ private slots:
         QTRY_COMPARE(rows().size(), 23);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(rows()[19]));
         QVERIFY(!more->isVisible());
+        QVERIFY(less->isVisible());
+        QCOMPARE(less->text(), "只看最近 7 个");
         QCOMPARE(id(rows().last()), "earlier-22");
         QCOMPARE(selected.size(), 0);
         QTest::keyClick(rows().last(), Qt::Key_Space);
         QCOMPARE(selected.size(), 1);
         QCOMPARE(selected.first().first().toString(), "earlier-22");
 
+        rows().last()->setFocus();
+        QTest::keyClick(rows().last(), Qt::Key_Tab);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(less));
+        QTest::keyClick(less, Qt::Key_Space);
+        QTRY_COMPARE(rows().size(), 7);
+        QVERIFY(!less->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(more));
+        QCOMPARE(selected.size(), 1);
+        QCOMPARE(id(rows().last()), "earlier-6");
+        QCOMPARE(more->text(), "显示更早的会话（还剩 16 个）");
+        more->click();
+        QTRY_COMPARE(rows().size(), 19);
+        QVERIFY(less->isVisible());
+
         view.rebuild("beta");
         QTRY_COMPARE(rows().size(), 1);
         QCOMPARE(id(rows().first()), "elsewhere");
-        QVERIFY(!more->isVisible());
+        QVERIFY(!more->isVisible() && !less->isVisible());
         view.rebuild("alpha");
         QTRY_COMPARE(rows().size(), 7);
         QCOMPARE(more->text(), "显示更早的会话（还剩 16 个）");

@@ -286,12 +286,33 @@ Workbench::Workbench(Controller &controller, QWidget *parent)
     moreRecent_->setProperty("ghost", true);
     moreRecent_->setCursor(Qt::PointingHandCursor);
     moreRecent_->setFocusPolicy(Qt::StrongFocus);
-    layout->addWidget(moreRecent_, 0, Qt::AlignLeft);
+    auto *recentControls = new QHBoxLayout;
+    recentControls->setSpacing(6);
+    recentControls->addWidget(moreRecent_);
+    lessRecent_ = new QPushButton(QString("只看最近 %1 个").arg(initialRecentLimit_), content);
+    lessRecent_->setObjectName("workbenchLessRecent");
+    lessRecent_->setProperty("ghost", true);
+    lessRecent_->setCursor(Qt::PointingHandCursor);
+    lessRecent_->setFocusPolicy(Qt::StrongFocus);
+    recentControls->addWidget(lessRecent_);
+    recentControls->addStretch(1);
+    layout->addLayout(recentControls);
     moreRecent_->hide();
+    lessRecent_->hide();
     connect(moreRecent_, &QPushButton::clicked, this, [this] {
         focusRecentIndex_ = recentLimit_;
         recentLimit_ += recentPageSize_;
         rebuild(scopedProject_);
+    });
+    connect(lessRecent_, &QPushButton::clicked, this, [this] {
+        if (recentLimit_ <= initialRecentLimit_)
+            return;
+        recentLimit_ = initialRecentLimit_;
+        rebuild(scopedProject_);
+        if (moreRecent_->isVisible()) {
+            moreRecent_->setFocus(Qt::OtherFocusReason);
+            scroll_->ensureWidgetVisible(moreRecent_, 0, 12);
+        }
     });
     emptyProject_ = new QFrame(content);
     emptyProject_->setObjectName("workbenchEmptyProjectPanel");
@@ -516,6 +537,8 @@ void Workbench::rebuild(const QString &project)
     recentTable_->setVisible(totalRecent > 0);
     const auto remaining = totalRecent - recentLimit_;
     moreRecent_->setVisible(remaining > 0);
+    const bool showLess = recentLimit_ > initialRecentLimit_ && totalRecent > initialRecentLimit_;
+    lessRecent_->setVisible(showLess);
     if (remaining > 0)
         moreRecent_->setText(QString("显示更早的会话（还剩 %1 个）").arg(remaining));
     emptyProject_->setVisible(scoped && threads.isEmpty());
@@ -614,8 +637,12 @@ void Workbench::rebuild(const QString &project)
             previous = button;
         }
     }
-    if (remaining > 0)
+    if (remaining > 0) {
         QWidget::setTabOrder(previous, moreRecent_);
+        previous = moreRecent_;
+    }
+    if (showLess)
+        QWidget::setTabOrder(previous, lessRecent_);
     focusRecentIndex_ = -1;
     if (auto *target = firstNewRecent ? firstNewRecent : replacement) {
         // A newly added layout item may not have received its deferred show yet.
