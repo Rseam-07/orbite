@@ -7113,8 +7113,23 @@ private slots:
             window.resize(850, 630);
             QTRY_COMPARE(window.size(), QSize(850, 630));
         }
-        QTest::keyClick(toggle, Qt::Key_Space);
+        QVERIFY(toggle->accessibleDescription().contains("Esc"));
+        auto *lastChip = chips.last();
+        QVERIFY(lastChip->isVisible());
+        lastChip->setFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(lastChip));
+        auto *menu = lastChip->findChild<QMenu *>("attachmentSourceMenu");
+        QVERIFY(menu);
+        lastChip->click();
+        QTRY_VERIFY(menu->isVisible());
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->isVisible());
+        QCOMPARE(visible(), 16);
+        lastChip->setFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(lastChip));
+        QTest::keyClick(lastChip, Qt::Key_Escape);
         QTRY_COMPARE(visible(), 4);
+        QVERIFY(!toggle->accessibleDescription().contains("Esc"));
         // Font/style polish can round a few pixels; do not allow a whole row to remain reserved.
         QTRY_VERIFY(qAbs(transcript->height() - collapsedHeight) <= 8);
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));

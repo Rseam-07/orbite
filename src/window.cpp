@@ -1425,6 +1425,19 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         attachmentTrayExpanded_ = !attachmentTrayExpanded_;
         syncAttachmentTray();
     });
+    auto *collapseAttachmentTray = new QShortcut(QKeySequence(Qt::Key_Escape), files_);
+    collapseAttachmentTray->setContext(Qt::WidgetWithChildrenShortcut);
+    collapseAttachmentTray->setAutoRepeat(false);
+    collapseAttachmentTray->setEnabled(false);
+    collapseAttachmentTray->setObjectName("collapseAttachmentTrayShortcut");
+    connect(collapseAttachmentTray, &QShortcut::activated, this, [this] {
+        // Popup menus keep Escape for dismissing the menu itself.
+        if (!attachmentTrayExpanded_ || QApplication::activePopupWidget())
+            return;
+        attachmentTrayToggle_->setFocus(Qt::ShortcutFocusReason);
+        attachmentTrayExpanded_ = false;
+        syncAttachmentTray();
+    });
     composerLayout->addWidget(files_);
     attachmentNotice_ = new QWidget(composer_);
     attachmentNotice_->setObjectName("attachmentIntakeNotice");
@@ -4165,10 +4178,13 @@ void Window::syncAttachmentTray()
                                                               : QString("+%1 ▾").arg(remaining)) + suffix);
     attachmentTrayToggle_->setAccessibleName((attachmentTrayExpanded_ ? QString("收起附件")
                                                                         : QString("展开其余 %1 项附件").arg(remaining)) + suffix);
-    const auto description = QString("草稿共 %1 项附件").arg(total) + suffix;
+    const auto description = QString("草稿共 %1 项附件").arg(total) + suffix +
+        (attachmentTrayExpanded_ ? QStringLiteral("。在附件区按 Esc 收起。") : QString());
     attachmentTrayToggle_->setAccessibleDescription(description);
     attachmentTrayToggle_->setToolTip(description);
     attachmentTrayToggle_->setVisible(hasMore);
+    if (auto *collapse = files_->findChild<QShortcut *>("collapseAttachmentTrayShortcut", Qt::FindDirectChildrenOnly))
+        collapse->setEnabled(attachmentTrayExpanded_);
 }
 
 void Window::removeDraftAttachments(const QString &id, const QString &path)
