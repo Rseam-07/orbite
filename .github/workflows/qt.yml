@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: [v0.8.0-beta.3]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          # Keep the hosted OS explicit; the app's deployment target is separate.
+          - runner: macos-26
             arch: arm64
           - runner: macos-15-intel
             arch: x86_64
@@ -36,7 +38,491 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Assemble an ad-hoc signed disk image
         run: scripts/package-macos.sh "$QT_ROOT_DIR" build dist
+      - name: Mount and launch the packaged app without Qt SDK paths
+        timeout-minutes: 4
+        run: |
+          python3 -B -m unittest discover -s tests -p test_macos_bundle_metadata.py
+          minimum_macos="$(sed -n 's/^CMAKE_OSX_DEPLOYMENT_TARGET:[^=]*=//p' build/CMakeCache.txt)"
+          test -n "$minimum_macos"
+          python3 -B tests/macos-package-smoke.py dist "${{ matrix.arch }}" --minimum-macos "$minimum_macos"
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbite-macOS-${{ matrix.arch }}
+          name: Orbite-0.8.0-beta.3-macOS-${{ matrix.arch }}-CI-test
           path: dist/Orbite-*.dmg*
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          arch: linux_gcc_64
+          archives: 'qtbase icu'
+          install-deps: 'false'
+      - name: Set up the X11 test desktop
+        run: |
+          # One signed Ubuntu mirror for this step. With overlapping configured
+          # sources, apt may select the unreachable security host for base packages.
+          sources="$(mktemp --suffix=.sources)"
+          trap 'rm -f -- "$sources"' EXIT
+          cat > "$sources" <<'APT'
+          Types: deb
+          URIs: http://azure.archive.ubuntu.com/ubuntu/
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          APT
+          apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-
+               -o Acquire::Retries=2 -o Acquire::http::Timeout=20)
+          "${apt[@]}" -o APT::Update::Error-Mode=any update
+          "${apt[@]}" install -y --no-install-recommends xvfb xauth xdotool x11-utils dbus-x11 thunar xfconf at-spi2-core python3-pyatspi fonts-noto-cjk libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-shape0 libglvnd-dev
+      - name: Configure, build, and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Confirm the candidate reports its prerelease version
+        run: test "$(QT_QPA_PLATFORM=offscreen build/Orbite --version)" = "Orbite 0.8.0-beta.3"
+      - name: Measure the workbench flip on the X11 test desktop
+        run: |
+          QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_LOGGING_RULES=orbite.motion.debug=true ORBITE_VERIFY_X11_FLIP=1 \
+            xvfb-run -a -s '-screen 0 1440x900x24' build/orbite_desktop_tests workbenchFlipPaintsBothDirectionsOnX11
+          QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=2 QT_LOGGING_RULES=orbite.motion.debug=true ORBITE_VERIFY_X11_HIDPI_FLIP=1 \
+            xvfb-run -a -s '-screen 0 3840x2400x24' build/orbite_desktop_tests workbenchFlipMeasuresHiDpiAndSidebarBudgetOnX11
+      - name: Capture the Qt workspace with the synthetic review fixture
+        run: |
+          mkdir workspace-previews
+          for theme in light dark; do
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme.png" \
+              build/orbite_desktop_tests projectToApprovalToDelivery
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_APPROVAL_DETAIL_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-approval-detail.png" \
+              build/orbite_desktop_tests approvalSelectorOnlyAppearsForMultiplePendingRequests
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SWITCHER_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-switcher.png" \
+              build/orbite_desktop_tests quickSessionSwitchFiltersProjectsAndPreservesDrafts
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_HISTORY_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-history.png" \
+              build/orbite_desktop_tests transcriptCanReturnToLiveOutputWithoutMovingHistory
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_ACTIVITY_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-activity.png" \
+              build/orbite_desktop_tests transcriptToolLinkScopesActivityToOneReply
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_TYPE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-transcript.png" \
+              build/orbite_desktop_tests transcriptTypographyKeepsCodeAndProseReadable
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SEARCH_HIT_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-search-hit.png" \
+              build/orbite_desktop_tests sidebarSearchRevealsTheNewestOldHitWithoutLoadingTheLiveTail
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_SESSION_FIND_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-session-find.png" \
+              build/orbite_desktop_tests sessionFindNavigatesOldMatchesWithoutChangingTheSidebarOrDraft
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_MISSING_CLI_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-missing-cli.png" \
+              build/orbite_desktop_tests missingCliOffersSettingsAndDoesNotSendTheDraft
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_WORKBENCH_OPENING_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-workbench-opening.png" \
+              build/orbite_desktop_tests workbenchFolderDropOpensProjectWithoutSending
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_WORKBENCH_PINNED_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-workbench-pinned.png" \
+              build/orbite_desktop_tests workbenchKeepsOlderPinnedSessionsSeparateFromRecents
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_PROJECT_WORKBENCH_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-project-workbench.png" \
+              build/orbite_desktop_tests projectWorkbenchCreatesAnEmptySessionInTheSelectedFolder
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_ATTACHMENT_DROP_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-attachment-drop.png" \
+              build/orbite_desktop_tests composerAcceptsFileAndFolderDropsAsCopy
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_WORKBENCH_TRIAGE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-workbench-triage.png" \
+              build/orbite_desktop_tests workbenchShowsLoginForTheCorrectSessionAndClearsItOnReady
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_ATTACHMENT_TRAY_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-attachment-tray.png" \
+              build/orbite_desktop_tests attachmentTrayCollapsesLongDraftsAndKeepsStaleCount
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_ATTACHMENT_MENU_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-attachment-menu.png" \
+              build/orbite_desktop_tests sameNameAttachmentsCanBeDistinguishedAndRemovedIndependently
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_ATTACHMENT_TEXT_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-attachment-text.png" \
+              build/orbite_desktop_tests commonBuildFilesAndPatchesHaveReadOnlyAttachmentPreview
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_QUEUE_SCREENSHOT="$PWD/workspace-previews/orbite-$theme-queue.png" \
+              build/orbite_desktop_tests 'takingBackQueueWithAnotherDraftPausesIt:while-running'
+            QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=1 ORBITE_PREVIEW_THEME="$theme" \
+              ORBITE_QUESTION_PREVIEW_PREFIX="$PWD/workspace-previews/orbite-$theme" \
+              build/orbite_question_dialog_tests questionOnlySubmitsFromItsCurrentSession
+            for suffix in '' -question-pending -question-review -new-session -workbench -workbench-opening -workbench-pinned -project-workbench -approval -approval-detail -workbench-opening-narrow -workbench-triage -workbench-triage-before -attachment-drop -attachment-tray -attachment-tray-expanded -attachment-menu -attachment-text -switcher -history -activity -transcript -search-hit -missing-cli -queue -queue-review; do
+              test -s "workspace-previews/orbite-$theme$suffix.png"
+            done
+          done
+      - name: Retain the workspace previews
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Qt-workspace-previews
+          retention-days: 7
+          if-no-files-found: error
+          path: workspace-previews/
+      - name: Build and extract a portable Ubuntu package
+        run: |
+          work="$RUNNER_TEMP/orbite-linux-package"
+          stage="$work/stage"
+          extracted="$work/extracted"
+          mkdir -p "$stage/bin" "$stage/lib" "$stage/plugins/platforms" "$stage/plugins/sqldrivers" "$stage/plugins/imageformats" "$extracted"
+          install -m 755 build/Orbite "$stage/bin/Orbite"
+          install -m 644 "$QT_ROOT_DIR/plugins/platforms/libqxcb.so" "$stage/plugins/platforms/"
+          install -m 644 "$QT_ROOT_DIR/plugins/sqldrivers/libqsqlite.so" "$stage/plugins/sqldrivers/"
+          install -m 644 "$QT_ROOT_DIR/plugins/imageformats/libqjpeg.so" "$stage/plugins/imageformats/"
+          install -m 644 LICENSE licenses/Qt-LGPL-3.0.txt licenses/Qt-GPL-3.0.txt licenses/JPEG-NOTICE.txt "$stage/"
+          install -m 644 docs/ubuntu-qa-readme.txt "$stage/README-FIRST.txt"
+          test "$("$QT_ROOT_DIR/bin/qmake" -query QT_VERSION)" = 6.8.3
+          for lib in data i18n uc; do
+            test "$(basename "$(readlink -f "$QT_ROOT_DIR/lib/libicu${lib}.so.73")")" = "libicu${lib}.so.73.2"
+          done
+          qt_source=qtbase-everywhere-src-6.8.3.tar.xz
+          icu_source=icu4c-73_2-src.tgz
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
+            --output "$work/$qt_source" "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/$qt_source"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 \
+            --output "$work/$icu_source" "https://github.com/unicode-org/icu/releases/download/release-73-2/$icu_source"
+          (
+            cd "$work"
+            printf '%s  %s\n' '56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80' "$qt_source" \
+              '818a80712ed3caacd9b652305e01afc7fa167e6f2e94996da44b90c2ab604ce1' "$icu_source" | sha256sum -c -
+          )
+          tar -xOzf "$work/$icu_source" icu/LICENSE > "$stage/ICU-LICENSE.txt"
+          test -s "$stage/ICU-LICENSE.txt"
+          {
+            ldd build/Orbite
+            ldd "$QT_ROOT_DIR/plugins/platforms/libqxcb.so"
+            ldd "$QT_ROOT_DIR/plugins/sqldrivers/libqsqlite.so"
+            ldd "$QT_ROOT_DIR/plugins/imageformats/libqjpeg.so"
+          } > "$work/linked-libraries"
+          cat "$work/linked-libraries"
+          if grep -F 'not found' "$work/linked-libraries"; then exit 1; fi
+          while read -r soname location; do
+            install -m 644 "$location" "$stage/lib/$soname"
+          done < <(awk -v prefix="$QT_ROOT_DIR/lib/" '$2 == "=>" && index($3, prefix) == 1 && !seen[$1]++ { print $1, $3 }' "$work/linked-libraries")
+          test -s "$stage/lib/libQt6Widgets.so.6"
+          test -s "$stage/lib/libQt6Sql.so.6"
+          test -s "$stage/lib/libicui18n.so.73"
+          printf '[Paths]\nPrefix=..\nPlugins=plugins\n' > "$stage/bin/qt.conf"
+          cat > "$stage/Orbite" <<'SH'
+          #!/bin/sh
+          set -eu
+          root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+          exec env QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}" LD_LIBRARY_PATH="$root/lib" "$root/bin/Orbite" "$@"
+          SH
+          chmod 755 "$stage/Orbite"
+          tar -C "$stage" -czf "$work/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz" .
+          tar -C "$extracted" -xzf "$work/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz"
+          (
+            cd "$work"
+            sha256sum Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz | tee Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz.sha256
+          )
+          echo 'Ubuntu package file inventory:'
+          tar -tzf "$work/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz" | LC_ALL=C sort
+          echo 'Linux ABI requirements (version needs only; not an OS support claim):'
+          for elf in "$extracted/bin/Orbite" "$extracted"/lib/* "$extracted"/plugins/*/*.so; do
+            requirements="$(readelf --version-info --wide "$elf" |
+              awk '/^Version .* section/ { needs = ($0 ~ /^Version needs section/) }
+                   needs && /Name: (GLIBC_|GLIBCXX_|CXXABI_)/ {
+                     for (i = 1; i < NF; i++)
+                       if ($i == "Name:") print $(i + 1)
+                   }' | LC_ALL=C sort -u | paste -sd ' ' -)"
+            printf '%s: %s\n' "${elf#"$extracted/"}" "${requirements:-(no tagged glibc/libstdc++ requirements)}"
+          done
+          export LD_LIBRARY_PATH="$extracted/lib"
+          {
+            ldd "$extracted/bin/Orbite"
+            ldd "$extracted/plugins/platforms/libqxcb.so"
+            ldd "$extracted/plugins/sqldrivers/libqsqlite.so"
+            ldd "$extracted/plugins/imageformats/libqjpeg.so"
+          } > "$work/extracted-libraries"
+          cat "$work/extracted-libraries"
+          if grep -E 'not found|/Qt/6\.' "$work/extracted-libraries"; then exit 1; fi
+      - name: Open the extracted package under X11 without Qt SDK paths
+        run: |
+          profile_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$profile_dir"' EXIT
+          package="$RUNNER_TEMP/orbite-linux-package/extracted/Orbite"
+          expected_build="Orbite 0.8.0-beta.3 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          env -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH -u QML2_IMPORT_PATH \
+            PATH=/usr/bin:/bin xvfb-run -a -e /dev/stderr bash -euo pipefail -s -- "$profile_dir" "$package" "$expected_build" <<'BASH'
+          profile_dir="$1"
+          actual_build="$(QT_QPA_PLATFORM=xcb "$2" --build-info --profile "$profile_dir/identity-only")"
+          printf '%s\n' "$actual_build"
+          test "$actual_build" = "$3"
+          test ! -e "$profile_dir/identity-only"
+          xdotool getdisplaygeometry
+          QT_DEBUG_PLUGINS=1 QT_QPA_PLATFORM=xcb "$2" --profile "$profile_dir" &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true' EXIT
+          for ((i=0; i<40; ++i)); do
+            kill -0 "$app_pid" 2>/dev/null || { echo 'Orbite exited early' >&2; exit 1; }
+            if test -s "$profile_dir/orbite.sqlite3" &&
+                xdotool search --onlyvisible --pid "$app_pid" --all --name '^Orbite$' >/dev/null; then
+              exit 0
+            fi
+            sleep 0.25
+          done
+          echo 'Orbite window or initialized profile not found' >&2
+          exit 1
+          BASH
+
+      - name: Prepare the pinned Ubuntu 24.04 smoke-test images
+        # A slow Ubuntu mirror must not spend the offline smoke test's time budget.
+        timeout-minutes: 15
+        run: |
+          work="$RUNNER_TEMP/orbite-linux-package"
+          clean="$(mktemp -d)"
+          trap 'rm -rf -- "$clean"' EXIT
+          mkdir -m 755 "$clean/context"
+          # Read the actual packaged instructions; neither Qt SDK nor desktop
+          # test tools may provide undocumented runtime dependencies.
+          roots="$(awk '/^  sudo apt install / {active=1; sub(/^  sudo apt install /,"")}
+                        active {more=sub(/\\$/,""); printf "%s ",$0; if (!more) exit}' \
+                   "$work/extracted/README-FIRST.txt" | xargs)"
+          test -n "$roots"
+          [[ "$roots" =~ ^[a-z0-9][a-z0-9+.-]*(\ [a-z0-9][a-z0-9+.-]*)*$ ]]
+          cat > "$clean/context/Dockerfile" <<'DOCKER'
+          # Canonical Ubuntu 24.04 Noble Docker Official Image, linux/amd64.
+          FROM ubuntu@sha256:9a04f13b3f80ef056361e30868593b1cfd2279fe19e4081cb93a90bf56819d6a AS runtime
+          ARG RUNTIME_ROOTS
+          # Reuse the hosted Ubuntu runner's reachable mirror, including noble-security.
+          # Keep the pinned base image and Ubuntu archive keyring/signature checks.
+          RUN sed -i -E 's~http://(archive\.ubuntu|security\.ubuntu)\.com/ubuntu/?~http://azure.archive.ubuntu.com/ubuntu/~g' \
+                   /etc/apt/sources.list.d/ubuntu.sources \
+              && printf 'Acquire::Retries "2";\nAcquire::http::Timeout "20";\n' \
+                   > /etc/apt/apt.conf.d/90orbite-ci \
+              && apt-get -o APT::Update::Error-Mode=any update \
+              && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $RUNTIME_ROOTS
+          FROM runtime AS desktop
+          # Reuse these same indexes from this run. They don't add shared libraries.
+          RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              xvfb xauth xdotool x11-utils openbox sqlite3
+          FROM desktop AS xwayland
+          RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends weston xwayland
+          DOCKER
+          for target in runtime desktop xwayland; do
+            docker build --progress=plain --platform linux/amd64 --target "$target" \
+              --build-arg "RUNTIME_ROOTS=$roots" -t "orbite-qa-$target" "$clean/context"
+          done
+
+      - name: Verify the shipped Ubuntu archive in clean 24.04 userspace
+        timeout-minutes: 4
+        run: |
+          work="$RUNNER_TEMP/orbite-linux-package"
+          clean="$(mktemp -d)"
+          trap 'rm -rf -- "$clean"' EXIT
+          mkdir -m 755 "$clean/input"
+          install -m 644 "$work/"*.tar.gz "$work/"*.tar.gz.sha256 tests/ubuntu-runtime-smoke.sh "$clean/input/"
+          expected="Orbite 0.8.0-beta.3 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          for target in runtime desktop xwayland; do
+            probe=loader
+            mounts=()
+            if [[ "$target" == desktop ]]; then probe=desktop; fi
+            if [[ "$target" == xwayland ]]; then
+              probe=xwayland
+              mounts+=(--tmpfs /tmp/.X11-unix:rw,mode=1777)
+            fi
+            docker run --rm --network none --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+              --read-only --tmpfs /tmp:rw,exec,mode=1777 "${mounts[@]}" \
+              --mount "type=bind,source=$clean/input,target=/input,readonly" \
+              "orbite-qa-$target" bash /input/ubuntu-runtime-smoke.sh "$probe" "$expected"
+          done
+
+      - name: Open a project and stage attachments from the native file manager
+        timeout-minutes: 2
+        run: |
+          profile_root="$(mktemp -d)"
+          trap 'rm -rf -- "$profile_root"' EXIT
+          env -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH \
+            QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+            NO_AT_BRIDGE=0 GTK_A11Y=always GDK_BACKEND=x11 \
+            XDG_CONFIG_HOME="$profile_root/config" XDG_DATA_HOME="$profile_root/data" \
+            XDG_CACHE_HOME="$profile_root/cache" XDG_STATE_HOME="$profile_root/state" \
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
+            /usr/bin/python3 tests/native_file_drop_x11.py \
+              "$RUNNER_TEMP/orbite-linux-package/extracted/Orbite" "$profile_root"
+
+      - name: Choose a file and folder in the packaged attachment picker
+        timeout-minutes: 2
+        run: |
+          profile_root="$(mktemp -d)"
+          trap 'rm -rf -- "$profile_root"' EXIT
+          env -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH \
+            HOME="$profile_root" QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+            XDG_CONFIG_HOME="$profile_root/config" XDG_DATA_HOME="$profile_root/data" \
+            XDG_CACHE_HOME="$profile_root/cache" XDG_STATE_HOME="$profile_root/state" \
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- \
+            /usr/bin/python3 -B tests/attachment_picker_x11.py \
+              "$RUNNER_TEMP/orbite-linux-package/extracted/Orbite" "$profile_root"
+
+      - name: Retain the tested Ubuntu archive and corresponding sources
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Orbite-0.8.0-beta.3-Ubuntu-24.04-x64-CI-test
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz
+            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz.sha256
+            ${{ runner.temp }}/orbite-linux-package/qtbase-everywhere-src-6.8.3.tar.xz
+            ${{ runner.temp }}/orbite-linux-package/icu4c-73_2-src.tgz
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          archives: qtbase
+          install-deps: 'false'
+      - name: Configure, build, and test
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:ORBITE_RECORD_DESKTOP_TIMING = '1'
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          $testExit = $LASTEXITCODE
+          $timing = 'build/orbite-desktop-timing.tsv'
+          if (Test-Path -LiteralPath $timing -PathType Leaf) {
+            Write-Output '::group::Desktop case timing (phase, suite ms, case ms, function, data row)'
+            Get-Content -Encoding utf8 -LiteralPath $timing
+            Write-Output '::endgroup::'
+          }
+          if ($testExit -ne 0) {
+            foreach ($testLog in @('build/orbite-core-test.log', 'build/orbite-desktop-test.log', 'build/Testing/Temporary/LastTest.log')) {
+              if (Test-Path -LiteralPath $testLog) {
+                Get-Content -Encoding utf8 -LiteralPath $testLog
+              }
+            }
+            exit $testExit
+          }
+      - name: Build and extract a portable package
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'Orbite Windows Packaging QA'
+          New-Item -ItemType Directory -Path (Join-Path $work 'stage'), (Join-Path $work 'extracted') -ErrorAction Stop | Out-Null
+          $exe = Join-Path $work 'stage/Orbite.exe'
+          Copy-Item ./build/Release/Orbite.exe -Destination $exe
+          Copy-Item ./LICENSE, ./licenses/Qt-LGPL-3.0.txt, ./licenses/Qt-GPL-3.0.txt, ./licenses/JPEG-NOTICE.txt -Destination (Split-Path $exe)
+          Copy-Item ./docs/windows-qa-readme.txt -Destination (Join-Path (Split-Path $exe) 'README-FIRST.txt')
+          # The profile uses QSQLITE exclusively; keep the platform and SQLite plugins.
+          & (Join-Path $env:QT_ROOT_DIR 'bin/windeployqt.exe') --release --no-translations --no-compiler-runtime --no-system-d3d-compiler --exclude-plugins 'qsqlmimer,qsqlodbc,qsqlpsql' $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Bundle the official x64 installer from the VS 2022 Redist tree.
+          # Do not infer availability from the runner's preinstalled runtime,
+          # copy DLLs from System32, or install anything on the runner.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'Could not locate the Visual Studio 2022 C++ build tools.' }
+          $msvcRedist = Join-Path $vs 'VC/Redist/MSVC'
+          $redist = Join-Path $msvcRedist 'v143/vc_redist.x64.exe'
+          if (-not (Test-Path -LiteralPath $redist -PathType Leaf)) {
+            $redist = Get-ChildItem -LiteralPath $msvcRedist -Directory -ErrorAction Stop |
+              Where-Object { $_.Name -match '^14\.\d+\.\d+$' } |
+              Sort-Object { [version]$_.Name } -Descending |
+              ForEach-Object { Join-Path $_.FullName 'vc_redist.x64.exe' } |
+              Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+              Select-Object -First 1
+          }
+          if (-not $redist) { throw 'No official x64 runtime installer in the Visual Studio 2022 Redist tree.' }
+          $stageRedist = Join-Path (Split-Path $exe) 'vc_redist.x64.exe'
+          Copy-Item -LiteralPath $redist -Destination $stageRedist -ErrorAction Stop
+          $zip = Join-Path $work 'Orbite-0.8.0-beta.3-windows-x64.zip'
+          Compress-Archive -Path (Join-Path $work 'stage/*') -DestinationPath $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'extracted')
+          foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'JPEG-NOTICE.txt', 'README-FIRST.txt', 'vc_redist.x64.exe') {
+            if (-not (Test-Path -LiteralPath (Join-Path $work "extracted/$file") -PathType Leaf)) { throw "Package is missing $file" }
+          }
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          Write-Output "Windows QA ZIP SHA-256: $sha"
+          "$sha  $(Split-Path -Leaf $zip)" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+          $extracted = Join-Path $work 'extracted'
+          $extractedRedist = Join-Path $extracted 'vc_redist.x64.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $extractedRedist
+          if ($signature.Status -ne 'Valid' -or
+              $signature.SignerCertificate.GetNameInfo(
+                  [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false
+              ) -cne 'Microsoft Corporation') {
+            throw "Bundled VC++ x64 runtime installer is not validly signed by Microsoft: $($signature.Status)"
+          }
+          $runtimeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $extractedRedist).Hash
+          if ($runtimeHash -cne (Get-FileHash -Algorithm SHA256 -LiteralPath $redist).Hash) {
+            throw 'Bundled VC++ runtime installer differs from the Visual Studio original.'
+          }
+          Write-Output "Verified official Windows x64 VC++ runtime installer (SHA-256 $runtimeHash)."
+          foreach ($plugin in 'qsqlmimer.dll', 'qsqlodbc.dll', 'qsqlpsql.dll') {
+            if (Test-Path -LiteralPath (Join-Path $extracted "sqldrivers/$plugin")) { throw "Unexpected SQL driver in ZIP: $plugin" }
+          }
+          if (Test-Path -LiteralPath (Join-Path $extracted 'D3Dcompiler_47.dll')) { throw 'Unexpected system Direct3D compiler in ZIP' }
+          if (-not (Test-Path -LiteralPath (Join-Path $extracted 'imageformats/qjpeg.dll'))) { throw 'JPEG decoder missing from Windows ZIP' }
+          Write-Output 'Windows package file inventory:'
+          Get-ChildItem -LiteralPath $extracted -File -Recurse -ErrorAction Stop |
+            ForEach-Object { [IO.Path]::GetRelativePath($extracted, $_.FullName) } |
+            Sort-Object | Write-Output
+      - name: Verify extracted package startup and fatal-profile handling without Qt SDK paths
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'Orbite Windows Packaging QA/extracted/Orbite.exe'
+          $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          Get-ChildItem Env: | Where-Object { $_.Name -match '^QT_|^QML' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
+          $env:Path = (Join-Path $env:SystemRoot 'System32') + ';' + $env:SystemRoot
+          ./tests/windows-package-smoke.ps1 -Executable $exe -Python $python -TempRoot $env:RUNNER_TEMP
+
+      - name: Verify corresponding Qt Base source for the test download
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'Orbite Windows Packaging QA'
+          $version = (& (Join-Path $env:QT_ROOT_DIR 'bin/qmake.exe') -query QT_VERSION)
+          if ($LASTEXITCODE -ne 0 -or $version -ne '6.8.3') { throw 'No matched source archive for the Qt build' }
+          $source = Join-Path $work 'qtbase-everywhere-src-6.8.3.tar.xz'
+          & curl.exe --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 120 --output $source 'https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qtbase-everywhere-src-6.8.3.tar.xz'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash.ToLowerInvariant()
+          if ($sha -ne '56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80') { throw 'Qt Base source SHA-256 mismatch' }
+      - name: Retain the tested Windows ZIP and corresponding sources
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Orbite-0.8.0-beta.3-Windows-x64-CI-test
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.3-windows-x64.zip
+            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.3-windows-x64.zip.sha256
+            ${{ runner.temp }}/Orbite Windows Packaging QA/qtbase-everywhere-src-6.8.3.tar.xz
+
+  release-rehearsal:
+    name: Verify all Qt release files together (no publish)
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Gather this run's four tested platform artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Orbite-0.8.0-beta.3-*
+          path: release-inputs
+      - name: Verify file sets and checksums
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/verify-release-assets.py release-inputs release-rehearsal --version 0.8.0-beta.3
+      - name: Retain the verification manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Qt-release-rehearsal-manifest
+          retention-days: 7
+          if-no-files-found: error
+          path: release-rehearsal/

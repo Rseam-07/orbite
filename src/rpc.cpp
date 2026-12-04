@@ -88,9 +88,10 @@ void RpcProcess::reply(const QJsonValue &id, const QJsonObject &result)
         close(error);
 }
 
-void RpcProcess::reject(const QJsonValue &id)
+void RpcProcess::reject(const QJsonValue &id, int code)
 {
-    const auto error = writeMessage({{"id", id}, {"error", QJsonObject{{"code", -32601}, {"message", "Method not supported by Orbite"}}}});
+    const auto message = code == -32602 ? "Invalid params" : "Method not supported by Orbite";
+    const auto error = writeMessage({{"id", id}, {"error", QJsonObject{{"code", code}, {"message", message}}}});
     if (!error.isEmpty())
         close(error);
 }

@@ -19,7 +19,6 @@
 namespace orbite {
 namespace {
 
-constexpr qint64 maxBytes = 64 * 1024 * 1024;
 constexpr int maxEntries = 1000;
 constexpr auto privateDirectory = QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner;
 constexpr auto privateFile = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
@@ -30,6 +29,23 @@ bool excluded(const QString &name)
         R"(^(?:\.git|\.hg|\.svn|\.orbit-attachments|node_modules|\.DS_Store|\.ssh|\.aws|\.npmrc|\.netrc|\.env(?:\..*)?)$|\.(?:pem|p12|pfx|key)$)",
         QRegularExpression::CaseInsensitiveOption);
     return pattern.match(name).hasMatch();
+}
+
+QString displayAttachmentPath(const QDir &selectedParent, const QString &path)
+{
+    auto label = QDir::fromNativeSeparators(selectedParent.relativeFilePath(path));
+    // Keep the error on one line and prevent a filename from changing its layout.
+    static const QRegularExpression invisible(R"([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])");
+    label.replace(invisible, " ");
+    if (label.size() <= 180)
+        return label;
+    qsizetype head = 75;
+    qsizetype tail = label.size() - 100;
+    if (label.at(head - 1).isHighSurrogate())
+        --head;
+    if (label.at(tail).isLowSurrogate())
+        ++tail;
+    return label.left(head) + "…" + label.mid(tail);
 }
 
 void privateFolder(const QString &path)
@@ -58,7 +74,8 @@ void openSource(QFile &source, const QString &path)
 
 class Stager {
 public:
-    explicit Stager(const std::atomic_bool *cancelled) : cancelled_(cancelled) {}
+    Stager(const std::atomic_bool *cancelled, const AttachmentProgress &progress)
+        : cancelled_(cancelled), progress_(progress) {}
 
     void checkCancelled() const
     {
@@ -66,7 +83,7 @@ public:
             throw Failure("附件准备已取消。");
     }
 
-    void copy(const QString &sourcePath, const QString &target, int depth = 0)
+    void copy(const QString &sourcePath, const QString &target, const QDir &selectedParent, int depth = 0)
     {
         checkCancelled();
         if (++entries > maxEntries || depth > 32)
@@ -84,7 +101,7 @@ public:
             while (items.hasNext()) {
                 checkCancelled();
                 const auto sourceFile = items.nextFileInfo();
-                copy(sourceFile.filePath(), target + "/" + sourceFile.fileName(), depth + 1);
+                copy(sourceFile.filePath(), target + "/" + sourceFile.fileName(), selectedParent, depth + 1);
             }
             return;
         }
@@ -92,8 +109,11 @@ public:
         QFile input(sourcePath);
         openSource(input, sourcePath);
         const auto length = input.size();
-        if (length < 0 || length > maxBytes - bytes)
-            throw Failure("附件总大小超过 64 MiB。");
+        if (length < 0)
+            throw Failure("无法确定附件大小：" + displayAttachmentPath(selectedParent, sourcePath));
+        if (length > AttachmentByteLimit - bytes)
+            throw Failure(QString("加入「%1」后附件总大小会超过 64 MiB，请移除该文件、缩小它或分开发送。")
+                              .arg(displayAttachmentPath(selectedParent, sourcePath)));
         QFile output(target);
         if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly) || !output.setPermissions(privateFile))
             throw Failure("无法保存附件副本。");
@@ -105,6 +125,8 @@ public:
             if (block.isEmpty() || copied + block.size() > length || output.write(block) != block.size())
                 throw Failure("附件复制失败或源文件正在变化。");
             copied += block.size();
+            if (progress_)
+                progress_(bytes + copied);
         }
         if (copied != length || input.size() != length || !output.flush())
             throw Failure("附件复制失败或源文件正在变化。");
@@ -115,6 +137,7 @@ public:
 
 private:
     const std::atomic_bool *cancelled_;
+    const AttachmentProgress &progress_;
     int entries = 0;
     qint64 bytes = 0;
 };
@@ -131,35 +154,61 @@ Attachment describeAttachment(const QString &path)
     const QString canonical = file.canonicalFilePath();
     if (canonical.isEmpty() || canonical == QDir::rootPath() || canonical == QDir::homePath())
         throw Failure("请选择具体的文件或文件夹。");
-    return {name, canonical, file.isDir(), file.isFile() ? file.size() : 0};
+    const bool directory = file.isDir();
+    const auto size = directory ? qint64(0) : file.size();
+    // This check is only metadata. Folders and combined size still need
+    // the bounded staging pass; keep that check when a source changes.
+    if (size > AttachmentByteLimit)
+        throw Failure(QString("文件「%1」超过 64 MiB，请减小后重试。").arg(name));
+    return {name, canonical, directory, size};
+}
+
+AttachmentBatch::AttachmentBatch(std::shared_ptr<QTemporaryDir> staging)
+    : directory(staging->path()), staging_(std::move(staging))
+{
+}
+
+void AttachmentBatch::retain() const
+{
+    if (staging_)
+        staging_->setAutoRemove(false);
 }
 
 AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
-                                 const std::atomic_bool *cancelled)
+                                 const std::atomic_bool *cancelled, const AttachmentProgress &progress)
 {
-    Stager copier(cancelled);
+    Stager copier(cancelled, progress);
     copier.checkCancelled();
     if (inputs.isEmpty())
         return {};
     if (inputs.size() > 16)
         throw Failure("每次最多添加 16 个附件。");
 
+    // Resolve every top-level source before creating a batch. An already-moved
+    // source cannot leave half of a multi-file draft in the worktree.
+    QList<Attachment> sources;
+    sources.reserve(inputs.size());
+    for (const auto &input : inputs) {
+        copier.checkCancelled();
+        sources.append(describeAttachment(input));
+    }
+    copier.checkCancelled();
     const QString base = root + "/.orbit-attachments";
     if (!QFileInfo::exists(base))
         privateFolder(base);
     if (canonicalDirectory(base) != base || QFileInfo(base).isSymLink())
         throw Failure("项目的附件目录必须是普通目录。");
 
-    QTemporaryDir staging(base + "/turn-XXXXXX");
-    if (!staging.isValid())
+    auto staging = std::make_shared<QTemporaryDir>(base + "/turn-XXXXXX");
+    if (!staging->isValid())
         throw Failure("无法暂存附件。");
-    AttachmentBatch batch{staging.path(), {}, 0};
-    for (const auto &input : inputs) {
-        auto file = describeAttachment(input);
-        const auto parent = staging.filePath(QString::number(batch.files.size() + 1));
+    AttachmentBatch batch(staging);
+    for (auto file : std::as_const(sources)) {
+        copier.checkCancelled();
+        const auto parent = staging->filePath(QString::number(batch.files.size() + 1));
         privateFolder(parent);
         const auto destination = parent + "/" + file.name;
-        copier.copy(file.path, destination);
+        copier.copy(file.path, destination, QFileInfo(file.path).absoluteDir());
         if (!QFileInfo::exists(destination))
             throw Failure("附件在复制前发生变化。");
         file.path = destination;
@@ -168,12 +217,13 @@ AttachmentBatch stageAttachments(const QString &root, const QStringList &inputs,
     }
     copier.checkCancelled();
     batch.skipped = copier.skipped;
-    staging.setAutoRemove(false);
     return batch;
 }
 
-QJsonArray promptContent(QString text, const QString &root, const AttachmentBatch &batch, bool allowImages)
+QJsonArray promptContent(QString text, const QString &root, const AttachmentBatch &batch,
+                         bool allowImages, PromptImageDelivery *delivery)
 {
+    PromptImageDelivery images;
     QJsonArray blocks;
     qint64 imageBudget = 8 * 1024 * 1024;
     if (!batch.files.isEmpty())
@@ -196,13 +246,18 @@ QJsonArray promptContent(QString text, const QString &root, const AttachmentBatc
                 throw Failure("暂存的图片发生变化。");
             blocks.append(QJsonObject{{"type", "image"}, {"mimeType", mime}, {"data", QString::fromLatin1(bytes.toBase64())}});
             imageBudget -= bytes.size();
+            ++images.embedded;
         } else {
+            if (!mime.isEmpty())
+                ++images.linked;
             blocks.append(QJsonObject{{"type", "resource_link"}, {"name", file.name},
                                        {"uri", QUrl::fromLocalFile(file.path).toString(QUrl::FullyEncoded)},
                                        {"size", file.size}});
         }
     }
     blocks.prepend(QJsonObject{{"type", "text"}, {"text", text}});
+    if (delivery)
+        *delivery = images;
     return blocks;
 }
 

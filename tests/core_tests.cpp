@@ -1,13 +1,16 @@
 #include "acp.h"
 #include "attachments.h"
 #include "computer_use.h"
+#include "elicitation.h"
 #include "workspace.h"
 
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 
 using namespace orbite;
 
@@ -48,6 +51,164 @@ class CoreTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void acpQuestionsAreOffWithoutAReviewUi()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        AcpClient client(fixture(), tmp.path());
+        QSignalSpy changed(&client, &AcpClient::questionChanged);
+        QSignalSpy delta(&client, &AcpClient::delta);
+        QSignalSpy done(&client, &AcpClient::turnEnded);
+        client.open({}, false);
+        QTRY_VERIFY_WITH_TIMEOUT(client.ready(), 3000);
+        client.prompt(textPrompt("fixture question:disabled"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 3000);
+        QCOMPARE(delta.size(), 1);
+        QCOMPARE(delta.at(0).at(0).toString(), "form unsupported");
+        QCOMPARE(changed.size(), 0);
+        QVERIFY(!client.question());
+    }
+
+    void acpQuestionAnswersAreExplicitAndBoundToThePendingTurn()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        using Decision = AcpClient::QuestionDecision;
+        AcpClient client(fixture(), tmp.path(), nullptr, AcpClient::QuestionSupport::Form);
+        QSignalSpy changed(&client, &AcpClient::questionChanged);
+        QSignalSpy delta(&client, &AcpClient::delta);
+        QSignalSpy done(&client, &AcpClient::turnEnded);
+        client.open({}, false);
+        QTRY_VERIFY_WITH_TIMEOUT(client.ready(), 3000);
+        client.prompt(textPrompt("fixture question:accept"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto first = client.question()->serial;
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(client.question()->form.message, "Choose a fixture count");
+        QVERIFY(!client.answerQuestion(first, Decision::Accept, {{"count", 5}}));
+        QVERIFY(!client.answerQuestion(first, Decision::Decline, {{"count", 2}}));
+        QTRY_COMPARE_WITH_TIMEOUT(delta.size(), 1, 3000);
+        QCOMPARE(delta.at(0).at(0).toString(), "other forms rejected");
+        QVERIFY(client.answerQuestion(first, Decision::Accept, {{"count", 2}}));
+        QVERIFY(!client.question());
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 3000);
+        QCOMPARE(delta.at(1).at(0).toString(), "accepted:2");
+
+        client.prompt(textPrompt("fixture question:decline"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto second = client.question()->serial;
+        QVERIFY(second > first);
+        QVERIFY(!client.answerQuestion(first, Decision::Accept, {{"count", 1}}));
+        QVERIFY(client.answerQuestion(second, Decision::Decline));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 3000);
+        QCOMPARE(delta.at(2).at(0).toString(), "decline");
+
+        client.prompt(textPrompt("fixture question:stop"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto stopped = client.question()->serial;
+        client.cancel();
+        QVERIFY(!client.question());
+        QVERIFY(!client.answerQuestion(stopped, Decision::Accept, {{"count", 1}}));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 3, 3000);
+        QCOMPARE(done.at(2).at(0).toString(), "cancelled");
+        QCOMPARE(delta.at(3).at(0).toString(), "cancel");
+
+        client.prompt(textPrompt("fixture question:finish"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 4, 3000);
+        QVERIFY(!client.question());
+        QCOMPARE(changed.size(), 8);
+
+        client.prompt(textPrompt("fixture question:decline"));
+        QTRY_VERIFY_WITH_TIMEOUT(client.question().has_value(), 3000);
+        const auto disconnected = client.question()->serial;
+        client.close();
+        QVERIFY(!client.question());
+        QVERIFY(!client.answerQuestion(disconnected, Decision::Accept, {{"count", 1}}));
+        QCOMPARE(changed.size(), 10);
+    }
+
+    void acpSessionElicitationValidatesChoicesAndNonSensitiveInput()
+    {
+        const auto params = QJsonDocument::fromJson(R"({
+            "sessionId":"remote-test", "mode":"form", "message":"How should the project be organized?",
+            "requestedSchema":{"type":"object","additionalProperties":false,
+                "properties":{
+                    "layout":{"type":"string","title":"Project layout","oneOf":[
+                        {"const":"flat","title":"Flat"}, {"const":"modules","title":"Modules"}],"default":"modules"},
+                    "notes":{"type":"string","minLength":1,"maxLength":1},
+                    "count":{"type":"integer","minimum":1,"maximum":3},
+                    "ratio":{"type":"number","minimum":0.01,"maximum":0.9},
+                    "docs":{"type":"boolean"}
+                }, "required":["layout","notes","count"]}
+        })").object();
+        QVERIFY(!parseElicitationForm(params, "another-session").has_value());
+        QVERIFY(!parseElicitationForm(params, {}).has_value());
+        const auto form = parseElicitationForm(params, "remote-test");
+        QVERIFY(form.has_value());
+        QCOMPARE(form->fields.size(), 5);
+        const auto layout = std::find_if(form->fields.cbegin(), form->fields.cend(), [](const auto &f) {
+            return f.key == "layout";
+        });
+        QVERIFY(layout != form->fields.cend());
+        QCOMPARE(layout->choices.at(1).title, QString("Modules"));
+        QCOMPARE(layout->defaultValue.toString(), QString("modules"));
+        const QJsonObject valid{{"layout", "flat"}, {"notes", QString::fromUtf8("😀")}, {"count", 2}};
+        QVERIFY(form->accepts(valid));
+        auto answers = valid;
+        answers.insert("docs", false);
+        answers.insert("ratio", 0.2);
+        QVERIFY(form->accepts(answers));
+        answers.insert("ratio", 1.2);
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("unexpected", "value");
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("count", 2.5);
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.remove("layout"); // A default does not implicitly answer a required field.
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("notes", QStringLiteral("two"));
+        QVERIFY(!form->accepts(answers));
+        answers = valid;
+        answers.insert("notes", QJsonValue(QJsonValue::Null));
+        QVERIFY(!form->accepts(answers));
+
+        auto changed = params;
+        changed.insert("mode", "url");
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+        changed = params;
+        changed.insert("requestId", 7);
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+        changed = params;
+        changed.insert("message", "Enter your API key in the notes field");
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+        changed = params;
+        const auto originalSchema = params.value("requestedSchema").toObject();
+        auto schema = originalSchema;
+        schema.insert("required", QJsonArray{"not_a_field"});
+        changed.insert("requestedSchema", schema);
+        QVERIFY(!parseElicitationForm(changed, "remote-test"));
+
+        const auto rejectField = [&](const QJsonObject &field) {
+            auto schema = originalSchema;
+            auto fields = schema.value("properties").toObject();
+            fields.insert("notes", field);
+            schema.insert("properties", fields);
+            auto request = params;
+            request.insert("requestedSchema", schema);
+            return !parseElicitationForm(request, "remote-test");
+        };
+        QVERIFY(rejectField({{"type", "object"}}));
+        QVERIFY(rejectField({{"type", "string"}, {"title", "Password"}}));
+        QVERIFY(rejectField({{"type", "string"}, {"enum", QJsonArray{"same", "same"}}}));
+        QVERIFY(rejectField({{"type", "string"}, {"enum", QJsonArray{"yes"}}, {"default", "no"}}));
+        QVERIFY(rejectField({{"type", "string"}, {"minLength", 2}, {"maxLength", 1}}));
+        QVERIFY(rejectField({{"type", "integer"}, {"minimum", 1.2}, {"maximum", 1.7}}));
+    }
+
     void profileMigrationAndDurability()
     {
         QTemporaryDir directory;
@@ -136,6 +297,40 @@ private slots:
         QVERIFY(git(root, {"diff", "--", "unrelated.txt"}).contains("user draft"));
     }
 
+    void gitAttachmentCueChecksTheActualBatchAndWorktree()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto project = root + "/repo";
+        const auto linked = root + "/linked";
+        const QString batch = ".orbit-attachments/turn-TestQA";
+        const QString file = batch + "/nested/probe.txt";
+        QVERIFY(QDir().mkpath(project + "/" + batch + "/nested"));
+        createFile(project + "/" + file, "synthetic");
+        QVERIFY(!gitListsAttachmentCopies(project, project + "/" + batch));
+
+        git(project, {"init", "-q"});
+        git(project, {"-c", "user.name=Orbite", "-c", "user.email=orbite@example.test",
+                      "commit", "--allow-empty", "-qm", "base"});
+        createFile(root + "/empty-ignore", {});
+        git(project, {"config", "--local", "core.excludesFile", root + "/empty-ignore"});
+        QVERIFY(gitListsAttachmentCopies(project, project + "/" + batch));
+        QVERIFY(!gitListsAttachmentCopies(project, root + "/" + batch));
+        QVERIFY(git(project, {"diff", "--cached", "--name-only"}).isEmpty());
+
+        createFile(project + "/.git/info/exclude", "/.orbit-attachments/\n");
+        QVERIFY(!gitListsAttachmentCopies(project, project + "/" + batch));
+        git(project, {"worktree", "add", "-q", "--detach", linked, "HEAD"});
+        QVERIFY(QDir().mkpath(linked + "/" + batch + "/nested"));
+        createFile(linked + "/" + file, "synthetic");
+        QVERIFY(!gitListsAttachmentCopies(linked, linked + "/" + batch));
+        QVERIFY(git(linked, {"diff", "--cached", "--name-only"}).isEmpty());
+        git(linked, {"add", "-f", "--", file});
+        QVERIFY(gitListsAttachmentCopies(linked, linked + "/" + batch));
+        QVERIFY(!gitListsAttachmentCopies(project, project + "/" + batch));
+    }
+
     void attachmentsProtectTheSource()
     {
         QTemporaryDir directory;
@@ -157,6 +352,132 @@ private slots:
         QVERIFY(QFileInfo::exists(root + "/incoming/.env"));
         QVERIFY(promptContent("检查资料", root, batch, true).first().toObject().value("text").toString()
                 .contains(".orbit-attachments/turn-"));
+    }
+
+    void imageDeliveryMatchesWireWhenBudgetRunsOut()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const auto first = root + "/first.png";
+        const auto second = root + "/second.jpg";
+        const auto notes = root + "/notes.txt";
+        // The packer budgets actual bytes, independently of image decoding.
+        createFile(first, QByteArray(5 * 1024 * 1024, 'p'));
+        createFile(second, QByteArray(4 * 1024 * 1024, 'j'));
+        createFile(notes, "fixture");
+        const auto batch = stageAttachments(root, {first, second, notes});
+        PromptImageDelivery delivery;
+        const auto blocks = promptContent("image budget", root, batch, true, &delivery);
+        QCOMPARE(blocks.size(), 4);
+        QCOMPARE(blocks.at(1).toObject().value("type").toString(), "image");
+        QCOMPARE(blocks.at(2).toObject().value("type").toString(), "resource_link");
+        QCOMPARE(blocks.at(3).toObject().value("type").toString(), "resource_link");
+        QCOMPARE(delivery.embedded, 1);
+        QCOMPARE(delivery.linked, 1);
+        const auto onlyLinks = promptContent("image budget", root, batch, false, &delivery);
+        QCOMPARE(onlyLinks.at(1).toObject().value("type").toString(), "resource_link");
+        QCOMPARE(delivery.embedded, 0);
+        QCOMPARE(delivery.linked, 2);
+    }
+
+    void folderBudgetErrorNamesTheRelativeFileAndDiscardsOnlyTheNewBatch()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto root = QDir(tmp.path()).canonicalPath();
+        const auto first = root + "/notes.txt";
+        const auto folder = root + "/资料";
+        const auto oversized = folder + "/图片/原稿.bin";
+        createFile(first, "draft notes");
+        QVERIFY(QDir().mkpath(folder + "/图片"));
+        QFile file(oversized);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.resize(AttachmentByteLimit + 1));
+        file.close();
+
+        const auto history = stageAttachments(root, {first});
+        history.retain();
+        QString error;
+        try {
+            stageAttachments(root, {first, folder});
+        } catch (const Failure &failure) {
+            error = failure.text;
+        }
+        QVERIFY(error.contains("「资料/图片/原稿.bin」"));
+        QVERIFY(error.contains("64 MiB"));
+        QVERIFY(!error.contains(root));
+        const QDir batches(root + "/.orbit-attachments");
+        QCOMPARE(batches.entryList({"turn-*"}, QDir::Dirs), QStringList{QFileInfo(history.directory).fileName()});
+        QVERIFY(QFileInfo::exists(history.files.constFirst().path));
+        QCOMPARE(QFileInfo(oversized).size(), AttachmentByteLimit + 1);
+    }
+
+    void abandonedAttachmentBatchesCleanUpWithoutTouchingHistory()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = QDir(directory.path()).canonicalPath();
+        const auto original = root + "/source.txt";
+        const QByteArray content(512 * 1024, 'o');
+        createFile(original, content);
+        const auto entries = [&] {
+            return QDir(root + "/.orbit-attachments").entryList({"turn-*"}, QDir::Dirs);
+        };
+
+        QString sentPath;
+        {
+            const auto sent = stageAttachments(root, {original});
+            sentPath = sent.directory;
+            sent.retain();
+        }
+        const QStringList sentDirs{QFileInfo(sentPath).fileName()};
+        QCOMPARE(entries(), sentDirs);
+
+        std::atomic_bool cancelled{false};
+        qint64 copied = 0;
+        int batchesDuringCopy = 0;
+        QString failure;
+        try {
+            const auto unused = stageAttachments(root, {original}, &cancelled, [&](qint64 bytes) {
+                copied = bytes;
+                batchesDuringCopy = entries().size();
+                cancelled.store(true, std::memory_order_relaxed);
+            });
+        } catch (const Failure &error) {
+            failure = error.text;
+        }
+        QCOMPARE(failure, QString("附件准备已取消。"));
+        QVERIFY(copied > 0 && copied < content.size());
+        QCOMPARE(batchesDuringCopy, 2);
+        const auto afterCancel = entries();
+        for (const auto &entry : afterCancel) {
+            if (sentDirs.contains(entry))
+                continue;
+            const QDir residue(root + "/.orbit-attachments/" + entry);
+            const QFileInfo partial(residue.filePath("1/source.txt"));
+            qWarning() << "Cancelled batch still present:" << entry
+                       << residue.entryList(QDir::AllEntries | QDir::NoDotAndDotDot)
+                       << "partial file exists" << partial.exists() << "size" << partial.size();
+        }
+        QCOMPARE(afterCancel, sentDirs);
+
+        AttachmentBatch survivingResult;
+        {
+            const auto prepared = stageAttachments(root, {original});
+            survivingResult = prepared;
+            QCOMPARE(entries().size(), 2);
+        }
+        // A discarded async result might be the last owner; it was never committed.
+        QVERIFY(QFileInfo::exists(survivingResult.files.first().path));
+        survivingResult = {};
+        QCOMPARE(entries(), sentDirs);
+
+        QFile input(original);
+        QFile sent(sentPath + "/1/source.txt");
+        QVERIFY(input.open(QIODevice::ReadOnly) && sent.open(QIODevice::ReadOnly));
+        QCOMPARE(input.readAll(), content);
+        QCOMPARE(sent.readAll(), content);
     }
 
     void rpcRejectsBadFramesAndExpiresRequests()
@@ -198,7 +519,9 @@ private slots:
         QCOMPARE(messages.size(), 2);
         QCOMPARE(messages.first().text, "旧问题");
         QCOMPARE(client.options().first().choices.size(), 2);
+        QCOMPARE(client.commands().size(), 1);
         QCOMPARE(client.commands().first().first, "plan");
+        QCOMPARE(client.commands().first().second, "Make a plan");
         client.configure("model", "reasoning");
         QTRY_COMPARE_WITH_TIMEOUT(client.options().first().value, "reasoning", 2000);
     }
@@ -240,6 +563,40 @@ private slots:
         QCOMPARE(children.files.size(), 1);
         QCOMPARE(children.files.first().path, "staged.txt");
         QVERIFY(readPatch(sub, children.files.first()).contains("+nested change"));
+    }
+
+    void historyReplayPreservesTextAndReportsOmissions()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        for (const QString remote : {"ordinary-history", "mixed-history", "image-only", "long-history"}) {
+            AcpClient client(fixture(), tmp.path());
+            QList<Message> replay;
+            connect(&client, &AcpClient::connected, &client, [&](const auto &, const auto &history) { replay = history; });
+            client.open(remote, true);
+            QTRY_VERIFY_WITH_TIMEOUT(client.ready(), 10000);
+            if (remote == "ordinary-history") {
+                QCOMPARE(replay.size(), 2);
+                QCOMPARE(replay.last().text, "旧回复");
+            } else if (remote == "long-history") {
+                QCOMPARE(replay.size(), 2);
+                QCOMPARE(replay.first().role, "assistant");
+                QCOMPARE(replay.first().text.size(), 8 * 1024 * 1024 - 1);
+                QVERIFY(replay.first().text.endsWith(QLatin1Char('a')));
+                QCOMPARE(replay.last().role, "system");
+                QVERIFY(replay.last().text.contains("只导入了开头"));
+            } else {
+                QCOMPARE(replay.size(), remote == "image-only" ? 1 : 3);
+                if (remote == "mixed-history") {
+                    QCOMPARE(replay.first().role, "user");
+                    QCOMPARE(replay.at(1).role, "assistant");
+                    QCOMPARE(replay.at(1).text, "前半段后半段");
+                }
+                QCOMPARE(replay.last().role, "system");
+                QVERIFY(replay.last().text.contains("非文本内容未导入"));
+                QVERIFY(!replay.last().text.contains("fixture-opaque-payload"));
+            }
+        }
     }
 
     void historyPagination()
@@ -339,13 +696,52 @@ private slots:
                           << "tools;" << report.issues.join(" ");
         QVERIFY(!report.version.isEmpty());
         QVERIFY(!report.protocol.isEmpty());
+        QVERIFY(report.toolListComplete);
         QVERIFY(report.missingTools.isEmpty());
+    }
+
+    void driverDoesNotStartMcpWhenDaemonCannotBeConfirmed()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto marker = temp.filePath("probe-started");
+        const auto restore = qScopeGuard([] {
+            qunsetenv("ORBITE_TEST_DRIVER_STATUS");
+            qunsetenv("ORBITE_TEST_DRIVER_PROBE_MARKER");
+        });
+        QVERIFY(qputenv("ORBITE_TEST_DRIVER_PROBE_MARKER", QFile::encodeName(marker)));
+        for (const auto &status : {QByteArray("stopped"), QByteArray("unknown"), QByteArray("no-socket"),
+                                   QByteArray("pinned-rejected")}) {
+            QVERIFY(qputenv("ORBITE_TEST_DRIVER_STATUS", status));
+            const auto report = inspectDriver(fixture());
+            QCOMPARE(report.daemon, status == "stopped" ? DriverDaemon::Stopped : DriverDaemon::Unconfirmed);
+            QVERIFY(report.protocol.isEmpty() && report.permissions.isEmpty() && !report.issues.isEmpty());
+            QVERIFY(!report.readOnlyPermissionCheck);
+            QVERIFY(!QFileInfo::exists(marker));
+        }
+    }
+
+    void driverDoesNotTrustAnIncompleteToolList()
+    {
+        const auto restore = qScopeGuard([] { qunsetenv("ORBITE_TEST_DRIVER_TOOL_LIST"); });
+        for (const auto &mode : {QByteArray("incomplete"), QByteArray("invalid-cursor")}) {
+            QVERIFY(qputenv("ORBITE_TEST_DRIVER_TOOL_LIST", mode));
+            const auto report = inspectDriver(fixture());
+            QCOMPARE(report.daemon, DriverDaemon::Reachable);
+            QVERIFY(!report.protocol.isEmpty());
+            QVERIFY(!report.toolListComplete);
+            QVERIFY(!report.readOnlyPermissionCheck);
+            QCOMPARE(report.toolCount, 0);
+            QVERIFY(report.issues.join(" ").contains("工具列表"));
+        }
     }
 
     void driverChecksToolPagination()
     {
         const auto report = inspectDriver(fixture());
         QCOMPARE(report.version, "0.62.1");
+        QCOMPARE(report.daemon, DriverDaemon::Reachable);
+        QVERIFY(report.toolListComplete);
         QCOMPARE(report.toolCount, 5);
         QVERIFY(report.missingTools.isEmpty());
         QVERIFY(report.readOnlyPermissionCheck);

@@ -5,18 +5,24 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <utility>
 
 namespace orbite {
 
-AcpClient::AcpClient(const QString &program, const QString &cwd, QObject *parent)
-    : QObject(parent), program_(program), cwd_(cwd)
+AcpClient::AcpClient(const QString &program, const QString &cwd, QObject *parent, QuestionSupport questions)
+    : QObject(parent), program_(program), cwd_(cwd), questionSupport_(questions)
 {
     stopTimer_.setSingleShot(true);
     connect(&stopTimer_, &QTimer::timeout, this, [this] {
         close("引擎未确认停止，连接已断开。请检查工作区的实际改动。");
     });
     connect(&rpc_, &RpcProcess::started, this, [this] {
-        rpc_.request("initialize", {{"protocolVersion", 1}, {"clientCapabilities", QJsonObject{}},
+        QJsonObject clientCapabilities;
+        // Keep disabled until a UI can identify the requester and review, decline,
+        // or cancel answers. URL elicitation is intentionally not offered.
+        if (questionSupport_ == QuestionSupport::Form && !historyOnly_)
+            clientCapabilities.insert("elicitation", QJsonObject{{"form", QJsonObject{}}});
+        rpc_.request("initialize", {{"protocolVersion", 1}, {"clientCapabilities", clientCapabilities},
                      {"clientInfo", QJsonObject{{"name", "orbite"}, {"title", "Orbite"}, {"version", ORBITE_VERSION}}}},
                      [this](const auto &data, const auto &error) { initialized(data, error); });
     });
@@ -26,11 +32,16 @@ AcpClient::AcpClient(const QString &program, const QString &cwd, QObject *parent
         ready_ = active_ = steering_ = opening_ = false;
         permissions_.clear();
         permissionIds_.clear();
+        if (question_) {
+            question_.reset();
+            questionId_ = {};
+            emit questionChanged();
+        }
         emit disconnected(error);
     });
 }
 
-void AcpClient::open(const QString &remote, bool replay, const QString &driver)
+void AcpClient::open(const QString &remote, bool replay, const DriverTarget &driver)
 {
     requested_ = remote;
     wantsReplay_ = replay;
@@ -118,14 +129,17 @@ void AcpClient::requestSession(bool useResume)
         return;
     }
     QJsonArray mcp;
-    if (!driver_.isEmpty())
-        mcp.append(QJsonObject{{"name", "cua-driver"}, {"command", driver_}, {"args", QJsonArray{"mcp"}}, {"env", QJsonArray{}}});
+    if (driver_.valid()) {
+        mcp.append(QJsonObject{{"name", "cua-driver"}, {"command", driver_.program},
+                               {"args", QJsonArray::fromStringList(driver_.mcpArguments())}, {"env", QJsonArray{}}});
+    }
     QJsonObject params{{"cwd", cwd_}, {"mcpServers", mcp}};
     if (existing)
         params.insert("sessionId", requested_);
     opening_ = true;
     replay_.clear();
     replayLength_ = 0;
+    replayOmittedBlocks_ = replayTruncated_ = false;
     earlyUpdates_.clear();
     const auto method = resume ? "session/resume" : existing ? "session/load" : "session/new";
     rpc_.request(method, params, [this, resume, canLoad](const auto &data, const RpcError &error) {
@@ -149,6 +163,14 @@ void AcpClient::requestSession(bool useResume)
         for (const auto &[sender, change] : std::as_const(earlyUpdates_))
             update(sender, change);
         earlyUpdates_.clear();
+        if (replayOmittedBlocks_ || replayTruncated_) {
+            QStringList notices;
+            if (replayOmittedBlocks_)
+                notices << "图片等非文本内容未导入。";
+            if (replayTruncated_)
+                notices << "历史过长，只导入了开头的文本。";
+            replay_.append({QString("system"), notices.join(QString(" ")), {}, {}});
+        }
         emit connected(remote_, std::exchange(replay_, {}));
     }, existing ? 60000 : 25000);
 }
@@ -212,7 +234,9 @@ void AcpClient::prompt(const QJsonArray &content)
         promptFinished_ = true;
         promptError_ = error.text;
         stopReason_ = stopping_ ? "cancelled" : data.toObject().value("stopReason").toString("unknown");
-        completeTurnIfReady();
+        resolveQuestion(QuestionDecision::Cancel);
+        if (active_)
+            completeTurnIfReady();
     }, 0);
 }
 
@@ -226,7 +250,7 @@ void AcpClient::steer(const QString &text)
         if (error.disconnected)
             return;
         steering_ = false;
-        emit steeringEnded(text, stopping_ ? "本轮已停止，补充内容保留为草稿。" : error.text);
+        emit steeringEnded(text, stopping_ ? "本轮已停止，补充未确认。" : error.text);
         completeTurnIfReady();
     }, 0);
 }
@@ -247,6 +271,9 @@ void AcpClient::cancel()
     if (!active_ || stopping_)
         return;
     stopping_ = true;
+    resolveQuestion(QuestionDecision::Cancel);
+    if (!active_)
+        return;
     for (const auto &key : permissions_.keys())
         resolvePermission(key, false, true);
     stopTimer_.start(8000);
@@ -308,13 +335,79 @@ void AcpClient::incoming(const QJsonObject &object)
     const auto method = object.value("method").toString();
     const auto params = object.value("params").toObject();
     if (object.contains("id")) {
-        if (method == "session/request_permission")
-            permissionRequest(object.value("id"), params);
-        else
-            rpc_.reject(object.value("id"));
+        const auto id = object.value("id");
+        // The agent's request IDs are scoped to this connection. A duplicate
+        // that collides with a pending question would make any reply ambiguous.
+        if (question_ && id == questionId_) {
+            close("引擎重复使用了待处理问题的请求 ID，连接已断开。");
+        } else if (method == "session/request_permission") {
+            permissionRequest(id, params);
+        } else if (method == "elicitation/create") {
+            questionRequest(id, params);
+        } else {
+            rpc_.reject(id);
+        }
     } else if (method == "session/update") {
         update(params.value("sessionId").toString(), params.value("update").toObject());
     }
+}
+
+void AcpClient::questionRequest(const QJsonValue &id, const QJsonObject &params)
+{
+    if ((!id.isString() && !id.isDouble()) || (id.isString() && id.toString().size() > 256)) {
+        close("引擎返回了无效的问题请求 ID，连接已断开。");
+        return;
+    }
+    const auto key = QString::fromUtf8(QJsonDocument(QJsonArray{id}).toJson(QJsonDocument::Compact));
+    if (permissionIds_.contains(key)) {
+        close("引擎重复使用了待审批操作的请求 ID，连接已断开。");
+        return;
+    }
+    if (questionSupport_ != QuestionSupport::Form || !ready_ || !active_ ||
+        stopping_ || promptFinished_ || question_) {
+        rpc_.reject(id, -32602);
+        return;
+    }
+    auto form = parseElicitationForm(params, remote_);
+    if (!form) {
+        rpc_.reject(id, -32602);
+        return;
+    }
+    questionId_ = id;
+    question_.emplace(Question{++questionSequence_, std::move(*form)});
+    emit questionChanged();
+}
+
+bool AcpClient::answerQuestion(quint64 serial, QuestionDecision decision, const QJsonObject &answers)
+{
+    if (!question_ || question_->serial != serial || !active_ || stopping_ || promptFinished_)
+        return false;
+    if (decision == QuestionDecision::Accept ? !question_->form.accepts(answers) : !answers.isEmpty())
+        return false;
+    resolveQuestion(decision, answers);
+    return true;
+}
+
+void AcpClient::resolveQuestion(QuestionDecision decision, const QJsonObject &answers)
+{
+    if (!question_)
+        return;
+    const auto id = std::exchange(questionId_, {});
+    question_.reset();
+    QJsonObject result;
+    switch (decision) {
+    case QuestionDecision::Accept:
+        result = {{"action", "accept"}, {"content", answers}};
+        break;
+    case QuestionDecision::Decline:
+        result = {{"action", "decline"}};
+        break;
+    case QuestionDecision::Cancel:
+        result = {{"action", "cancel"}};
+        break;
+    }
+    rpc_.reply(id, result);
+    emit questionChanged();
 }
 
 void AcpClient::permissionRequest(const QJsonValue &id, const QJsonObject &params)
@@ -367,14 +460,32 @@ void AcpClient::update(const QString &sender, const QJsonObject &change)
     if (opening_ && wantsReplay_ && !requested_.isEmpty() && sender == requested_ &&
         (kind == "agent_message_chunk" || kind == "user_message_chunk")) {
         const auto block = change.value("content").toObject();
+        const auto type = block.value("type").toString();
+        if (type != "text") {
+            replayOmittedBlocks_ |= !type.isEmpty();
+            return;
+        }
+        if (replayTruncated_)
+            return;
         const auto text = block.value("text").toString();
-        if (block.value("type").toString() != "text" || text.isEmpty() || replayLength_ + text.size() > 8 * 1024 * 1024)
+        if (text.isEmpty())
+            return;
+        // Keep a contiguous prefix of the text, without dropping a crossing
+        // chunk and then accepting a later one into the remaining space.
+        constexpr qsizetype replayLimit = 8 * 1024 * 1024;
+        auto keep = qMin(text.size(), replayLimit - replayLength_);
+        if (keep < text.size()) {
+            replayTruncated_ = true;
+            if (keep > 0 && text.at(keep - 1).isHighSurrogate() && text.at(keep).isLowSurrogate())
+                --keep;
+        }
+        if (!keep)
             return;
         const auto role = kind == "agent_message_chunk" ? QString("assistant") : QString("user");
         if (replay_.isEmpty() || replay_.last().role != role)
             replay_.append({role, {}, {}, {}});
-        replay_.last().text += text;
-        replayLength_ += text.size();
+        replay_.last().text += QStringView(text).left(keep);
+        replayLength_ += keep;
         return;
     }
     if (sender != remote_ || !ready_)
@@ -385,12 +496,18 @@ void AcpClient::update(const QString &sender, const QJsonObject &change)
     }
     if (commands) {
         static const QRegularExpression commandName("^[A-Za-z0-9_-]{1,60}$");
+        const auto announced = change.value("availableCommands");
+        if (!announced.isArray())
+            return;
         commands_.clear();
-        for (const auto &entry : change.value("availableCommands").toArray()) {
+        QSet<QString> seen;
+        for (const auto &entry : announced.toArray()) {
             const auto cmd = entry.toObject();
             const auto name = cmd.value("name").toString();
-            if (commandName.match(name).hasMatch())
-                commands_.append({name, cmd.value("description").toString().left(160)});
+            if (!commandName.match(name).hasMatch() || seen.contains(name))
+                continue;
+            seen.insert(name);
+            commands_.append({name, cmd.value("description").toString().left(160)});
             if (commands_.size() == 100)
                 break;
         }

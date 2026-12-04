@@ -24,6 +24,7 @@ CommandResult runCommand(const QString &program, const QStringList &arguments, c
                          bool cleanGitEnvironment = false, const QString &gitIndex = {});
 QString findTool(const QString &name, const QString &preferred = {});
 QString canonicalDirectory(const QString &path);
+QString buildIdentity();
 QString newId();
 bool validId(const QString &id);
 QString jsonText(const QJsonValue &value);

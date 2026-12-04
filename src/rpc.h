@@ -28,7 +28,7 @@ public:
     void request(const QString &method, const QJsonObject &params, Reply reply, int timeoutMs = 25000);
     void notify(const QString &method, const QJsonObject &params);
     void reply(const QJsonValue &id, const QJsonObject &result);
-    void reject(const QJsonValue &id);
+    void reject(const QJsonValue &id, int code = -32601);
     void close(const QString &reason);
     bool connected() const { return !closed_ && process_.state() == QProcess::Running; }
 
