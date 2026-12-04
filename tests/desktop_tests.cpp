@@ -3320,6 +3320,7 @@ private slots:
         QVERIFY(context && probe && compose && output && busy && grant && test && docs);
         QVERIFY(probe->isEnabled() && !busy->isVisible());
         QVERIFY(context->text().contains("Alpha diagnostic target"));
+        QVERIFY(context->text().contains("请先点「检测本机」"));
         QVERIFY(!compose->isEnabled());
         action->trigger();
         QCOMPARE(window.findChildren<QDialog *>("computerUseDiagnostics").size(), 1);
@@ -3371,7 +3372,8 @@ private slots:
         probe = fresh->findChild<QPushButton *>("computerUseProbe");
         compose = fresh->findChild<QPushButton *>("computerUseComposeReadOnly");
         output = fresh->findChild<QPlainTextEdit *>("computerUseDiagnosticText");
-        QVERIFY(probe && compose && output);
+        const auto *freshContext = fresh->findChild<QLabel *>("computerUseComposeContext");
+        QVERIFY(probe && compose && output && freshContext);
         probe->click();
         QVERIFY(!controller.driverCheckAllowed());
         // Even an A -> B -> A setting change invalidates an in-flight result.
@@ -3387,12 +3389,14 @@ private slots:
             probe->click();
             QTRY_VERIFY_WITH_TIMEOUT(output->toPlainText().contains("握手成功，未完整读取工具列表"), 6000);
             QVERIFY(!compose->isEnabled());
+            QVERIFY(freshContext->text().contains("请先点「检测本机」"));
             compose->click();
             QVERIFY(controller.thread(idA)->draft.empty());
             QVERIFY(controller.thread(idA)->messages.isEmpty());
         }
         probe->click();
         QTRY_VERIFY_WITH_TIMEOUT(compose->isEnabled(), 6000);
+        QVERIFY(freshContext->text().contains("仅填入草稿，不会发送"));
         controller.setSetting("driver", fixture + "-unused");
         QVERIFY(!compose->isEnabled());
         QVERIFY(output->toPlainText().contains("请重新检测本机"));
@@ -3406,8 +3410,7 @@ private slots:
         QTRY_VERIFY(compose->isEnabled());
         controller.setDriverTesting(true); // Another diagnostic operation holds the shared driver.
         QVERIFY(!compose->isEnabled());
-        const auto *freshContext = fresh->findChild<QLabel *>("computerUseComposeContext");
-        QVERIFY(freshContext && freshContext->text().contains("桌面驱动正忙"));
+        QVERIFY(freshContext->text().contains("桌面驱动正忙"));
         compose->click();
         QVERIFY(controller.thread(idA)->draft.empty());
         controller.setDriverTesting(false);

@@ -4648,9 +4648,12 @@ void Window::showExtension()
             const auto *thread = controller_.thread(targetId);
             const QString name = thread ? thread->title : QString();
             const auto issue = composeIssue();
-            const auto detail = issue.isEmpty() ? QString("仅填入草稿，不会发送。") : issue;
+            const bool compatible = readOnly->property("driverCompatible").toBool();
+            const auto detail = !issue.isEmpty() ? issue :
+                compatible ? QString("仅填入草稿，不会发送。") :
+                             QString("请先点「检测本机」，确认驱动支持只读联调。");
             composeContext->setText(name.isEmpty() ? detail : QString("目标会话：%1\n%2").arg(name, detail));
-            readOnly->setEnabled(issue.isEmpty() && readOnly->property("driverCompatible").toBool());
+            readOnly->setEnabled(issue.isEmpty() && compatible);
         };
         connect(this, &Window::sessionViewChanged, dialog, refreshCompose);
         connect(&controller_, &Controller::driverTestingChanged, dialog, refreshCompose);
