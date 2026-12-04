@@ -4915,6 +4915,57 @@ private slots:
         QVERIFY(controller.thread(id)->draft.empty());
     }
 
+    void composerBoundsInspectionOfRejectedAttachmentSources()
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const auto root = QDir(temp.path()).canonicalPath();
+        const QString first = root + "/accepted.txt";
+        const QString later = root + "/add-separately.txt";
+        for (const auto &name : {first, later}) {
+            QFile file(name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        Profile profile(root + "/profile");
+        Controller controller(profile);
+        controller.setSetting("reduceMotion", "true");
+        Window window(controller);
+        window.show();
+        window.openPath(root);
+        const auto id = window.currentId();
+        QVERIFY(!id.isEmpty());
+        controller.setDraft(id, {"Keep the unsent draft", {}});
+        auto *frame = window.findChild<QWidget *>("composerCard");
+        auto *notice = window.findChild<QLabel *>("attachmentIntakeNoticeText");
+        QVERIFY(frame && notice);
+        const auto dropPaths = [&](const QList<QUrl> &urls) {
+            QMimeData mime;
+            mime.setUrls(urls);
+            const QPoint position(2, 2);
+            QDragEnterEvent enter(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(frame, &enter);
+            QVERIFY(enter.isAccepted());
+            QDropEvent drop(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(frame, &drop);
+            QVERIFY(drop.isAccepted());
+        };
+        QList<QUrl> urls{QUrl::fromLocalFile(first)};
+        for (int i = 0; i < 63; ++i)
+            urls << QUrl::fromLocalFile(root + QString("/missing-%1.txt").arg(i));
+        urls << QUrl::fromLocalFile(later);
+        dropPaths(urls);
+        QCOMPARE(controller.thread(id)->draft.files, QStringList{first});
+        QVERIFY(notice->isVisible() && notice->text().contains("最多检查 64 个新来源"));
+        QVERIFY(notice->text().contains("已添加 1 项"));
+        QVERIFY(notice->text().contains("分批添加"));
+        dropPaths({QUrl::fromLocalFile(later)});
+        QCOMPARE(controller.thread(id)->draft.files, (QStringList{first, later}));
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(controller.thread(id)->draft.text, "Keep the unsent draft");
+        QVERIFY(controller.thread(id)->messages.isEmpty());
+        QVERIFY(QFileInfo::exists(first) && QFileInfo::exists(later));
+    }
+
     void composerAcceptsFileAndFolderDropsAsCopy()
     {
         QTemporaryDir temp;

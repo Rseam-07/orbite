@@ -3527,12 +3527,15 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     if (!thread || !input_->isEnabled())
         return;
     constexpr int maxAttachments = 16;
+    constexpr int maxPathsToInspect = 4 * maxAttachments;
     Draft draft = thread->draft;
     const auto before = draft.files.size();
     const auto existing = draft.files;
     qint64 remainingBytes = remainingAttachmentBytes(existing);
     QSet<QString> alreadyAttached;
     QStringList rejected;
+    int inspectedPaths = 0;
+    bool skippedAtScanLimit = false;
     bool skippedAtLimit = false;
     bool screenshotAtLimit = false;
     for (const auto &path : paths) {
@@ -3547,6 +3550,13 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
             skippedAtLimit = true;
             break;
         }
+        // Missing, blocked or oversized sources do not fill the tray.
+        // Bound synchronous filesystem work even if every path is rejected.
+        if (inspectedPaths >= maxPathsToInspect) {
+            skippedAtScanLimit = true;
+            break;
+        }
+        ++inspectedPaths;
         try {
             const auto file = describeAttachment(path);
             if (existing.contains(file.path)) {
@@ -3608,6 +3618,11 @@ void Window::appendFiles(const QStringList &paths, const QImage &image)
     QStringList warning;
     if (skippedAtLimit)
         warning << feedback.last();
+    const auto scanNotice = QString("本次最多检查 %1 个新来源；请分批添加剩余附件。").arg(maxPathsToInspect);
+    if (skippedAtScanLimit) {
+        warning << scanNotice;
+        feedback << scanNotice;
+    }
     QStringList rejection;
     if (!rejected.isEmpty())
         rejection << rejected.first().simplified();
