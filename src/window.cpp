@@ -1434,9 +1434,11 @@ Window::Window(Controller &controller, std::function<void(const QString &)> copy
         // Popup menus keep Escape for dismissing the menu itself.
         if (!attachmentTrayExpanded_ || QApplication::activePopupWidget())
             return;
-        attachmentTrayToggle_->setFocus(Qt::ShortcutFocusReason);
         attachmentTrayExpanded_ = false;
         syncAttachmentTray();
+        // Hiding the focused chip can change focus. Restore it after the
+        // surviving toggle and the rows have reached their new state.
+        attachmentTrayToggle_->setFocus(Qt::ShortcutFocusReason);
     });
     composerLayout->addWidget(files_);
     attachmentNotice_ = new QWidget(composer_);

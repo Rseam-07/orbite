@@ -7132,7 +7132,7 @@ private slots:
         QVERIFY(!toggle->accessibleDescription().contains("Esc"));
         // Font/style polish can round a few pixels; do not allow a whole row to remain reserved.
         QTRY_VERIFY(qAbs(transcript->height() - collapsedHeight) <= 8);
-        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(toggle));
         QCOMPARE(controller.thread(id)->draft.files, staged);
         QCOMPARE(controller.thread(id)->draft.text, "保留这段未发送的草稿");
         QCOMPARE(controller.thread(id)->messages.size(), 2);
