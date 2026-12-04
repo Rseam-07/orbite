@@ -101,6 +101,25 @@ done
 xprop -root _NET_SUPPORTING_WM_CHECK | grep 'window id #'
 
 profile="$HOME/profile"
+report_startup_failure() {
+    local reason="$1" database=missing named_window=no pid_window=not-checked
+    if [[ -s "$profile/orbite.sqlite3" ]]; then database=nonempty
+    elif [[ -e "$profile/orbite.sqlite3" ]]; then database=empty
+    fi
+    if [[ -n "$ids" ]]; then named_window=yes; fi
+    if [[ "$reason" == readiness-timeout ]]; then
+        # Log only whether this synthetic process owns a visible window,
+        # not window titles, profile contents or broad desktop state.
+        if timeout 1s xdotool search --onlyvisible --pid "$pid" >/dev/null 2>&1; then
+            pid_window=yes
+        else
+            pid_window=not-confirmed
+        fi
+    fi
+    printf 'Orbite X11 startup failed: phase=%s reason=%s last_named_window=%s pid_window=%s profile_db=%s\n' \
+        "$phase" "$reason" "$named_window" "$pid_window" "$database" >&2
+    cat "$HOME/$phase.log" >&2
+}
 verify_schema() {
     test "$(sqlite3 -readonly "$profile/orbite.sqlite3" 'PRAGMA user_version')" = 1
     test "$(sqlite3 -readonly "$profile/orbite.sqlite3" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('projects','threads','settings')")" = 3
@@ -110,8 +129,9 @@ for phase in first-start reopen; do
     "$app" --profile "$profile" > "$HOME/$phase.log" 2>&1 &
     pid=$!
     id=''
+    ids=''
     for ((i=0; i<60; ++i)); do
-        if ! kill -0 "$pid" 2>/dev/null; then cat "$HOME/$phase.log"; exit 1; fi
+        if ! kill -0 "$pid" 2>/dev/null; then report_startup_failure process-exited; exit 1; fi
         ids=$(xdotool search --onlyvisible --pid "$pid" --all --name '^Orbite$' 2>/dev/null || true)
         if [[ -n "$ids" && -s "$profile/orbite.sqlite3" ]]; then
             id="${ids%%$'\n'*}"
@@ -119,7 +139,7 @@ for phase in first-start reopen; do
         fi
         sleep 0.2
     done
-    if [[ -z "$id" ]]; then cat "$HOME/$phase.log"; exit 1; fi
+    if [[ -z "$id" ]]; then report_startup_failure readiness-timeout; exit 1; fi
     verify_schema
     timeout 5s xdotool windowactivate --sync "$id"
     xdotool key alt+F4
