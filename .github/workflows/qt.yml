@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: [v0.8.0-beta.3]
   workflow_dispatch:
 
 permissions:
@@ -46,7 +47,7 @@ jobs:
           python3 -B tests/macos-package-smoke.py dist "${{ matrix.arch }}" --minimum-macos "$minimum_macos"
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbite-0.8.0-beta.2-macOS-${{ matrix.arch }}-CI-test
+          name: Orbite-0.8.0-beta.3-macOS-${{ matrix.arch }}-CI-test
           path: dist/Orbite-*.dmg*
 
   linux:
@@ -84,7 +85,7 @@ jobs:
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure --no-tests=error
       - name: Confirm the candidate reports its prerelease version
-        run: test "$(QT_QPA_PLATFORM=offscreen build/Orbite --version)" = "Orbite 0.8.0-beta.2"
+        run: test "$(QT_QPA_PLATFORM=offscreen build/Orbite --version)" = "Orbite 0.8.0-beta.3"
       - name: Measure the workbench flip on the X11 test desktop
         run: |
           QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_LOGGING_RULES=orbite.motion.debug=true ORBITE_VERIFY_X11_FLIP=1 \
@@ -214,14 +215,14 @@ jobs:
           exec env QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-xcb}" LD_LIBRARY_PATH="$root/lib" "$root/bin/Orbite" "$@"
           SH
           chmod 755 "$stage/Orbite"
-          tar -C "$stage" -czf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz" .
-          tar -C "$extracted" -xzf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz"
+          tar -C "$stage" -czf "$work/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz" .
+          tar -C "$extracted" -xzf "$work/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz"
           (
             cd "$work"
-            sha256sum Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz | tee Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
+            sha256sum Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz | tee Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz.sha256
           )
           echo 'Ubuntu package file inventory:'
-          tar -tzf "$work/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz" | LC_ALL=C sort
+          tar -tzf "$work/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz" | LC_ALL=C sort
           echo 'Linux ABI requirements (version needs only; not an OS support claim):'
           for elf in "$extracted/bin/Orbite" "$extracted"/lib/* "$extracted"/plugins/*/*.so; do
             requirements="$(readelf --version-info --wide "$elf" |
@@ -246,7 +247,7 @@ jobs:
           profile_dir="$(mktemp -d)"
           trap 'rm -rf -- "$profile_dir"' EXIT
           package="$RUNNER_TEMP/orbite-linux-package/extracted/Orbite"
-          expected_build="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          expected_build="Orbite 0.8.0-beta.3 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           env -u QT_ROOT_DIR -u QT_PLUGIN_PATH -u QT_QPA_PLATFORM_PLUGIN_PATH -u LD_LIBRARY_PATH -u QML2_IMPORT_PATH \
             PATH=/usr/bin:/bin xvfb-run -a -e /dev/stderr bash -euo pipefail -s -- "$profile_dir" "$package" "$expected_build" <<'BASH'
           profile_dir="$1"
@@ -317,7 +318,7 @@ jobs:
           trap 'rm -rf -- "$clean"' EXIT
           mkdir -m 755 "$clean/input"
           install -m 644 "$work/"*.tar.gz "$work/"*.tar.gz.sha256 tests/ubuntu-runtime-smoke.sh "$clean/input/"
-          expected="Orbite 0.8.0-beta.2 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          expected="Orbite 0.8.0-beta.3 | Linux x86_64 | source $(git rev-parse HEAD) | GitHub Actions ${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           for target in runtime desktop xwayland; do
             probe=loader
             mounts=()
@@ -362,13 +363,13 @@ jobs:
       - name: Retain the tested Ubuntu archive and corresponding sources
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Orbite-0.8.0-beta.2-Ubuntu-24.04-x64-CI-test
+          name: Orbite-0.8.0-beta.3-Ubuntu-24.04-x64-CI-test
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz
-            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
+            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz
+            ${{ runner.temp }}/orbite-linux-package/Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz.sha256
             ${{ runner.temp }}/orbite-linux-package/qtbase-everywhere-src-6.8.3.tar.xz
             ${{ runner.temp }}/orbite-linux-package/icu4c-73_2-src.tgz
 
@@ -439,7 +440,7 @@ jobs:
           if (-not $redist) { throw 'No official x64 runtime installer in the Visual Studio 2022 Redist tree.' }
           $stageRedist = Join-Path (Split-Path $exe) 'vc_redist.x64.exe'
           Copy-Item -LiteralPath $redist -Destination $stageRedist -ErrorAction Stop
-          $zip = Join-Path $work 'Orbite-0.8.0-beta.2-windows-x64.zip'
+          $zip = Join-Path $work 'Orbite-0.8.0-beta.3-windows-x64.zip'
           Compress-Archive -Path (Join-Path $work 'stage/*') -DestinationPath $zip
           Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $work 'extracted')
           foreach ($file in 'Orbite.exe', 'Qt6Core.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll', 'LICENSE', 'Qt-LGPL-3.0.txt', 'Qt-GPL-3.0.txt', 'JPEG-NOTICE.txt', 'README-FIRST.txt', 'vc_redist.x64.exe') {
@@ -494,13 +495,13 @@ jobs:
       - name: Retain the tested Windows ZIP and corresponding sources
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Orbite-0.8.0-beta.2-Windows-x64-CI-test
+          name: Orbite-0.8.0-beta.3-Windows-x64-CI-test
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.2-windows-x64.zip
-            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.2-windows-x64.zip.sha256
+            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.3-windows-x64.zip
+            ${{ runner.temp }}/Orbite Windows Packaging QA/Orbite-0.8.0-beta.3-windows-x64.zip.sha256
             ${{ runner.temp }}/Orbite Windows Packaging QA/qtbase-everywhere-src-6.8.3.tar.xz
 
   release-rehearsal:
@@ -512,12 +513,12 @@ jobs:
       - name: Gather this run's four tested platform artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: Orbite-0.8.0-beta.2-*
+          pattern: Orbite-0.8.0-beta.3-*
           path: release-inputs
       - name: Verify file sets and checksums
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 scripts/verify-release-assets.py release-inputs release-rehearsal --version 0.8.0-beta.2
+          python3 scripts/verify-release-assets.py release-inputs release-rehearsal --version 0.8.0-beta.3
       - name: Retain the verification manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

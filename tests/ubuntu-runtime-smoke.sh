@@ -10,7 +10,7 @@ export XDG_RUNTIME_DIR="$home/run"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$home/relocated"
 unset QT_ROOT_DIR QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QT_QPA_PLATFORM LD_LIBRARY_PATH QML2_IMPORT_PATH
 
-archive=Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz
+archive=Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz
 (cd /input && sha256sum -c "$archive.sha256")
 tar -xzf "/input/$archive" -C "$home/relocated"
 pkg="$home/relocated"

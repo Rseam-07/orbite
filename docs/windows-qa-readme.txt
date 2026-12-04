@@ -1,6 +1,6 @@
-Orbite Qt 0.8.0-beta.2 | Windows x64 preview
+Orbite Qt 0.8.0-beta.3 | Windows x64 preview
 
-1. Extract Orbite-0.8.0-beta.2-windows-x64.zip completely. Keep the DLL and plugin folders
+1. Extract Orbite-0.8.0-beta.3-windows-x64.zip completely. Keep the DLL and plugin folders
    beside Orbite.exe. Do not run it directly from a ZIP viewer.
 2. If the Microsoft Visual C++ v14 x64 runtime is missing, run the included
    Microsoft-signed vc_redist.x64.exe once, then open Orbite.exe. You may need

@@ -1,10 +1,10 @@
-Orbite Qt 0.8.0-beta.2 | Ubuntu 24.04 x64 preview
+Orbite Qt 0.8.0-beta.3 | Ubuntu 24.04 x64 preview
 
 For a GitHub Release download, compare the full hash with the same filename in
 SHA256SUMS:
-  sha256sum Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz
+  sha256sum Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz
 For a GitHub Actions artifact, extract the outer ZIP first, then run:
-  sha256sum -c Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz.sha256
+  sha256sum -c Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz.sha256
 
 The launcher defaults to Qt's xcb backend. Use an X11 desktop, or a
 Wayland desktop with XWayland available (DISPLAY must be set).
@@ -20,7 +20,7 @@ launching Orbite:
 
 Extract the Orbite tar.gz archive into a fresh folder:
   mkdir -p Orbite-Qt-08-QA
-  tar -xzf Orbite-0.8.0-beta.2-ubuntu-24.04-x64.tar.gz -C Orbite-Qt-08-QA
+  tar -xzf Orbite-0.8.0-beta.3-ubuntu-24.04-x64.tar.gz -C Orbite-Qt-08-QA
   cd Orbite-Qt-08-QA
   ./Orbite --profile "$(mktemp -d)"
 
